@@ -81,10 +81,9 @@ while (@ARGV && $ARGV[0] =~ /^-(.+)/ && (shift, ($_ = $1), 1)) {
 	$column_sep=$1;
 	redo OPTION;
     }
-    if (s/^n(\D)?(\d+)//) {
-	$number=$2;
-	$numberchar=$1;
-	$numberchar="\t" if (! $numberchar);
+    if (s/^n(\D)?(\d+)?//) {
+	$number = defined $2 ? $2 : 5;
+	$numberchar = defined $1 ? $1 : "\t";
 	redo OPTION;
     }
 
