@@ -99,13 +99,14 @@ sub _run {
 	$self->{digit_clamp}  = $options->{digit_clamp} ? 1 : 0;
 	$self->debug( "line length is $self->{line_length}" );
 
-	$self->load_math_library if $options->{mathlib};
-
 	# -s (or POSIXLY_CORRECT) makes extensions to POSIX bc errors, and
-	# -w makes them warnings. -s wins. Either one limits -O.
+	# -w makes them warnings. -s wins. Either one limits -O, and keeps
+	# -l from loading the extended math library.
 	$self->{posix} = ( $options->{standard} or exists $ENV{POSIXLY_CORRECT} ) ? 'error'
 		: $options->{warn} ? 'warn'
 		: undef;
+
+	$self->load_math_library if $options->{mathlib};
 
 	# -O, -I, and -S come after -l, so -S wins over its scale of 20.
 	# Like bc, check obase before ibase, and show no call stack.
@@ -786,11 +787,32 @@ sub load_math_library {
 
 	my $functions = PerlPowerTools::bc::MathLib->functions;
 	foreach my $name ( sort keys %$functions ) {
-		my( $code, $count ) = @{ $functions->{$name} };
+		my( $code, $count, $with_bc ) = @{ $functions->{$name} };
 		$self->{functions}{$name} = {
-			perl   => $code,
-			params => [ map { { name => "x$_", array => 0 } } 1 .. $count ],
-			autos  => [],
+			perl    => $code,
+			with_bc => $with_bc,
+			params  => [ map { { name => "x$_", array => 0 } } 1 .. $count ],
+			autos   => [],
+			};
+		}
+
+	# Like bc, -l also loads the extended math library, except with -s
+	# or -w. Its functions have the parameters and autos that bc's do,
+	# so that they hide the same variables while they run.
+	return if $self->{posix};
+	my $extended = PerlPowerTools::bc::MathLib2->functions;
+	foreach my $name ( keys %$extended ) {
+		my( $code, $params, $autos, $void ) = @{ $extended->{$name} };
+		my $declare = sub {
+			map { m/\A(\w+)(\[\])?\z/; { name => $1, array => ( $2 ? 1 : 0 ) } }
+				split ' ', $_[0];
+			};
+		$self->{functions}{$name} = {
+			perl    => $code,
+			with_bc => 1,
+			void    => $void,
+			params  => [ $declare->($params) ],
+			autos   => [ $declare->($autos) ],
 			};
 		}
 	}
@@ -810,6 +832,16 @@ sub _call {
 	my @arguments = map {
 		$_->{type} eq 'array_ref' ? $_ : $self->evaluate( $_, 'void' )
 		} @{ $node->{arguments} };
+
+	return $self->_invoke( $name, @arguments );
+	}
+
+# Call the function NAME with ARGUMENTS that are already evaluated, a
+# value for each one, or an array_ref node for an array. The math
+# library's functions call each other this way, by name, as bc's do,
+# so that a program can redefine them.
+sub _invoke {
+	my( $self, $name, @arguments ) = @_;
 
 	my $function = $self->{functions}{$name}
 		or die $self->_error( runtime => "undefined function: $name()" );
@@ -853,13 +885,21 @@ sub _call {
 	push @{ $self->{calls} }, "$name()";
 	my @globals = $self->_save_globals;
 
-	# A string is an error inside a math library function, where it
-	# would be used as a number.
+	# A math library function written in Perl either gets the scale and
+	# the values, and then a string is an error since it would be used
+	# as a number, or with WITH_BC, gets this object, so it can change
+	# scale and call other functions by name, as the bc code does.
 	my $signal = eval {
-		$self->_numbers(@values) if $function->{perl};
-		$function->{perl}
-			? +{ return => $function->{perl}->( $self->{scale}, @values ) }
-			: $self->execute( { type => 'block', statements => $function->{body} } );
+		if( ! $function->{perl} ) {
+			$self->execute( { type => 'block', statements => $function->{body} } );
+			}
+		elsif( $function->{with_bc} ) {
+			+{ return => scalar $function->{perl}->( $self, @values ) };
+			}
+		else {
+			$self->_numbers(@values);
+			+{ return => $function->{perl}->( $self->{scale}, @values ) };
+			}
 		};
 	my $error = $@;
 
@@ -2076,11 +2116,12 @@ sub AUTOLOAD {
 # bc truncates the value, which is what truncated_integer does here.
 package PerlPowerTools::bc::MathLib;
 
-# bc name => [ Perl sub, number of parameters ]
+# bc name => [ Perl sub, number of parameters, with_bc ], where a sub
+# with with_bc gets the bc-experiment object instead of the scale
 sub functions {
 	return {
-		s => [ \&sine,        1 ],
-		c => [ \&cosine,      1 ],
+		s => [ \&sine,        1, 'with_bc' ],
+		c => [ \&cosine,      1, 'with_bc' ],
 		a => [ \&arctangent,  1 ],
 		l => [ \&logarithm,   1 ],
 		e => [ \&exponential, 1 ],
@@ -2165,42 +2206,54 @@ sub logarithm {
 	}
 
 # s(x)
+#
+# Like bc's, it calls itself by name for a negative x, and calls a()
+# by name, with ibase 10 and scale 1.1 * scale + 2. Like bc, it
+# changes the global scale as it goes, so an error leaves it changed.
 sub sine {
-	my( $scale, $x ) = @_;
-	return sine( $scale, $x->negate )->negate if $x->is_negative;
+	my( $bc, $x ) = @_;
+	my $op = sub { $bc->_binary(@_) };
+	return $bc->_invoke( 's', $x->negate )->negate unless $op->( '<', $x, _n(0) )->is_zero;
 
-	my $s = $scale;
-	$scale = _n('1.1')->mul( _n($s), $scale )->add( _n(2) )->truncated_integer;
-	my $a = arctangent( $scale, _n(1) );
+	my( $b, $s ) = @{$bc}{qw(ibase scale)};
+	$bc->{ibase} = 10;
+	$bc->{scale} = $op->( '+', $op->( '*', _n('1.1'), _n($s) ), _n(2) )->truncated_integer;
+	my $a = $bc->_invoke( 'a', _n(1) );
 
-	$scale = 0;
-	my $q = $x->div( $a, $scale )->add( _n(2) )->div( _n(4), $scale );
-	$x = $x->sub( _n(4)->mul( $q, $scale )->mul( $a, $scale ) );
-	$x = $x->negate unless $q->mod( _n(2), $scale )->is_zero;
+	$bc->{scale} = 0;
+	my $q = $op->( '/', $op->( '+', $op->( '/', $x, $a ), _n(2) ), _n(4) );
+	$x = $op->( '-', $x, $op->( '*', $op->( '*', _n(4), $q ), $a ) );
+	$x = $x->negate unless $op->( '%', $q, _n(2) )->is_zero;
 
-	$scale = $s + 2;
+	$bc->{scale} = $s + 2;
 	my $r = $x;
 	$a = $x;
-	$q = $x->negate->mul( $x, $scale );
+	$q = $op->( '*', $x->negate, $x );
 	for( my $i = 3; ! $a->is_zero; $i += 2 ) {
-		$a = $a->mul( $q->div( _n( $i * ( $i - 1 ) ), $scale ), $scale );
-		$r = $r->add($a);
+		$a = $op->( '*', $a, $op->( '/', $q, _n( $i * ( $i - 1 ) ) ) );
+		$r = $op->( '+', $r, $a );
 		}
 
-	$scale = $s;
-	return $r->div( _n(1), $scale );
+	@{$bc}{qw(ibase scale)} = ( $b, $s );
+	return $op->( '/', $r, _n(1) );
 	}
 
-# c(x)
+# c(x) is s(2 * a(1) + x), and like bc's, calls a() and s() by name,
+# so a program that redefines them changes it, and sets ibase and
+# scale for them. Like bc, an error in them leaves ibase and scale as
+# c() set them.
 sub cosine {
-	my( $scale, $x ) = @_;
+	my( $bc, $x ) = @_;
 
-	my $s = $scale;
-	$scale = _n($s)->mul( _n('1.2'), $scale )->truncated_integer;
-	$x = sine( $scale, _n(2)->mul( arctangent( $scale, _n(1) ), $scale )->add($x) );
+	my( $b, $s ) = @{$bc}{qw(ibase scale)};
+	$bc->{ibase} = 10;
+	$bc->{scale} = _n($s)->mul( _n('1.2'), $s )->truncated_integer;
 
-	$scale = $s;
-	return $x->div( _n(1), $scale );
+	my $twice = $bc->_binary( '*', _n(2), $bc->_invoke( 'a', _n(1) ) );
+	$x = $bc->_invoke( 's', $bc->_binary( '+', $twice, $x ) );
+
+	@{$bc}{qw(ibase scale)} = ( $b, $s );
+	return $bc->_binary( '/', $x, _n(1) );
 	}
 
 # a(x)
@@ -2282,6 +2335,765 @@ sub bessel {
 	$scale = $s;
 	$a = $a->negate if $o;
 	return $a->mul( $r, $scale )->div( _n(1), $scale );
+	}
+
+# The extended math library that -l also loads, without -s or -w.
+# Each function follows the bc code of the same function in
+# gen/lib2.bc from Gavin D. Howard's bc 6.7.6, statement by statement,
+# with bc-experiment's own operations, so the results match to the
+# last digit. As in bc, the functions change the global scale (and
+# sometimes ibase and obase) as they go, so an error can leave them
+# changed, and they call each other by name, so a program can
+# redefine them. Each one gets the bc-experiment object first.
+package PerlPowerTools::bc::MathLib2;
+
+# bc name => [ Perl sub, parameters, autos, void ]
+sub functions {
+	my %functions = (
+		p       => [ \&p,       'x y',   'a i s z' ],
+		r       => [ \&r,       'x p',   't n' ],
+		ceil    => [ \&ceil,    'x p',   't n' ],
+		f       => [ \&f,       'n',     'r' ],
+		max     => [ \&max,     'a b',   '' ],
+		min     => [ \&min,     'a b',   '' ],
+		perm    => [ \&perm,    'n k',   'f g s' ],
+		comb    => [ \&comb,    'n r',   's f g h' ],
+		fib     => [ \&fib,     'n',     'i t p r' ],
+		log     => [ \&log,     'x b',   'p s' ],
+		l2      => [ sub { _call( $_[0], 'log', $_[1], _n(2) ) },  'x', '' ],
+		l10     => [ sub { _call( $_[0], 'log', $_[1], _n(10) ) }, 'x', '' ],
+		root    => [ \&root,    'x n',   's t m r q p' ],
+		cbrt    => [ sub { _call( $_[0], 'root', $_[1], _n(3) ) }, 'x', '' ],
+		gcd     => [ \&gcd,     'a b',   'g s' ],
+		lcm     => [ \&lcm,     'a b',   'r s' ],
+		pi      => [ \&pi,      's',     't v' ],
+		t       => [ \&t,       'x',     's c' ],
+		a2      => [ \&a2,      'y x',   'a p' ],
+		sin     => [ sub { _call( $_[0], 's', $_[1] ) },          'x', '' ],
+		cos     => [ sub { _call( $_[0], 'c', $_[1] ) },          'x', '' ],
+		atan    => [ sub { _call( $_[0], 'a', $_[1] ) },          'x', '' ],
+		tan     => [ sub { _call( $_[0], 't', $_[1] ) },          'x', '' ],
+		atan2   => [ sub { _call( $_[0], 'a2', @_[1, 2] ) },      'y x', '' ],
+		r2d     => [ \&r2d,     'x',     'r i s' ],
+		d2r     => [ \&d2r,     'x',     'r i s' ],
+		frand   => [ \&frand,   'p',     '' ],
+		ifrand  => [ \&ifrand,  'i p',   '' ],
+		i2rand  => [ \&i2rand,  'a b',   'n x' ],
+		srand   => [ \&srand,   'x',     '' ],
+		brand   => [ sub { $_[0]->_irand( _n(2) ) },              '', '' ],
+		output  => [ \&output,  'x b',   'c', 'void' ],
+		hex     => [ sub { _run( $_[0], 'output', $_[1], _n(16) ) }, 'x', '', 'void' ],
+		binary  => [ sub { _run( $_[0], 'output', $_[1], _n(2) ) },  'x', '', 'void' ],
+		ubytes  => [ \&ubytes,  'x',     'p i' ],
+		sbytes  => [ \&sbytes,  'x',     'p n z' ],
+		s2un    => [ \&s2un,    'x n',   't u s' ],
+		s2u     => [ sub { _call( $_[0], 's2un', $_[1], _call( $_[0], 'sbytes', $_[1] ) ) }, 'x', '' ],
+		plz     => [ \&plz,     'x',     '', 'void' ],
+		plznl   => [ sub { _run( $_[0], 'plz', $_[1] ); _print( $_[0], "\n" ) }, 'x', '', 'void' ],
+		pnlz    => [ \&pnlz,    'x',     's i', 'void' ],
+		pnlznl  => [ sub { _run( $_[0], 'pnlz', $_[1] ); _print( $_[0], "\n" ) }, 'x', '', 'void' ],
+		output_byte => [ \&output_byte, 'x i', 'j p y b s', 'void' ],
+		output_uint => [ \&output_uint, 'x n', 'i', 'void' ],
+		hex_uint    => [ sub { _uint_in( $_[0], 16, @_[1, 2] ) }, 'x n', 'o', 'void' ],
+		binary_uint => [ sub { _uint_in( $_[0], 2,  @_[1, 2] ) }, 'x n', 'o', 'void' ],
+		uintn   => [ \&uintn,   'x n',   '', 'void' ],
+		intn    => [ \&intn,    'x n',   't', 'void' ],
+		uint    => [ sub { _run( $_[0], 'uintn', $_[1], _call( $_[0], 'ubytes', $_[1] ) ) }, 'x', '', 'void' ],
+		int     => [ sub { _run( $_[0], 'intn',  $_[1], _call( $_[0], 'sbytes', $_[1] ) ) }, 'x', '', 'void' ],
+		bunrev  => [ \&bunrev,  't',     'a s m[]' ],
+		band    => [ \&band,    'a b',   's t m[] n[]' ],
+		bor     => [ \&bor,     'a b',   's t m[] n[]' ],
+		bxor    => [ \&bxor,    'a b',   's t m[] n[]' ],
+		bshl    => [ \&bshl,    'a b',   '' ],
+		bshr    => [ \&bshr,    'a b',   '' ],
+		bnotn   => [ \&bnotn,   'x n',   's t m[]' ],
+		bnot    => [ sub { _call( $_[0], 'bnotn', $_[1], _call( $_[0], 'ubytes', $_[1] ) ) }, 'x', '' ],
+		brevn   => [ \&brevn,   'x n',   's t m[]' ],
+		brev    => [ sub { _call( $_[0], 'brevn', $_[1], _call( $_[0], 'ubytes', $_[1] ) ) }, 'x', '' ],
+		broln   => [ \&broln,   'x p n', 's t m[]' ],
+		brorn   => [ \&brorn,   'x p n', 's t m[]' ],
+		bmodn   => [ \&bmodn,   'x n',   's' ],
+
+		# lib2.bc defines brol twice, and the second one, which rotates
+		# right, is the one that bc keeps
+		brol    => [ sub { _call( $_[0], 'brorn', @_[1, 2], _call( $_[0], 'ubytes', $_[1] ) ) }, 'x p', '' ],
+		);
+
+	# the versions for 1, 2, 4, and 8 bytes
+	my %bytes = ( 8 => 1, 16 => 2, 32 => 4, 64 => 8 );
+	foreach my $bits ( keys %bytes ) {
+		my $n = _n( $bytes{$bits} );
+		$functions{"uint$bits"} = [ sub { _run( $_[0], 'uintn', $_[1], $n ) }, 'x', '', 'void' ];
+		$functions{"int$bits"}  = [ sub { _run( $_[0], 'intn',  $_[1], $n ) }, 'x', '', 'void' ];
+		$functions{"bnot$bits"} = [ sub { _call( $_[0], 'bnotn', $_[1], $n ) }, 'x', '' ];
+		$functions{"brev$bits"} = [ sub { _call( $_[0], 'brevn', $_[1], $n ) }, 'x', '' ];
+		$functions{"brol$bits"} = [ sub { _call( $_[0], 'broln', @_[1, 2], $n ) }, 'x p', '' ];
+		$functions{"bror$bits"} = [ sub { _call( $_[0], 'brorn', @_[1, 2], $n ) }, 'x p', '' ];
+		$functions{"bmod$bits"} = [ sub { _call( $_[0], 'bmodn', $_[1], $n ) }, 'x', '' ];
+		}
+
+	return \%functions;
+	}
+
+# The bc operations that the functions use, with the current scale
+sub _n    { PerlPowerTools::bc::Number->from_string( $_[0] ) }
+sub _op   { my( $bc, $op, $x, $y ) = @_; $bc->_binary( $op, $x, $y ) }
+sub _is   { ! _op(@_)->is_zero }
+sub _call { my( $bc, $name, @args ) = @_; $bc->_invoke( $name, @args ) }
+
+# A call by itself as a statement, which prints what it returns,
+# unless the function is void, as the library's own are. A program can
+# redefine one to return something.
+sub _run {
+	my( $bc, $name, @args ) = @_;
+	my $value = _call( $bc, $name, @args );
+	_show( $bc, $value ) unless ref $value eq ref PerlPowerTools::bc::VOID();
+	return;
+	}
+sub _abs  { $_[0]->is_negative ? $_[0]->negate : $_[0] }
+sub _int  { _abs( $_[0] )->truncate }
+
+# scale = N, as a Perl number or a bc number
+sub _scale {
+	my( $bc, $value ) = @_;
+	$value = _n($value) unless ref $value;
+	$bc->_set( { type => 'special', name => 'scale' }, $value );
+	}
+
+sub _special {
+	my( $bc, $name, $value ) = @_;
+	$bc->_set( { type => 'special', name => $name }, ref $value ? $value : _n($value) );
+	}
+
+# print with these items: Perl strings as they are, and bc values the
+# way print prints them, which sets last for numbers
+sub _print {
+	my( $bc, @items ) = @_;
+	foreach my $item ( @items ) {
+		if( ! ref $item ) {
+			$bc->print_text($item);
+			}
+		elsif( PerlPowerTools::bc::_is_string($item) ) {
+			$bc->print_text( PerlPowerTools::bc::_unescape( $item->text ) );
+			}
+		else {
+			$bc->_print_value($item);
+			$bc->{last} = $item;
+			}
+		}
+	}
+
+# a value by itself as a statement, which prints it with a newline
+sub _show {
+	my( $bc, $value ) = @_;
+	if( PerlPowerTools::bc::_is_string($value) ) {
+		$bc->print_text( PerlPowerTools::bc::_unescape( $value->text ) . "\n" );
+		return;
+		}
+	$bc->_print_value( $value, newline => 1 );
+	$bc->{last} = $value;
+	}
+
+# divmod(x, d, m[]): the quotient and m[0]
+sub _divmod {
+	my( $bc, $x, $d ) = @_;
+	return( _op( $bc, '/', $x, $d ), _op( $bc, '%', $x, $d ) );
+	}
+
+sub p {
+	my( $bc, $x, $y ) = @_;
+	my( $a, $i, $s, $z );
+	return _op( $bc, '@', _n(1), _n( $bc->{scale} ) ) if _is( $bc, '==', $y, _n(0) );
+	if( _is( $bc, '==', $x, _n(0) ) ) {
+		return _n(0) if _is( $bc, '>', $y, _n(0) );
+		return _op( $bc, '/', _n(1), _n(0) );
+		}
+	$a = $y->truncate;
+	return _op( $bc, '@', _op( $bc, '^', $x, $a ), _n( $bc->{scale} ) )
+		if _is( $bc, '==', $y, $a );
+	$z = _n(0);
+	if( _is( $bc, '<', $x, _n(1) ) ) {
+		$y = $y->negate;
+		$a = $a->negate;
+		$z = $x;
+		$x = _op( $bc, '/', _n(1), $x );
+		}
+	if( _is( $bc, '<', $y, _n(0) ) ) {
+		return _call( $bc, 'e', _op( $bc, '*', $y, _call( $bc, 'l', $x ) ) );
+		}
+	$i = _op( $bc, '^', $x, $a );
+	$s = $bc->{scale};
+	_scale( $bc, $bc->{scale} + $i->length + 5 );
+	if( ! $z->is_zero ) {
+		$x = _op( $bc, '/', _n(1), $z );
+		$i = _op( $bc, '^', $x, $a );
+		}
+	$i = _op( $bc, '*', $i,
+		_call( $bc, 'e', _op( $bc, '*', _op( $bc, '-', $y, $a ), _call( $bc, 'l', $x ) ) ) );
+	_scale( $bc, $s );
+	return _op( $bc, '@', $i, _n( $bc->{scale} ) );
+	}
+
+sub r {
+	my( $bc, $x, $p ) = @_;
+	my( $t, $n );
+	return $x if _is( $bc, '==', $x, _n(0) );
+	$p = _int($p);
+	$n = _op( $bc, '<', $x, _n(0) );
+	$x = _abs($x);
+	$t = _op( $bc, '@', $x, $p );
+	if( _is( $bc, '&&', _op( $bc, '<', $p, _n( $x->scale ) ),
+			_op( $bc, '>=', _op( $bc, '-', $x, $t ), _op( $bc, '>>', _n(5), _op( $bc, '+', $p, _n(1) ) ) ) ) ) {
+		$t = _op( $bc, '+', $t, _op( $bc, '>>', _n(1), $p ) );
+		}
+	$t = $t->negate unless $n->is_zero;
+	return $t;
+	}
+
+sub ceil {
+	my( $bc, $x, $p ) = @_;
+	my( $t, $n );
+	return $x if _is( $bc, '==', $x, _n(0) );
+	$p = _int($p);
+	$n = _op( $bc, '<', $x, _n(0) );
+	$x = _abs($x);
+	my $up = _op( $bc, '>>', _op( $bc, '<', _op( $bc, '@', $x, $p ), $x ), $p );
+	$t = _op( $bc, '@', _op( $bc, '+', $x, $up ), $p );
+	$t = $t->negate unless $n->is_zero;
+	return $t;
+	}
+
+sub f {
+	my( $bc, $n ) = @_;
+	my $r;
+	$n = _int($n);
+	for( $r = _n(1); _is( $bc, '>', $n, _n(1) ); $n = _op( $bc, '-', $n, _n(1) ) ) {
+		$r = _op( $bc, '*', $r, $n );
+		}
+	return $r;
+	}
+
+sub max {
+	my( $bc, $a, $b ) = @_;
+	return $a if _is( $bc, '>', $a, $b );
+	return $b;
+	}
+
+sub min {
+	my( $bc, $a, $b ) = @_;
+	return $a if _is( $bc, '<', $a, $b );
+	return $b;
+	}
+
+sub perm {
+	my( $bc, $n, $k ) = @_;
+	my( $f, $g, $s );
+	return _n(0) if _is( $bc, '>', $k, $n );
+	$n = _int($n);
+	$k = _int($k);
+	$f = _call( $bc, 'f', $n );
+	$g = _call( $bc, 'f', _op( $bc, '-', $n, $k ) );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$f = _op( $bc, '/', $f, $g );
+	_scale( $bc, $s );
+	return $f;
+	}
+
+sub comb {
+	my( $bc, $n, $r ) = @_;
+	my( $s, $f, $g, $h );
+	return _n(0) if _is( $bc, '>', $r, $n );
+	$n = _int($n);
+	$r = _int($r);
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$f = _call( $bc, 'f', $n );
+	$h = _call( $bc, 'f', $r );
+	$g = _call( $bc, 'f', _op( $bc, '-', $n, $r ) );
+	$f = _op( $bc, '/', $f, _op( $bc, '*', $h, $g ) );
+	_scale( $bc, $s );
+	return $f;
+	}
+
+sub fib {
+	my( $bc, $n ) = @_;
+	my( $i, $t, $p, $r ) = map { _n(0) } 1 .. 4;
+	return _n(0) if $n->is_zero;
+	$n = _int($n);
+	$t = _n(1);
+	for( $i = _n(1); _is( $bc, '<', $i, $n ); $i = _op( $bc, '+', $i, _n(1) ) ) {
+		$r = $p;
+		$p = $t;
+		$t = _op( $bc, '+', $t, $r );
+		}
+	return $t;
+	}
+
+sub log {
+	my( $bc, $x, $b ) = @_;
+	my( $p, $s );
+	$s = $bc->{scale};
+	_scale( $bc, 20 ) if $bc->{scale} < 20;
+	_scale( $bc, $x->scale ) if $x->scale > $bc->{scale};
+	_scale( $bc, $bc->{scale} * 2 );
+	$p = _op( $bc, '/', _call( $bc, 'l', $x ), _call( $bc, 'l', $b ) );
+	_scale( $bc, $s );
+	return _op( $bc, '@', $p, _n($s) );
+	}
+
+sub root {
+	my( $bc, $x, $n ) = @_;
+	my( $s, $t, $m, $r, $q, $p );
+	$r = _n(0);
+	_show( $bc, $n->sqrt( $bc->{scale} ) ) if _is( $bc, '<', $n, _n(0) );
+	$n = $n->truncate;
+	_show( $bc, _op( $bc, '/', $x, $n ) ) if _is( $bc, '==', $n, _n(0) );
+	return $x if _is( $bc, '||', _op( $bc, '==', $x, _n(0) ), _op( $bc, '==', $n, _n(1) ) );
+	return $x->sqrt( $bc->{scale} ) if _is( $bc, '==', $n, _n(2) );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	if( _is( $bc, '&&', _op( $bc, '<', $x, _n(0) ),
+			_op( $bc, '==', _op( $bc, '%', $n, _n(2) ), _n(0) ) ) ) {
+		_scale( $bc, $s );
+		_show( $bc, $x->sqrt( $bc->{scale} ) );
+		}
+	_scale( $bc, $s + $x->scale + 5 );
+	$t = _n( $s + 5 );
+	$m = _op( $bc, '<', $x, _n(0) );
+	$x = _abs($x);
+	$p = _op( $bc, '-', $n, _n(1) );
+	my $digits = _op( $bc, '/', _n( $x->truncate->length ), $n )->truncate;
+	$q = _op( $bc, '^', _n(10), _call( $bc, 'ceil', $digits, _n(0) ) );
+	while( _is( $bc, '!=', _op( $bc, '@', $r, $t ), _op( $bc, '@', $q, $t ) ) ) {
+		$r = $q;
+		$q = _op( $bc, '/',
+			_op( $bc, '+', _op( $bc, '*', $p, $r ),
+				_op( $bc, '/', $x, _op( $bc, '^', $r, $p ) ) ),
+			$n );
+		}
+	$r = $r->negate unless $m->is_zero;
+	_scale( $bc, $s );
+	return _op( $bc, '@', $r, _n($s) );
+	}
+
+sub gcd {
+	my( $bc, $a, $b ) = @_;
+	my( $g, $s );
+	return $a if $b->is_zero;
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$a = _int($a);
+	$b = _int($b);
+	( $a, $b ) = ( $b, $a ) if _is( $bc, '<', $a, $b );
+	while( ! $b->is_zero ) {
+		$g = _op( $bc, '%', $a, $b );
+		$a = $b;
+		$b = $g;
+		}
+	_scale( $bc, $s );
+	return $a;
+	}
+
+sub lcm {
+	my( $bc, $a, $b ) = @_;
+	my( $r, $s );
+	return _n(0) if $a->is_zero and $b->is_zero;
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$a = _int($a);
+	$b = _int($b);
+	my $product = _op( $bc, '*', $a, $b );
+	$r = _op( $bc, '/', $product, _call( $bc, 'gcd', $a, $b ) );
+	_scale( $bc, $s );
+	return $r;
+	}
+
+sub pi {
+	my( $bc, $s ) = @_;
+	my( $t, $v );
+	return _n(3) if _is( $bc, '==', $s, _n(0) );
+	$s = _int($s);
+	$t = $bc->{scale};
+	_scale( $bc, _op( $bc, '+', $s, _n(1) ) );
+	$v = _op( $bc, '*', _n(4), _call( $bc, 'a', _n(1) ) );
+	_scale( $bc, $t );
+	return _op( $bc, '@', $v, $s );
+	}
+
+# lib2.bc's t() also sets the variable l to the scale, since l isn't
+# among its autos
+sub t {
+	my( $bc, $x ) = @_;
+	my( $s, $c );
+	$bc->_set( { type => 'variable', name => 'l' }, _n( $bc->{scale} ) );
+	_scale( $bc, $bc->{scale} + 2 );
+	$s = _call( $bc, 's', $x );
+	$c = _call( $bc, 'c', $x );
+	_scale( $bc, $bc->{scale} - 2 );
+	return _op( $bc, '/', $s, $c );
+	}
+
+sub a2 {
+	my( $bc, $y, $x ) = @_;
+	my( $a, $p ) = ( _n(0), _n(0) );
+	_show( $bc, _op( $bc, '/', $y, $x ) ) if _is( $bc, '&&', _n( $x->is_zero ? 1 : 0 ), _n( $y->is_zero ? 1 : 0 ) );
+	if( _is( $bc, '<=', $x, _n(0) ) ) {
+		$p = _call( $bc, 'pi', _n( $bc->{scale} + 2 ) );
+		$p = $p->negate if _is( $bc, '<', $y, _n(0) );
+		}
+	if( _is( $bc, '==', $x, _n(0) ) ) {
+		$a = _op( $bc, '/', $p, _n(2) );
+		}
+	else {
+		_scale( $bc, $bc->{scale} + 2 );
+		$a = _op( $bc, '+', _call( $bc, 'a', _op( $bc, '/', $y, $x ) ), $p );
+		_scale( $bc, $bc->{scale} - 2 );
+		}
+	return _op( $bc, '@', $a, _n( $bc->{scale} ) );
+	}
+
+# r2d(x) and d2r(x) set ibase to 10 for the 180
+sub _degrees {
+	my( $bc, $x, $to_degrees ) = @_;
+	my( $r, $i, $s );
+	$s = $bc->{scale};
+	_scale( $bc, $bc->{scale} + 5 );
+	$i = $bc->{ibase};
+	_special( $bc, ibase => 10 );
+	$r = $to_degrees
+		? _op( $bc, '/', _op( $bc, '*', $x, _n(180) ), _call( $bc, 'pi', _n( $bc->{scale} ) ) )
+		: _op( $bc, '/', _op( $bc, '*', $x, _call( $bc, 'pi', _n( $bc->{scale} ) ) ), _n(180) );
+	_special( $bc, ibase => $i );
+	_scale( $bc, $s );
+	return _op( $bc, '@', $r, _n($s) );
+	}
+
+sub r2d { _degrees( @_[0, 1], 1 ) }
+sub d2r { _degrees( @_[0, 1], 0 ) }
+
+sub frand {
+	my( $bc, $p ) = @_;
+	$p = _int($p);
+	return _op( $bc, '>>', $bc->_irand( _op( $bc, '^', _n(10), $p ) ), $p );
+	}
+
+sub ifrand {
+	my( $bc, $i, $p ) = @_;
+	my $whole = $bc->_irand( _int($i) );
+	return _op( $bc, '+', $whole, _call( $bc, 'frand', $p ) );
+	}
+
+sub i2rand {
+	my( $bc, $a, $b ) = @_;
+	my( $n, $x );
+	$a = $a->truncate;
+	$b = $b->truncate;
+	return $a if _is( $bc, '==', $a, $b );
+	$n = _call( $bc, 'min', $a, $b );
+	$x = _call( $bc, 'max', $a, $b );
+	return _op( $bc, '+',
+		$bc->_irand( _op( $bc, '+', _op( $bc, '-', $x, $n ), _n(1) ) ), $n );
+	}
+
+sub srand {
+	my( $bc, $x ) = @_;
+	return $x->negate unless $bc->_irand( _n(2) )->is_zero;
+	return $x;
+	}
+
+sub output {
+	my( $bc, $x, $b ) = @_;
+	my $c = $bc->{obase};
+	_special( $bc, obase => $b );
+	_show( $bc, $x );
+	_special( $bc, obase => $c );
+	return;
+	}
+
+sub ubytes {
+	my( $bc, $x ) = @_;
+	my( $p, $i );
+	$x = _int($x);
+	$i = _op( $bc, '^', _n(2), _n(8) );
+	for( $p = _n(1); _is( $bc, '<', _op( $bc, '-', $i, _n(1) ), $x ); $p = _op( $bc, '*', $p, _n(2) ) ) {
+		$i = _op( $bc, '*', $i, $i );
+		}
+	return $p;
+	}
+
+sub sbytes {
+	my( $bc, $x ) = @_;
+	my( $p, $n, $z );
+	$z = _op( $bc, '<', $x, _n(0) );
+	$x = _int($x);
+	$n = _call( $bc, 'ubytes', $x );
+	$p = _op( $bc, '^', _n(2), _op( $bc, '-', _op( $bc, '*', $n, _n(8) ), _n(1) ) );
+	if( _is( $bc, '||', _op( $bc, '>', $x, $p ),
+			_op( $bc, '&&', _n( $z->is_zero ? 1 : 0 ), _op( $bc, '==', $x, $p ) ) ) ) {
+		$n = _op( $bc, '*', $n, _n(2) );
+		}
+	return $n;
+	}
+
+# Like lib2.bc's, an x of -2^(8n - 1) returns with scale still 0
+sub s2un {
+	my( $bc, $x, $n ) = @_;
+	my( $t, $u, $s );
+	$x = $x->truncate;
+	if( _is( $bc, '<', $x, _n(0) ) ) {
+		$x = _abs($x);
+		$s = $bc->{scale};
+		_scale( $bc, 0 );
+		$t = _op( $bc, '*', $n, _n(8) );
+		$u = _op( $bc, '^', _n(2), _op( $bc, '-', $t, _n(1) ) );
+		if( _is( $bc, '==', $x, $u ) ) { return $x }
+		elsif( _is( $bc, '>', $x, $u ) ) { $x = _op( $bc, '%', $x, $u ) }
+		_scale( $bc, $s );
+		return _op( $bc, '-', _op( $bc, '^', _n(2), $t ), $x );
+		}
+	return $x;
+	}
+
+sub plz {
+	my( $bc, $x ) = @_;
+	if( $bc->{leading_zero} ) { _print( $bc, $x ) }
+	elsif( _is( $bc, '&&', _op( $bc, '&&', _op( $bc, '>', $x, _n(-1) ), _op( $bc, '<', $x, _n(1) ) ),
+			_op( $bc, '!=', $x, _n(0) ) ) ) {
+		_print( $bc, '-' ) if _is( $bc, '<', $x, _n(0) );
+		_print( $bc, _n(0), _abs($x) );
+		}
+	else {
+		_print( $bc, $x );
+		}
+	return;
+	}
+
+sub pnlz {
+	my( $bc, $x ) = @_;
+	my( $s, $i );
+	if( $bc->{leading_zero} ) {
+		if( _is( $bc, '&&', _op( $bc, '&&', _op( $bc, '>', $x, _n(-1) ), _op( $bc, '<', $x, _n(1) ) ),
+				_op( $bc, '!=', $x, _n(0) ) ) ) {
+			$s = _n( $x->scale );
+			_print( $bc, '-' ) if _is( $bc, '<', $x, _n(0) );
+			_print( $bc, '.' );
+			$x = _abs($x);
+			for( $i = _n(0); _is( $bc, '<', $i, $s ); $i = _op( $bc, '+', $i, _n(1) ) ) {
+				$x = _op( $bc, '<<', $x, _n(1) );
+				_print( $bc, $x->truncate );
+				$x = _op( $bc, '-', $x, $x->truncate );
+				}
+			return;
+			}
+		}
+	_print( $bc, $x );
+	return;
+	}
+
+sub output_byte {
+	my( $bc, $x, $i ) = @_;
+	my( $j, $p, $y, $b, $s );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$x = _int($x);
+	$b = _op( $bc, '/', $x, _op( $bc, '^', _n(2), _op( $bc, '*', $i, _n(8) ) ) );
+	$j = _op( $bc, '^', _n(2), _n(8) );
+	$b = _op( $bc, '%', $b, $j );
+	$y = _call( $bc, 'log', $j, _n( $bc->{obase} ) );
+	if( _is( $bc, '>', $b, _n(1) ) ) {
+		$p = _op( $bc, '+', _call( $bc, 'log', $b, _n( $bc->{obase} ) ), _n(1) );
+		}
+	else {
+		$p = $b;
+		}
+	for( $i = _op( $bc, '-', $y, $p ); _is( $bc, '>', $i, _n(0) ); $i = _op( $bc, '-', $i, _n(1) ) ) {
+		_print( $bc, _n(0) );
+		}
+	_print( $bc, $b ) unless $b->is_zero;
+	_scale( $bc, $s );
+	return;
+	}
+
+sub output_uint {
+	my( $bc, $x, $n ) = @_;
+	for( my $i = _op( $bc, '-', $n, _n(1) ); _is( $bc, '>=', $i, _n(0) ); $i = _op( $bc, '-', $i, _n(1) ) ) {
+		_run( $bc, 'output_byte', $x, $i );
+		_print( $bc, $i->is_zero ? "\n" : ' ' );
+		}
+	return;
+	}
+
+# hex_uint(x, n) and binary_uint(x, n)
+sub _uint_in {
+	my( $bc, $base, $x, $n ) = @_;
+	my $o = $bc->{obase};
+	_special( $bc, obase => $base );
+	_run( $bc, 'output_uint', $x, $n );
+	_special( $bc, obase => $o );
+	return;
+	}
+
+sub uintn {
+	my( $bc, $x, $n ) = @_;
+	if( $x->scale ) {
+		_print( $bc, 'Error: ', $x, " is not an integer.\n" );
+		return;
+		}
+	if( _is( $bc, '<', $x, _n(0) ) ) {
+		_print( $bc, 'Error: ', $x, " is negative.\n" );
+		return;
+		}
+	if( _is( $bc, '>=', $x, _op( $bc, '^', _n(2), _op( $bc, '*', $n, _n(8) ) ) ) ) {
+		_print( $bc, 'Error: ', $x, ' cannot fit into ', $n, " unsigned byte(s).\n" );
+		return;
+		}
+	_run( $bc, 'binary_uint', $x, $n );
+	_run( $bc, 'hex_uint', $x, $n );
+	return;
+	}
+
+sub intn {
+	my( $bc, $x, $n ) = @_;
+	my $t;
+	if( $x->scale ) {
+		_print( $bc, 'Error: ', $x, " is not an integer.\n" );
+		return;
+		}
+	$t = _op( $bc, '^', _n(2), _op( $bc, '-', _op( $bc, '*', $n, _n(8) ), _n(1) ) );
+	if( _is( $bc, '&&', _op( $bc, '>=', _abs($x), $t ),
+			_op( $bc, '||', _op( $bc, '>', $x, _n(0) ), _op( $bc, '!=', $x, $t->negate ) ) ) ) {
+		_print( $bc, 'Error: ', $x, ' cannot fit into ', $n, " signed byte(s).\n" );
+		return;
+		}
+	$x = _call( $bc, 's2un', $x, $n );
+	_run( $bc, 'binary_uint', $x, $n );
+	_run( $bc, 'hex_uint', $x, $n );
+	return;
+	}
+
+# Like lib2.bc's, bunrev(0) never ends
+sub bunrev {
+	my( $bc, $t ) = @_;
+	my( $a, $s, $m ) = ( _n(0) );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$t = _int($t);
+	while( _is( $bc, '!=', $t, _n(1) ) ) {
+		( $t, $m ) = _divmod( $bc, $t, _n(2) );
+		$a = _op( $bc, '+', _op( $bc, '*', $a, _n(2) ), $m );
+		}
+	_scale( $bc, $s );
+	return $a;
+	}
+
+# band(), bor(), and bxor() go through the bits of both numbers, and
+# then, for bor() and bxor(), the rest of the larger one
+sub _bitwise {
+	my( $bc, $a, $b, $bit, $rest ) = @_;
+	my( $s, $t, $m, $n );
+	$a = _int($a);
+	$b = _int($b);
+	( $a, $b ) = ( $b, $a ) if _is( $bc, '>', $b, $a );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$t = _n(1);
+	while( ! $b->is_zero ) {
+		( $a, $m ) = _divmod( $bc, $a, _n(2) );
+		( $b, $n ) = _divmod( $bc, $b, _n(2) );
+		$t = _op( $bc, '+', _op( $bc, '*', $t, _n(2) ), $bit->( $m, $n ) );
+		}
+	while( $rest and ! $a->is_zero ) {
+		( $a, $m ) = _divmod( $bc, $a, _n(2) );
+		$t = _op( $bc, '+', _op( $bc, '*', $t, _n(2) ), $m );
+		}
+	_scale( $bc, $s );
+	return _call( $bc, 'bunrev', $t );
+	}
+
+sub band {
+	my( $bc, $a, $b ) = @_;
+	_bitwise( $bc, $a, $b, sub { _op( $bc, '&&', @_ ) }, 0 );
+	}
+
+sub bor {
+	my( $bc, $a, $b ) = @_;
+	_bitwise( $bc, $a, $b, sub { _op( $bc, '||', @_ ) }, 1 );
+	}
+
+sub bxor {
+	my( $bc, $a, $b ) = @_;
+	_bitwise( $bc, $a, $b, sub { _op( $bc, '==', _op( $bc, '+', @_ ), _n(1) ) }, 1 );
+	}
+
+sub bshl {
+	my( $bc, $a, $b ) = @_;
+	return _op( $bc, '*', _int($a), _op( $bc, '^', _n(2), _int($b) ) );
+	}
+
+sub bshr {
+	my( $bc, $a, $b ) = @_;
+	return _op( $bc, '/', _int($a), _op( $bc, '^', _n(2), _int($b) ) )->truncate;
+	}
+
+sub bnotn {
+	my( $bc, $x, $n ) = @_;
+	my( $s, $t, $m );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$t = _op( $bc, '^', _n(2), _op( $bc, '*', _int($n), _n(8) ) );
+	$x = _op( $bc, '+', _op( $bc, '%', _int($x), $t ), $t );
+	$t = _n(1);
+	while( _is( $bc, '!=', $x, _n(1) ) ) {
+		( $x, $m ) = _divmod( $bc, $x, _n(2) );
+		$t = _op( $bc, '+', _op( $bc, '*', $t, _n(2) ), _n( $m->is_zero ? 1 : 0 ) );
+		}
+	_scale( $bc, $s );
+	return _call( $bc, 'bunrev', $t );
+	}
+
+sub brevn {
+	my( $bc, $x, $n ) = @_;
+	my( $s, $t );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$t = _op( $bc, '^', _n(2), _op( $bc, '*', _int($n), _n(8) ) );
+	$x = _op( $bc, '+', _op( $bc, '%', _int($x), $t ), $t );
+	_scale( $bc, $s );
+	return _call( $bc, 'bunrev', $x );
+	}
+
+# broln() and brorn() rotate the low N bytes of x left or right by p
+# bits. Like lib2.bc's, they return with scale still 0 if p is a
+# multiple of the number of bits.
+sub _rotate {
+	my( $bc, $x, $p, $n, $left ) = @_;
+	my( $s, $t, $m );
+	$s = $bc->{scale};
+	_scale( $bc, 0 );
+	$n = _op( $bc, '*', _int($n), _n(8) );
+	$p = _op( $bc, '%', _int($p), $n );
+	$t = _op( $bc, '^', _n(2), $n );
+	$x = _op( $bc, '%', _int($x), $t );
+	return $x if $p->is_zero;
+	my( $low_bits, $high_bits ) = $left ? ( _op( $bc, '-', $n, $p ), $p ) : ( $p, _op( $bc, '-', $n, $p ) );
+	( $x, $m ) = _divmod( $bc, $x, _op( $bc, '^', _n(2), $low_bits ) );
+	$x = _op( $bc, '+', $x,
+		_op( $bc, '%', _op( $bc, '*', $m, _op( $bc, '^', _n(2), $high_bits ) ), $t ) );
+	_scale( $bc, $s );
+	return $x;
+	}
+
+sub broln { _rotate( @_[0 .. 3], 1 ) }
+sub brorn { _rotate( @_[0 .. 3], 0 ) }
+
+sub bmodn {
+	my( $bc, $x, $n ) = @_;
+	my $s = $bc->{scale};
+	_scale( $bc, 0 );
+	$x = _op( $bc, '%', _int($x), _op( $bc, '^', _n(2), _op( $bc, '*', _int($n), _n(8) ) ) );
+	_scale( $bc, $s );
+	return $x;
 	}
 
 # Parse bc text into statements, one statement at a time. The lexer
@@ -3471,9 +4283,10 @@ such as strings as values, void functions, array references, the
 C<$>, C<@>, C<E<lt>E<lt>>, and C<E<gt>E<gt>> operators, scientific and
 engineering notation, and pseudo-random numbers, along with its
 command-line options and environment variables. C<-l> loads the
-standard math library, but not yet the extended one. There is no TTY
-mode, with a prompt and line editing, so C<-P> and C<-R> don't do
-anything, and neither do the environment variables for TTY mode.
+standard math library, and the extended one too, except with C<-s> or
+C<-w>. There is no TTY mode, with a prompt and line editing, so C<-P>
+and C<-R> don't do anything, and neither do the environment variables
+for TTY mode.
 
 It differs from that bc on purpose in two places:
 
@@ -3559,8 +4372,9 @@ brian d foy
 This program follows the behavior of Gavin D. Howard's bc
 (L<https://github.com/gavinhoward/bc>), version 6.7.6, which is
 the bc that ships with FreeBSD and macOS. Its source showed how many
-things work, including the math library that C<-l> loads (from
-F<gen/lib.bc>), how numbers print (from F<src/num.c>), and the
+things work, including the math libraries that C<-l> loads (from
+F<gen/lib.bc> and F<gen/lib2.bc>), how numbers print (from
+F<src/num.c>), and the
 pseudo-random number generator behind C<seed>, C<rand()>, and
 C<irand()> (from F<src/rand.c>).
 
