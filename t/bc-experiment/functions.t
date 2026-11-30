@@ -420,6 +420,52 @@ subtest 'an error in a function removes its locals' => sub {
 # A change through an array reference stays, even when the function
 # stops with an error, but a change to an array passed by value does
 # not.
+# With -g (global stacks), each function call, and each read(), keeps
+# its own ibase, obase, and scale: whatever it sets goes back to the
+# caller's values when it returns, even after an error. The return
+# value prints after that, in the caller's obase.
+subtest 'global stacks' => sub {
+	my @cases = (
+		# program                                                  with -g             without
+		[ 'define f() { scale = 5; return 1/3 }; f(); scale',     ".33333\n0\n",      ".33333\n5\n" ],
+		[ 'define f() { obase = 16; return 255 }; f(); obase',    "255\n10\n",        "FF\n10\n" ],
+		[ 'define f() { obase = 16; 255 }; f(); obase',           "FF\n0\n10\n",      "FF\n0\n10\n" ],
+		[ 'define f() { ibase = 16; return FF }; f(); ibase; FF', "255\n10\n165\n",   "255\n16\n255\n" ],
+		[ 'define void f() { scale = 3 }; f(); scale',            "0\n",              "3\n" ],
+		[ 'define f() { scale = 4; return g() }; define g() { return scale }; f(); scale',
+			"4\n0\n", "4\n4\n" ],
+		[ 'define f() { scale = 4; return g() }; define g() { scale = 9; return scale }; f(); scale',
+			"9\n0\n", "9\n9\n" ],
+		[ 'scale = 2; define f() { return scale }; f()',          "2\n",              "2\n" ],
+		[ 'scale = 2; define f() { scale = 7; return 0 }; f(); scale', "0\n2\n",      "0\n7\n" ],
+		[ 'define f(x) { scale = x; return 1/3 }; f(2); f(4); scale', ".33\n.3333\n0\n", ".33\n.3333\n4\n" ],
+		[ 'x = 1; define f() { x = 2; return 0 }; f(); x',        "0\n2\n",           "0\n2\n" ],
+		[ 'define f() { obase = 2; print 5, "\n"; return 0 }; f(); 5', "101\n0\n5\n", "101\n0\n101\n" ],
+		[ 'obase = 16; define f() { obase = 10; return 255 }; f()', "FF\n",           "255\n" ],
+		[ 'global_stacks(); define f() { return global_stacks() }; f()', "1\n1\n",    "0\n0\n" ],
+		[ "x = read(); x; scale\nscale = 3",                      "3\n0\n",           "3\n3\n" ],
+		[ "x = read(); ibase\nibase = 16",                        "10\n",             "16\n" ],
+		[ "define f() { x = read(); return scale }\nf(); scale\nscale = 4", "0\n0\n", "4\n4\n" ],
+		[ "define f() { scale = 5; return read() }\nf()\n1/3\nscale", ".33333\n0\n", ".33333\n5\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $input, $with, $without ) = @$case;
+		check_bc( "$input\n", [ '-g' ], $with );
+		check_bc( "$input\n", [ '--global-stacks' ], $with );
+		check_bc( "$input\n", [], $without );
+		}
+
+	# the math library functions too
+	check_bc( "scale = 5; s(1); scale\n", [ '-g', '-l' ], ".84147\n5\n" );
+	check_bc( "define f() { scale = 3; return s(1) }; f(); scale\n", [ '-g', '-l' ], ".841\n20\n" );
+
+	# and after an error
+	check_bc( "define f() { scale = 5; return 1/0 }\nf()\nscale\n", [ '-g', '-i' ], "0\n",
+		in_calls( 'Math', 'divide by 0', 'f' ), 0 );
+	check_bc( "define f() { obase = 16; return 1/0 }\nf()\nobase\n255\n", [ '-g', '-i' ], "10\n255\n",
+		in_calls( 'Math', 'divide by 0', 'f' ), 0 );
+	};
+
 subtest 'array references after an error' => sub {
 	check_bc(
 		"define f(*a[]) { a[0] = 8; return 1/0 }\nb[0] = 2\nf(b[])\nb[0]\n",

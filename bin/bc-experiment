@@ -556,15 +556,32 @@ sub _read {
 	die $parse_error unless $expression;
 
 	push @{ $self->{calls} }, '(read)';
+	my @globals = $self->_save_globals;
 	my $value = eval { $self->evaluate($expression) };
 	my $error = $@;
 	if( ref $error and eval { $error->isa('PerlPowerTools::bc::Error') } ) {
 		$error->{calls} = [ reverse @{ $self->{calls} } ] unless $error->{calls};
 		}
+	$self->_restore_globals(@globals);
 	pop @{ $self->{calls} };
 
 	die $error if $error;
 	return $value;
+	}
+
+# With -g (global stacks), each function call and read() has its own
+# ibase, obase, and scale, which go back to the caller's values when
+# it is done, even after an error. Without -g, saving gives nothing to
+# restore.
+sub _save_globals {
+	my( $self ) = @_;
+	return unless $self->{options}{global_stacks};
+	return @{$self}{qw(ibase obase scale)};
+	}
+
+sub _restore_globals {
+	my( $self, @globals ) = @_;
+	@{$self}{qw(ibase obase scale)} = @globals if @globals;
 	}
 
 # -l sets scale to 20 and defines s, c, a, l, e, and j. They are
@@ -641,6 +658,7 @@ sub _call {
 		push @{ $self->{$table}{ $declared->{name} } ||= [ undef ] }, $value;
 		}
 	push @{ $self->{calls} }, "$name()";
+	my @globals = $self->_save_globals;
 
 	# A string is an error inside a math library function, where it
 	# would be used as a number.
@@ -656,6 +674,7 @@ sub _call {
 		$error->{calls} = [ reverse @{ $self->{calls} } ] unless $error->{calls};
 		}
 
+	$self->_restore_globals(@globals);
 	pop @{ $self->{calls} };
 	foreach my $local ( reverse @locals ) {
 		my $declared = $local->[0];
