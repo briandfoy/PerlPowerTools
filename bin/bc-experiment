@@ -34,8 +34,12 @@ sub run {
 
 	my $status = eval { $self->_run(@_) };
 	return $status if defined $status;
+	my $caught = $@;
 
-	my $error = $self->_as_error($@);
+	# quit stops everything, even more input files and stdin
+	return EX_SUCCESS if ref $caught and eval { $caught->isa('PerlPowerTools::bc::Quit') };
+
+	my $error = $self->_as_error($caught);
 	$self->error( $error->as_string );
 	return $error->status;
 	}
@@ -43,8 +47,21 @@ sub run {
 sub new {
 	my( $class, %args ) = @_;
 	my $self = bless {
-		debug       => $ENV{BC_DEBUG},
-		interactive => 0,
+		debug        => $ENV{BC_DEBUG},
+		interactive  => 0,
+		ibase        => 10,
+		obase        => 10,
+		scale        => 0,
+		vars         => {},
+		arrays       => {},
+		functions    => {},
+		calls        => [],
+		exprs_line   => 0,
+		buffer       => '',
+		buffer_line  => 0,
+		line_length  => 70,
+		leading_zero => 0,
+		column       => 0,
 		%args,
 		}, $class;
 	return $self;
@@ -62,6 +79,13 @@ sub _run {
 	$self->{interactive} = $options->{interactive} || $self->is_interactive;
 	$self->debug( "interactive mode is ", ( $self->{interactive} ? 'on' : 'off' ) );
 
+	$self->{line_length}  = $self->line_length_from_env( $ENV{BC_LINE_LENGTH} );
+	$self->{line_length}  = 0 if $options->{no_line_length};
+	$self->{leading_zero} = 1 if $options->{leading_zeroes};
+	$self->debug( "line length is $self->{line_length}" );
+
+	$self->load_math_library if $options->{mathlib};
+
 	foreach my $source ( @$sources ) {
 		my $status = $self->process_source($source);
 		return $status if $status;
@@ -71,10 +95,10 @@ sub _run {
 	}
 
 # Turn the command line into options and an ordered list of input
-# sources. -e and -f sources come first, in the order given, then
-# any file arguments. Option processing stops at the first file
-# argument, and stdin is read last unless -e or -f appear, in which
-# case it is only read for -f -.
+# sources. -e and -f sources come first, in the order given. Option
+# processing stops at the first file argument. Without -e or -f, or
+# with -f -, the file arguments come next and stdin is last; with -e
+# or -f and no -f -, there is nothing after them.
 sub process_arguments {
 	my( $self, @args ) = @_;
 
@@ -98,11 +122,10 @@ sub process_arguments {
 			}
 
 		if( $type eq 'expression' ) {
-			push @sources, { type => 'expression', name => '<expression>', text => $value };
+			push @sources, { type => 'expression', name => '<exprs>', text => $value };
 			}
 		elsif( $value eq '-' ) {
 			$saw_stdin_file = 1;
-			push @sources, { type => 'stdin', name => '<stdin>' };
 			}
 		else {
 			push @sources, { type => 'file', name => $value, path => $value };
@@ -170,8 +193,12 @@ sub process_arguments {
 	die $self->_error( fatal => qq(bad command-line option: "$order_error"), stack => 0 )
 		if defined $order_error;
 
-	push @sources, map { { type => 'file', name => $_, path => $_ } } @files;
-	push @sources, { type => 'stdin', name => '<stdin>' } unless $saw_source_option;
+	# With -e or -f, bc exits after them, without even looking at the
+	# file arguments, unless -f - says to keep going.
+	if( ! $saw_source_option or $saw_stdin_file ) {
+		push @sources, map { { type => 'file', name => $_, path => $_ } } @files;
+		push @sources, { type => 'stdin', name => '<stdin>' };
+		}
 
 	return ( \%options, \@sources );
 	}
@@ -182,17 +209,41 @@ sub process_source {
 	$self->debug( "reading $source->{name}" );
 	my $fh = $self->open_source($source);
 
-	while( defined( my $line = <$fh> ) ) {
-		next if eval { $self->feed( $line, "$source->{name}:$." ); 1 };
+	# All the -e expressions count as one source, <exprs>, so their
+	# line numbers continue from one expression to the next.
+	my $line_number = $source->{type} eq 'expression' ? $self->{exprs_line} : 0;
 
-		my $error = $self->_as_error($@);
-		$self->error( $error->as_string );
-		return $error->status if $error->is_fatal or ! $self->{interactive};
+	while( defined( my $line = <$fh> ) ) {
+		$line_number++;
+		my $status = $self->_feed_source( $line, $source->{name}, $line_number );
+		return $status if defined $status;
 		}
 
+	# The end of the source finishes anything still waiting, such as
+	# an if that might have had an else. An if does not continue into
+	# the next source.
+	my $status = $self->_feed_source( '', $source->{name}, $line_number + 1, 'final' );
+	return $status if defined $status;
+
+	$self->{exprs_line} = $line_number if $source->{type} eq 'expression';
 	close $fh unless $source->{type} eq 'stdin';
 
 	return EX_SUCCESS;
+	}
+
+# Feed TEXT and report any error. Returns the exit status if bc should
+# stop, and undef to keep going.
+sub _feed_source {
+	my( $self, $text, $name, $line, $final ) = @_;
+	return if eval { $self->feed( $text, $name, $line, $final ); 1 };
+	my $caught = $@;
+
+	die $caught if ref $caught and eval { $caught->isa('PerlPowerTools::bc::Quit') };
+
+	my $error = $self->_as_error($caught);
+	$self->error( $error->as_string );
+	return $error->status if $error->is_fatal or ! $self->{interactive};
+	return;
 	}
 
 sub open_source {
@@ -218,12 +269,355 @@ sub open_file {
 	return $fh;
 	}
 
-# The parser arrives in step 4 of the plan. Until then, anything but
-# blank input is a parse error, reported at LOCATION (name:line).
+# Add TEXT to the input that is waiting, then parse and run the
+# statements in it, one at a time, so that the statements before a
+# parse error still run. A statement that is not finished yet, such
+# as an open block or an if that might get an else, waits for more
+# text unless FINAL is true. NAME and LINE say where TEXT came from,
+# for parse errors. After an error, the waiting input is gone.
 sub feed {
-	my( $self, $line, $location ) = @_;
-	return 1 unless $line =~ m/\S/;
-	die $self->_error( parse => 'bad expression', location => $location );
+	my( $self, $text, $name, $line, $final ) = @_;
+
+	$self->{buffer_line} = $line unless length $self->{buffer};
+	$self->{buffer} .= $text;
+	return 1 unless length $self->{buffer};
+
+	my $parser = PerlPowerTools::bc::Parser->new(
+		$self->{buffer}, $name, $self->{buffer_line}, $final );
+
+	my $ok = eval {
+		while( defined( my $statement = $parser->next_statement ) ) {
+			$self->execute($statement);
+			}
+		1;
+		};
+	my $error = $@;
+
+	if( ! $ok and ref $error and eval { $error->isa('PerlPowerTools::bc::Parser::Incomplete') } ) {
+		( $self->{buffer}, $self->{buffer_line} ) = $parser->unparsed;
+		return 1;
+		}
+
+	$self->{buffer} = '';
+	die $error unless $ok;
+	return 1;
+	}
+
+# Run a statement. Returns 'break' when a break statement runs, so the
+# loop around it can stop.
+sub execute {
+	my( $self, $statement ) = @_;
+	return unless defined $statement;
+	my $type = $statement->{type};
+
+	if( $type eq 'expression' ) {
+		my $value = $self->evaluate( $statement->{expression} );
+		$self->_print_value( $value, newline => 1 ) if $statement->{print};
+		}
+	elsif( $type eq 'string' ) {
+		$self->print_text( $statement->{text} );
+		}
+	elsif( $type eq 'print' ) {
+		foreach my $item ( @{ $statement->{items} } ) {
+			if( $item->{type} eq 'string' ) {
+				$self->print_text( _unescape( $item->{text} ) );
+				}
+			else {
+				$self->_print_value( $self->evaluate($item) );
+				}
+			}
+		}
+	elsif( $type eq 'block' ) {
+		foreach my $inner ( @{ $statement->{statements} } ) {
+			my $signal = $self->execute($inner);
+			return $signal if $signal;
+			}
+		}
+	elsif( $type eq 'if' ) {
+		my $branch = $self->evaluate( $statement->{condition} )->is_zero
+			? $statement->{else} : $statement->{then};
+		return $self->execute($branch);
+		}
+	elsif( $type eq 'while' ) {
+		while( ! $self->evaluate( $statement->{condition} )->is_zero ) {
+			my $signal = $self->execute( $statement->{body} );
+			next unless $signal;
+			last if $signal eq 'break';
+			return $signal;
+			}
+		}
+	elsif( $type eq 'for' ) {
+		$self->evaluate( $statement->{init} ) if defined $statement->{init};
+		while( 1 ) {
+			last if defined $statement->{condition}
+				and $self->evaluate( $statement->{condition} )->is_zero;
+			my $signal = $self->execute( $statement->{body} );
+			if( $signal ) {
+				last if $signal eq 'break';
+				return $signal;
+				}
+			$self->evaluate( $statement->{update} ) if defined $statement->{update};
+			}
+		}
+	elsif( $type eq 'break' ) {
+		return 'break';
+		}
+	elsif( $type eq 'return' ) {
+		my $value = defined $statement->{value}
+			? $self->evaluate( $statement->{value} )
+			: PerlPowerTools::bc::Number->new(0);
+		return { return => $value };
+		}
+	elsif( $type eq 'define' ) {
+		$self->{functions}{ $statement->{name} } = $statement;
+		}
+
+	return;
+	}
+
+# -l sets scale to 20 and defines s, c, a, l, e, and j. They are
+# ordinary functions as far as bc programs can tell, so a program can
+# redefine them.
+sub load_math_library {
+	my( $self ) = @_;
+	$self->{scale} = 20;
+
+	my $functions = PerlPowerTools::bc::MathLib->functions;
+	foreach my $name ( sort keys %$functions ) {
+		my( $code, $count ) = @{ $functions->{$name} };
+		$self->{functions}{$name} = {
+			perl   => $code,
+			params => [ map { { name => "x$_", array => 0 } } 1 .. $count ],
+			autos  => [],
+			};
+		}
+	}
+
+# Call a function defined with define, or one from the math library.
+# Parameters and autos are local
+# to the call, but bc's scope is dynamic: a function called from this
+# one sees these locals instead of the globals with the same names.
+# An error inside the call records the call stack for the message.
+sub _call {
+	my( $self, $node ) = @_;
+	my $name = $node->{name};
+	my $function = $self->{functions}{$name}
+		or die $self->_error( runtime => "undefined function: $name()" );
+
+	my @arguments = @{ $node->{arguments} };
+	my @params    = @{ $function->{params} };
+	die $self->_error( runtime => sprintf 'wrong number of parameters; need %d, have %d',
+		scalar @params, scalar @arguments )
+		unless @params == @arguments;
+
+	# Arguments are evaluated left to right, before any locals exist.
+	my @values;
+	foreach my $i ( 0 .. $#params ) {
+		my( $param, $argument ) = ( $params[$i], $arguments[$i] );
+		if( $param->{array} ) {
+			die $self->_error( runtime => 'variable or array element is the wrong type' )
+				unless $argument->{type} eq 'array_ref';
+			push @values, { %{ $self->_array( $argument->{name} ) } };
+			}
+		else {
+			push @values, $self->evaluate($argument);
+			}
+		}
+
+	my @locals = (
+		( map { [ $params[$_], $values[$_] ] } 0 .. $#params ),
+		( map { [ $_, ( $_->{array} ? {} : PerlPowerTools::bc::Number->new(0) ) ] }
+			@{ $function->{autos} } ),
+		);
+	foreach my $local ( @locals ) {
+		my( $declared, $value ) = @$local;
+		my $table = $declared->{array} ? 'arrays' : 'vars';
+		push @{ $self->{$table}{ $declared->{name} } ||= [ undef ] }, $value;
+		}
+	push @{ $self->{calls} }, $name;
+
+	my $signal = eval {
+		$function->{perl}
+			? +{ return => $function->{perl}->( $self->{scale}, @values ) }
+			: $self->execute( { type => 'block', statements => $function->{body} } );
+		};
+	my $error = $@;
+
+	if( ref $error and eval { $error->isa('PerlPowerTools::bc::Error') } ) {
+		$error->{calls} = [ reverse @{ $self->{calls} } ] unless $error->{calls};
+		}
+
+	pop @{ $self->{calls} };
+	foreach my $local ( reverse @locals ) {
+		my $declared = $local->[0];
+		my $table = $declared->{array} ? 'arrays' : 'vars';
+		pop @{ $self->{$table}{ $declared->{name} } };
+		}
+
+	die $error if $error;
+	return( ( ref $signal eq ref {} ) ? $signal->{return} : PerlPowerTools::bc::Number->new(0) );
+	}
+
+sub _print_value {
+	my( $self, $value, %args ) = @_;
+	die $self->_error( runtime => 'obase 0 and 1 (scientific and engineering notation) are not supported yet' )
+		if $self->{obase} < 2;
+	$self->print_number( $value, %args );
+	}
+
+# The backslash escapes in a print statement's strings. bc prints any
+# other backslash, and the character after it, as they are.
+sub _unescape {
+	my( $text ) = @_;
+	my %escapes = (
+		a => "\a", b => "\b", '\\' => '\\', e => '\\', f => "\f",
+		n => "\n", q => '"',  r    => "\r", t => "\t",
+		);
+	$text =~ s/\\(.)/exists $escapes{$1} ? $escapes{$1} : "\\$1"/ges;
+	return $text;
+	}
+
+sub evaluate {
+	my( $self, $node ) = @_;
+	my $type = $node->{type};
+	my $N = 'PerlPowerTools::bc::Number';
+
+	if( $type eq 'number' ) {
+		return $N->from_digits( $node->{digits}, $self->{ibase} );
+		}
+	elsif( $type eq 'variable' or $type eq 'special' or $type eq 'element' ) {
+		return $self->_get( $self->_lvalue($node) );
+		}
+	elsif( $type eq 'call' ) {
+		return $self->_call($node);
+		}
+	elsif( $type eq 'array_ref' ) {
+		die $self->_error( runtime => 'variable or array element is the wrong type' );
+		}
+	elsif( $type eq 'unary' ) {
+		my $value = $self->evaluate( $node->{operand} );
+		return $value->negate if $node->{op} eq '-';
+		return $N->new( $value->is_zero ? 1 : 0 );
+		}
+	elsif( $type eq 'binary' ) {
+		my $left  = $self->evaluate( $node->{left} );
+		my $right = $self->evaluate( $node->{right} );
+		return $self->_binary( $node->{op}, $left, $right );
+		}
+	elsif( $type eq 'builtin' ) {
+		my $value = $self->evaluate( $node->{argument} );
+		return $value->sqrt( $self->{scale} ) if $node->{name} eq 'sqrt';
+		return $N->new( $value->length )       if $node->{name} eq 'length';
+		return $N->new( $value->scale );
+		}
+	elsif( $type eq 'assign' ) {
+		# the target (and an array index) comes first: a[i++] = i++
+		my $target = $self->_lvalue( $node->{target} );
+		my $value  = $self->evaluate( $node->{value} );
+		if( $node->{op} ne '=' ) {
+			( my $op = $node->{op} ) =~ s/=\z//;
+			$value = $self->_binary( $op, $self->_get($target), $value );
+			}
+		$self->_set( $target, $value );
+		return $value;
+		}
+	elsif( $type eq 'incdec' ) {
+		my $target = $self->_lvalue( $node->{target} );
+		my $old = $self->_get($target);
+		my $new = $node->{op} eq '++' ? $old->add( $N->new(1) ) : $old->sub( $N->new(1) );
+		$self->_set( $target, $new );
+		return $node->{prefix} ? $new : $old;
+		}
+
+	die "unknown node type <$type>\n";
+	}
+
+sub _binary {
+	my( $self, $op, $left, $right ) = @_;
+	my $N = 'PerlPowerTools::bc::Number';
+	my $scale = $self->{scale};
+
+	return $left->add($right)          if $op eq '+';
+	return $left->sub($right)          if $op eq '-';
+	return $left->mul($right, $scale)  if $op eq '*';
+	return $left->div($right, $scale)  if $op eq '/';
+	return $left->mod($right, $scale)  if $op eq '%';
+	return $left->pow($right, $scale)  if $op eq '^';
+
+	return $N->new( ( ! $left->is_zero and ! $right->is_zero ) ? 1 : 0 ) if $op eq '&&';
+	return $N->new( ( ! $left->is_zero or  ! $right->is_zero ) ? 1 : 0 ) if $op eq '||';
+
+	my $cmp = $left->cmp($right);
+	my %relation = (
+		'==' => $cmp == 0, '!=' => $cmp != 0,
+		'<'  => $cmp <  0, '<=' => $cmp <= 0,
+		'>'  => $cmp >  0, '>=' => $cmp >= 0,
+		);
+	die "unknown operator <$op>\n" unless exists $relation{$op};
+	return $N->new( $relation{$op} ? 1 : 0 );
+	}
+
+# Where a variable, array element, ibase, obase, or scale lives, with
+# an array index already evaluated. The parser lets anything that
+# ends in a name be the target of an assignment, as bc does, so
+# "1 + x = 3" is a runtime error here.
+sub _lvalue {
+	my( $self, $node ) = @_;
+	my $type = $node->{type};
+
+	return { type => $type, name => $node->{name} }
+		if $type eq 'variable' or $type eq 'special';
+
+	if( $type eq 'element' ) {
+		my $index = $self->evaluate( $node->{index} )->truncated_integer;
+		return { type => 'element', name => $node->{name}, index => $index };
+		}
+
+	die $self->_error( runtime => 'variable or array element is the wrong type' );
+	}
+
+# Variables and arrays are stacks: the bottom is the global and each
+# function call pushes its locals on top.
+sub _array {
+	my( $self, $name ) = @_;
+	my $stack = $self->{arrays}{$name} ||= [ undef ];
+	$stack->[-1] = {} unless defined $stack->[-1];
+	return $stack->[-1];
+	}
+
+sub _get {
+	my( $self, $lvalue ) = @_;
+	my $N = 'PerlPowerTools::bc::Number';
+	my $name = $lvalue->{name};
+
+	return $N->new( $self->{$name} ) if $lvalue->{type} eq 'special';
+
+	my $value = $lvalue->{type} eq 'element'
+		? $self->_array($name)->{ $lvalue->{index} }
+		: ( $self->{vars}{$name} || [] )->[-1];
+	return defined $value ? $value : $N->new(0);
+	}
+
+sub _set {
+	my( $self, $lvalue, $value ) = @_;
+	my $name = $lvalue->{name};
+
+	if( $lvalue->{type} eq 'element' ) {
+		$self->_array($name)->{ $lvalue->{index} } = $value;
+		return;
+		}
+	if( $lvalue->{type} eq 'variable' ) {
+		( $self->{vars}{$name} ||= [ undef ] )->[-1] = $value;
+		return;
+		}
+
+	my $int   = $value->truncated_integer;
+	my %range = ( ibase => [ 2, 36 ], obase => [ 0, 1000000000 ] );
+	if( my $range = $range{$name} ) {
+		die $self->_error( runtime => "bad $name: must be [$range->[0], $range->[1]]" )
+			if $int < $range->[0] or $int > $range->[1];
+		}
+	$self->{$name} = $int;
 	}
 
 sub is_interactive {
@@ -243,6 +637,64 @@ sub output {
 sub error {
 	my $self = shift;
 	print { $self->error_fh } @_;
+	}
+
+# The line length from BC_LINE_LENGTH, as bc's bc_vm_envLen() reads
+# it: 0 (or an empty value) turns off line breaks, 3 to 65535 is the
+# line length, and anything else, including 1, 2, and values that
+# are not all digits, means the default of 70.
+sub line_length_from_env {
+	my( $self, $value ) = @_;
+	my $default = 70;
+
+	return $default unless defined $value and $value =~ m/\A[0-9]*\z/;
+	my $length = length $value ? $value + 0 : 0;
+	return 0 if $length == 0;
+	return $default if $length < 3 or $length > 65535;
+	return $length;
+	}
+
+# Text never breaks across lines, but it moves the column that
+# print_number uses to decide where to break.
+sub print_text {
+	my( $self, $text ) = @_;
+	$self->output($text);
+
+	my $newline = rindex $text, "\n";
+	if( $newline >= 0 ) { $self->{column}  = length($text) - $newline - 1 }
+	else                { $self->{column} += length $text }
+	}
+
+# Like bc, break a long number with a backslash when the column has
+# reached the line length minus 2. bc checks once before it starts
+# each number, and then before each character that bc_chars marks
+# for checking. A line length of 0 turns off the breaks; otherwise
+# it should be at least 3, as line_length_from_env ensures.
+sub print_number {
+	my( $self, $number, %args ) = @_;
+
+	my $limit = $self->{line_length} ? $self->{line_length} - 2 : undef;
+
+	my $output = '';
+	my $check = sub {
+		return unless defined $limit and $self->{column} >= $limit;
+		$output .= "\\\n";
+		$self->{column} = 0;
+		};
+
+	$check->();
+	foreach my $char ( $number->bc_chars( $self->{obase}, $self->{leading_zero}, $args{newline} ) ) {
+		$check->() if $char->[1];
+		$output .= $char->[0];
+		$self->{column}++;
+		}
+
+	if( $args{newline} ) {
+		$output .= "\n";
+		$self->{column} = 0;
+		}
+
+	$self->output($output);
 	}
 
 sub debug {
@@ -315,13 +767,26 @@ sub message  { $_[0]{message} }
 sub status   { $_[0]->_kinds->{ $_[0]->kind }[0] }
 sub is_fatal { $_[0]->kind eq 'fatal' }
 
+# A parse error ends with where it happened. Other errors end with the
+# call stack, innermost first, from the function calls that were
+# running when the error happened, down to (main).
 sub as_string {
 	my( $self ) = @_;
 	my $label = $self->_kinds->{ $self->kind }[1];
+
+	my @trace;
+	if( defined $self->{location} ) {
+		@trace = ( $self->{location} );
+		}
+	elsif( $self->{stack} ) {
+		my @calls = @{ $self->{calls} || [] };
+		@trace = ( ( map { "$_()" } @calls ), '(main)' );
+		@trace = map { "$_: $trace[$_]" } 0 .. $#trace;
+		}
+
 	return join '',
 		"\n$label error: ", $self->message, "\n",
-		( defined $self->{location} ? "    $self->{location}\n"
-			: $self->{stack} ? "    0: (main)\n" : () ),
+		( map { "    $_\n" } @trace ),
 		"\n";
 	}
 
@@ -371,14 +836,183 @@ sub as_string {
 	return "$sign$digits";
 	}
 
+# The characters bc prints for this number in base OBASE (2 or more),
+# with no line breaks. Zero is always 0. Nothing comes before the
+# radix point when the whole part is zero, unless LEADING_ZERO is
+# true. The fraction gets the fewest digits in OBASE that are at least
+# as precise as the scale: the smallest k where OBASE**k >= 10**scale.
+# Bases above 16 print each digit as a zero-padded decimal number,
+# set off by a space (or by the radix point).
+sub to_bc_string {
+	my( $self, $obase, $leading_zero ) = @_;
+	return join '', map { $_->[0] } $self->bc_chars( $obase, $leading_zero );
+	}
+
+# The same characters as to_bc_string, each as [ CHARACTER, CHECK ].
+# CHECK is true if bc checks the line length before printing that
+# character. The rules follow the print functions in bc's src/num.c.
+# Only a number that a newline follows (NEWLINE is true) has
+# characters that skip the check:
+#
+#   * a zero, and the leading zero from -z
+#   * base 10: the very last digit
+#   * other bases: the last digit of the whole part, if there is no
+#     fraction, and fraction digit j if OBASE**(j-1) has exactly
+#     scale decimal digits (which looks like a bug in bc)
+#   * above base 16, only the last character of those digits
+#
+# The sign, the radix point, and the spaces always get the check.
+sub bc_chars {
+	my( $self, $obase, $leading_zero, $newline ) = @_;
+	my $always = ! $newline;
+
+	return ( [ '0', $always ] ) if $self->is_zero;
+
+	my $scale    = $self->{scale};
+	my $unit     = _pow10($scale);
+	my $abs      = $self->{int}->copy->babs;
+	my $whole    = $abs->copy->bdiv($unit);
+	my $fraction = $abs->copy->bsub( $whole->copy->bmul($unit) );
+
+	my @chars;
+	push @chars, [ '-', 1 ] if $self->is_negative;
+	push @chars, [ '0', $always ] if $leading_zero and $whole->is_zero;
+
+	if( $obase == 10 ) {
+		my $whole_digits = $whole->is_zero ? '' : $whole->bstr;
+		my $fraction_digits = '';
+		if( $scale ) {
+			$fraction_digits = $fraction->bstr;
+			$fraction_digits = ( '0' x ( $scale - CORE::length $fraction_digits ) ) . $fraction_digits;
+			}
+
+		my @digits = split //, $whole_digits . $fraction_digits;
+		foreach my $i ( 0 .. $#digits ) {
+			push @chars, [ '.', 1 ] if $scale and $i == CORE::length $whole_digits;
+			push @chars, [ $digits[$i], $always || $i < $#digits ];
+			}
+		return @chars;
+		}
+
+	my $base = Math::BigInt->new($obase);
+
+	my @whole_digits;
+	while( ! $whole->is_zero ) {
+		my( $quotient, $remainder ) = $whole->copy->bdiv($base);
+		unshift @whole_digits, $remainder->numify;
+		$whole = $quotient;
+		}
+
+	my( @fraction_digits, @fraction_exempt );
+	my $power = Math::BigInt->new(1);
+	while( $power->bcmp($unit) < 0 ) {
+		push @fraction_exempt, CORE::length( $power->bstr ) == $scale;
+		$power->bmul($base);
+		$fraction->bmul($base);
+		my( $digit, $remainder ) = $fraction->copy->bdiv($unit);
+		push @fraction_digits, $digit->numify;
+		$fraction = $remainder;
+		}
+
+	my $width   = $obase <= 16 ? 1 : CORE::length( $obase - 1 );
+	my @symbols = ( 0 .. 9, 'A' .. 'F' );
+	my $add_digit = sub {
+		my( $digit, $separator, $check ) = @_;
+		push @chars, [ $separator, 1 ] if defined $separator;
+		if( $width == 1 ) {
+			push @chars, [ $symbols[$digit], $check ];
+			return;
+			}
+		my @sub_digits = split //, sprintf '%0*d', $width, $digit;
+		push @chars, map { [ $_, 1 ] } @sub_digits[ 0 .. $#sub_digits - 1 ];
+		push @chars, [ $sub_digits[-1], $check ];
+		};
+
+	foreach my $i ( 0 .. $#whole_digits ) {
+		$add_digit->(
+			$whole_digits[$i],
+			( $width > 1 ? ' ' : undef ),
+			$always || $scale != 0 || $i < $#whole_digits,
+			);
+		}
+
+	foreach my $j ( 0 .. $#fraction_digits ) {
+		$add_digit->(
+			$fraction_digits[$j],
+			( $j == 0 ? '.' : $width > 1 ? ' ' : undef ),
+			$always || ! $fraction_exempt[$j],
+			);
+		}
+
+	return @chars;
+	}
+
 sub scale       { $_[0]{scale} }
 sub is_zero     { $_[0]{int}->is_zero }
 sub is_negative { $_[0]{int}->sign eq '-' }
 
-# The number of significant decimal digits; 1 for any zero.
+# The number of significant decimal digits. For zero, bc gives the
+# scale, but at least 1.
 sub length {
 	my( $self ) = @_;
+	return( $self->{scale} > 1 ? $self->{scale} : 1 ) if $self->is_zero;
 	return CORE::length $self->{int}->copy->babs->bstr;
+	}
+
+# Digits and uppercase letters, with at most one radix point, in base
+# IBASE. A letter is worth 10 for A up to 35 for Z, whatever IBASE is,
+# and its place value is a power of IBASE (bc's default, no digit
+# clamping). A fraction with k digits gets scale k, truncated.
+sub from_digits {
+	my( $class, $string, $ibase ) = @_;
+	return unless defined $string;
+
+	my( $whole, $fraction ) =
+		$string =~ m/\A([0-9A-Z]*)(?:\.([0-9A-Z]*))?\z/ or return;
+	$fraction = '' unless defined $fraction;
+	return unless CORE::length "$whole$fraction";
+
+	return $class->from_string($string)
+		if $ibase == 10 and "$whole$fraction" =~ m/\A[0-9]*\z/;
+
+	my $base   = Math::BigInt->new($ibase);
+	my $int    = _digits_value( $whole, $base );
+	my $scale  = CORE::length $fraction;
+	return $class->new( $int, 0 ) unless $scale;
+
+	my $unit   = _pow10($scale);
+	my $scaled = _digits_value( $fraction, $base )->bmul($unit);
+	$scaled->bdiv( $base->copy->bpow($scale) );
+	return $class->new( $int->bmul($unit)->badd($scaled), $scale );
+	}
+
+sub _digits_value {
+	my( $digits, $base ) = @_;
+	my $value = Math::BigInt->new(0);
+	foreach my $digit ( split //, $digits ) {
+		my $n = $digit =~ m/[0-9]/ ? $digit : ord($digit) - ord('A') + 10;
+		$value->bmul($base)->badd($n);
+		}
+	return $value;
+	}
+
+sub cmp {
+	my( $self, $other ) = @_;
+	my( $x, $y ) = $self->_aligned($other);
+	return $x->bcmp($y);
+	}
+
+# The value as a non-negative Perl integer, with the fraction cut
+# off, for ibase, obase, and scale. bc checks the sign first, so -0.5
+# is a negative number, and allows no more than 64 bits.
+sub truncated_integer {
+	my( $self ) = @_;
+	_math_error('negative number') if $self->is_negative;
+
+	my $int = _truncated_div( $self->{int}->copy, _pow10( $self->{scale} ) );
+	_math_error('overflow: number cannot fit')
+		if $int->bcmp( Math::BigInt->new(2)->bpow(64) ) >= 0;
+	return $int->numify;
 	}
 
 sub negate {
@@ -520,6 +1154,1037 @@ sub _math_error {
 	die PerlPowerTools::bc::Error->new( kind => 'math', message => $_[0] );
 	}
 
+# The math library that -l loads. Each function follows the bc code of
+# the same function in gen/lib.bc from Gavin D. Howard's bc 6.7.6
+# (BSD-2-Clause), step by step, including how it changes scale, so
+# that the results match /usr/bin/bc to the last digit. SCALE is the
+# value of scale when the function is called. Assigning to scale in
+# bc truncates the value, which is what truncated_integer does here.
+package PerlPowerTools::bc::MathLib;
+
+# bc name => [ Perl sub, number of parameters ]
+sub functions {
+	return {
+		s => [ \&sine,        1 ],
+		c => [ \&cosine,      1 ],
+		a => [ \&arctangent,  1 ],
+		l => [ \&logarithm,   1 ],
+		e => [ \&exponential, 1 ],
+		j => [ \&bessel,      2 ],
+		};
+	}
+
+sub _n { PerlPowerTools::bc::Number->from_string( $_[0] ) }
+
+# e(x)
+sub exponential {
+	my( $scale, $x ) = @_;
+
+	my $negative = 0;
+	if( $x->is_negative ) {
+		$negative = 1;
+		$x = $x->negate;
+		}
+
+	my $s = $scale;
+	my $r = _n(6)->add( _n($s) )->add( _n('.44')->mul( $x, $scale ) );
+	$scale = $x->scale + 1;
+
+	my $d = 0;
+	while( $x->cmp( _n(1) ) > 0 ) {
+		$d++;
+		$x = $x->div( _n(2), $scale );
+		$scale++;
+		}
+
+	$scale = $r->truncated_integer;
+	$r = $x->add( _n(1) );
+	my $p = $x;
+	my $f = _n(1);
+	my $v = _n(1);
+	for( my $i = 2; ! $v->is_zero; $i++ ) {
+		$p = $p->mul( $x, $scale );
+		$f = $f->mul( _n($i), $scale );
+		$v = $p->div( $f, $scale );
+		$r = $r->add($v);
+		}
+	$r = $r->mul( $r, $scale ) while $d--;
+
+	$scale = $s;
+	return _n(1)->div( $r, $scale ) if $negative;
+	return $r->div( _n(1), $scale );
+	}
+
+# l(x)
+sub logarithm {
+	my( $scale, $x ) = @_;
+
+	return _n(1)->sub( _n(10)->pow( _n($scale), $scale ) )->div( _n(1), $scale )
+		if $x->cmp( _n(0) ) <= 0;
+
+	my $s = $scale;
+	$scale += 6;
+
+	my $p = _n(2);
+	while( $x->cmp( _n(2) ) >= 0 ) {
+		$p = $p->mul( _n(2), $scale );
+		$x = $x->sqrt($scale);
+		}
+	while( $x->cmp( _n('.5') ) <= 0 ) {
+		$p = $p->mul( _n(2), $scale );
+		$x = $x->sqrt($scale);
+		}
+
+	my $a = $x->sub( _n(1) )->div( $x->add( _n(1) ), $scale );
+	my $r = $a;
+	my $q = $a->mul( $a, $scale );
+	my $v = _n(1);
+	for( my $i = 3; ! $v->is_zero; $i += 2 ) {
+		$a = $a->mul( $q, $scale );
+		$v = $a->div( _n($i), $scale );
+		$r = $r->add($v);
+		}
+	$r = $r->mul( $p, $scale );
+
+	$scale = $s;
+	return $r->div( _n(1), $scale );
+	}
+
+# s(x)
+sub sine {
+	my( $scale, $x ) = @_;
+	return sine( $scale, $x->negate )->negate if $x->is_negative;
+
+	my $s = $scale;
+	$scale = _n('1.1')->mul( _n($s), $scale )->add( _n(2) )->truncated_integer;
+	my $a = arctangent( $scale, _n(1) );
+
+	$scale = 0;
+	my $q = $x->div( $a, $scale )->add( _n(2) )->div( _n(4), $scale );
+	$x = $x->sub( _n(4)->mul( $q, $scale )->mul( $a, $scale ) );
+	$x = $x->negate unless $q->mod( _n(2), $scale )->is_zero;
+
+	$scale = $s + 2;
+	my $r = $x;
+	$a = $x;
+	$q = $x->negate->mul( $x, $scale );
+	for( my $i = 3; ! $a->is_zero; $i += 2 ) {
+		$a = $a->mul( $q->div( _n( $i * ( $i - 1 ) ), $scale ), $scale );
+		$r = $r->add($a);
+		}
+
+	$scale = $s;
+	return $r->div( _n(1), $scale );
+	}
+
+# c(x)
+sub cosine {
+	my( $scale, $x ) = @_;
+
+	my $s = $scale;
+	$scale = _n($s)->mul( _n('1.2'), $scale )->truncated_integer;
+	$x = sine( $scale, _n(2)->mul( arctangent( $scale, _n(1) ), $scale )->add($x) );
+
+	$scale = $s;
+	return $x->div( _n(1), $scale );
+	}
+
+# a(x)
+sub arctangent {
+	my( $scale, $x ) = @_;
+
+	my $n = _n(1);
+	if( $x->is_negative ) {
+		$n = _n(-1);
+		$x = $x->negate;
+		}
+
+	if( $scale < 65 ) {
+		return _n('.7853981633974483096156608458198757210492923498437764552437361480')
+			->div( $n, $scale ) if $x->cmp( _n(1) ) == 0;
+		return _n('.1973955598498807583700497651947902934475851037878521015176889402')
+			->div( $n, $scale ) if $x->cmp( _n('.2') ) == 0;
+		}
+
+	my $s = $scale;
+	my $a = _n(0);
+	if( $x->cmp( _n('.2') ) > 0 ) {
+		$scale += 5;
+		$a = arctangent( $scale, _n('.2') );
+		}
+
+	$scale = $s + 3;
+	my $m = 0;
+	while( $x->cmp( _n('.2') ) > 0 ) {
+		$m++;
+		$x = $x->sub( _n('.2') )->div( _n(1)->add( _n('.2')->mul( $x, $scale ) ), $scale );
+		}
+
+	my $r = $x;
+	my $u = $x;
+	my $f = $x->negate->mul( $x, $scale );
+	my $t = _n(1);
+	for( my $i = 3; ! $t->is_zero; $i += 2 ) {
+		$u = $u->mul( $f, $scale );
+		$t = $u->div( _n($i), $scale );
+		$r = $r->add($t);
+		}
+
+	$scale = $s;
+	return _n($m)->mul( $a, $scale )->add($r)->div( $n, $scale );
+	}
+
+# j(n,x)
+sub bessel {
+	my( $scale, $n, $x ) = @_;
+
+	my $s = $scale;
+	$scale = 0;
+	$n = $n->div( _n(1), $scale );
+
+	my $o = 0;
+	if( $n->is_negative ) {
+		$n = $n->negate;
+		$o = ! $n->mod( _n(2), $scale )->is_zero;
+		}
+
+	my $a = _n(1);
+	for( my $i = _n(2); $i->cmp($n) <= 0; $i = $i->add( _n(1) ) ) {
+		$a = $a->mul( $i, $scale );
+		}
+
+	$scale = _n('1.5')->mul( _n($s), $scale )->truncated_integer;
+	$a = $x->pow( $n, $scale )->div( _n(2)->pow( $n, $scale ), $scale )->div( $a, $scale );
+
+	my $r = _n(1);
+	my $v = _n(1);
+	my $f = $x->negate->mul( $x, $scale )->div( _n(4), $scale );
+	$scale = _n($scale)->add( _n( $a->length ) )->sub( _n( $a->scale ) )->truncated_integer;
+	for( my $i = 1; ! $v->is_zero; $i++ ) {
+		$v = $v->mul( $f, $scale )->div( _n($i), $scale )->div( $n->add( _n($i) ), $scale );
+		$r = $r->add($v);
+		}
+
+	$scale = $s;
+	$a = $a->negate if $o;
+	return $a->mul( $r, $scale )->div( _n(1), $scale );
+	}
+
+# Parse bc text into statements, one statement at a time. The lexer
+# only reads as far as the parser asks, so a bad character late in
+# the text does not stop the statements before it. When a statement
+# runs past the end of the text, the parser dies with an Incomplete
+# object, unless FINAL is true, so the caller can wait for more text.
+# The parse errors, and the choice between "bad token" and "bad
+# expression", copy /usr/bin/bc.
+package PerlPowerTools::bc::Parser;
+
+our %KEYWORDS;
+BEGIN {
+	%KEYWORDS = (
+		( map { $_ => 'special' } qw(ibase obase scale) ),
+		( map { $_ => 'builtin' } qw(sqrt length) ),
+		( map { $_ => 'reserved' } qw(
+			abs asciify auto break continue define divmod else for
+			global_stacks halt if irand is_number is_string last
+			leading_zero limits line_length maxibase maxobase maxrand
+			maxscale modexp print quit rand read return seed stream while
+			) ),
+		);
+	}
+
+sub new {
+	my( $class, $text, $name, $line, $final ) = @_;
+	return bless {
+		text          => $text,
+		name          => $name,
+		line          => $line,
+		final         => $final,
+		pos           => 0,
+		ahead         => [],
+		previous      => { type => 'start' },
+		loop_depth    => 0,
+		call_depth    => 0,
+		in_function   => 0,
+		in_statement  => 0,
+		boundary      => [ 0, $line ],
+		}, $class;
+	}
+
+# The text after the last complete statement, and its line number.
+sub unparsed {
+	my( $self ) = @_;
+	my( $pos, $line ) = @{ $self->{boundary} };
+	return ( substr( $self->{text}, $pos ), $line );
+	}
+
+# Returns the next statement, or undef at the end of the text.
+sub next_statement {
+	my( $self ) = @_;
+
+	$self->{in_statement} = 0;
+	$self->{boundary} = @{ $self->{ahead} }
+		? [ $self->{ahead}[0]{start}, $self->{ahead}[0]{line} ]
+		: [ $self->{pos}, $self->{line} ];
+
+	return if $self->_peek->{type} eq 'eof';
+
+	$self->{in_statement} = 1;
+	my $statement = $self->_statement;
+	$self->{in_statement} = 0;
+	return $statement;
+	}
+
+# CONTEXT says what may end a simple statement besides a newline, a
+# semicolon, or the end of the text: in_block allows a closing brace,
+# and in_then allows an else.
+sub _statement {
+	my( $self, %context ) = @_;
+	my $token = $self->_peek;
+
+	if( $self->_is_terminator($token) ) {
+		$self->_next;
+		return { type => 'empty' };
+		}
+	return { type => 'empty' } if $token->{type} eq 'eof';
+
+	return $self->_block(%context) if $self->_is_op( $token, '{' );
+
+	if( $token->{type} eq 'string' ) {
+		$self->_next;
+		$self->_end_statement( 'token', %context );
+		return { type => 'string', text => $token->{text} };
+		}
+
+	if( $token->{type} eq 'name' ) {
+		my $word = $token->{text};
+		return $self->_if(%context)    if $word eq 'if';
+		return $self->_while(%context) if $word eq 'while';
+		return $self->_for(%context)   if $word eq 'for';
+		return $self->_print(%context) if $word eq 'print';
+
+		# bc only allows define outside of blocks and functions
+		if( $word eq 'define' ) {
+			$self->_error('block end cannot be found') if $context{in_block};
+			return $self->_define;
+			}
+
+		if( $word eq 'return' ) {
+			$self->_error('bad token') unless $self->{in_function};
+			return $self->_return(%context);
+			}
+
+		# quit stops bc as soon as it is parsed, even where it would
+		# never run, as in if (0) quit
+		die PerlPowerTools::bc::Quit->new if $word eq 'quit';
+
+		if( $word eq 'break' ) {
+			$self->_error('bad token') unless $self->{loop_depth};
+			$self->_next;
+			$self->_end_statement( 'token', %context );
+			return { type => 'break' };
+			}
+		}
+
+	$self->_error('bad token') unless $self->_starts_operand($token);
+
+	my $starts_with_paren = $self->_is_op( $token, '(' );
+	my $expression = $self->_expression;
+	$self->_end_statement( 'expression', %context );
+
+	# An expression is printed unless it is an assignment, but bc
+	# prints anything that starts with a parenthesis, such as (x) = 2.
+	return {
+		type       => 'expression',
+		expression => $expression,
+		print      => ( $expression->{type} ne 'assign' or $starts_with_paren ),
+		};
+	}
+
+# What ends a simple statement or a block. Anything else is an error:
+# "bad expression" after an expression, and "bad token" otherwise.
+sub _end_statement {
+	my( $self, $ends_with, %context ) = @_;
+	my $token = $self->_peek;
+
+	if( $self->_is_terminator($token) ) {
+		$self->_next;
+		return;
+		}
+	return if $token->{type} eq 'eof';
+	return if $context{in_block} and $self->_is_op( $token, '}' );
+	return if $context{in_then}  and $self->_is_word( $token, 'else' );
+
+	$self->_error( $ends_with eq 'expression' ? 'bad expression' : 'bad token' );
+	}
+
+sub _block {
+	my( $self, %context ) = @_;
+	$self->_next;
+
+	my @statements;
+	while( 1 ) {
+		my $token = $self->_peek;
+		if( $self->_is_terminator($token) ) {
+			$self->_next;
+			next;
+			}
+		if( $self->_is_op( $token, '}' ) ) {
+			$self->_next;
+			last;
+			}
+		$self->_error('block end cannot be found') if $token->{type} eq 'eof';
+		push @statements, $self->_statement( in_block => 1 );
+		}
+
+	$self->_end_statement( 'token', %context );
+	return { type => 'block', statements => \@statements };
+	}
+
+# The statement after if (E), else, while (E), and for (...). bc skips
+# newlines and semicolons before it, and at the end of the text the
+# statement is empty.
+sub _body {
+	my( $self, %context ) = @_;
+	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+	return if $self->_peek->{type} eq 'eof';
+	return $self->_statement(%context);
+	}
+
+# define NAME(PARAMS) { auto LIST; STATEMENTS }
+#
+# Parameters and autos are names, or names with [] for arrays. The
+# brace can be on a later line, and if the text ends before it, there
+# is no function. The autos have to come first. A statement can come
+# right after the closing brace.
+sub _define {
+	my( $self ) = @_;
+	$self->_next;
+
+	my $name = $self->_peek;
+	$self->_error('bad function definition') unless $self->_is_variable_name($name);
+	$self->_next;
+	$self->_error('bad function definition') unless $self->_is_op( $self->_peek, '(' );
+	$self->_next;
+
+	my %seen;
+	my @params;
+	unless( $self->_is_op( $self->_peek, ')' ) ) {
+		while( 1 ) {
+			push @params, $self->_declaration( 'bad function definition', \%seen );
+			my $token = $self->_peek;
+			$self->_error('bad function definition') unless $self->_is_op( $token, ')', ',' );
+			$self->_next;
+			last if $self->_is_op( $token, ')' );
+			}
+		}
+	else {
+		$self->_next;
+		}
+
+	while( $self->_peek->{type} eq 'newline' ) { $self->_next }
+	return { type => 'empty' } if $self->_peek->{type} eq 'eof';
+	$self->_error('bad token') unless $self->_is_op( $self->_peek, '{' );
+	$self->_next;
+
+	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+
+	my @autos;
+	while( $self->_is_word( $self->_peek, 'auto' ) ) {
+		$self->_next;
+		while( 1 ) {
+			push @autos, $self->_declaration( 'bad token', \%seen );
+			last unless $self->_is_op( $self->_peek, ',' );
+			$self->_next;
+			}
+		while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+		}
+
+	local $self->{in_function} = 1;
+	local $self->{loop_depth}  = 0;
+
+	my @statements;
+	while( 1 ) {
+		my $token = $self->_peek;
+		if( $self->_is_terminator($token) ) {
+			$self->_next;
+			next;
+			}
+		if( $self->_is_op( $token, '}' ) ) {
+			$self->_next;
+			last;
+			}
+		$self->_error('block end cannot be found') if $token->{type} eq 'eof';
+		push @statements, $self->_statement( in_block => 1 );
+		}
+
+	return {
+		type   => 'define',
+		name   => $name->{text},
+		params => \@params,
+		autos  => \@autos,
+		body   => \@statements,
+		};
+	}
+
+# A parameter or auto: a name, or a name with [] for an array.
+sub _declaration {
+	my( $self, $message, $seen ) = @_;
+
+	my $token = $self->_peek;
+	$self->_error($message) unless $self->_is_variable_name($token);
+	$self->_next;
+
+	my $array = 0;
+	if( $self->_is_op( $self->_peek, '[' ) ) {
+		$self->_next;
+		$self->_error($message) unless $self->_is_op( $self->_peek, ']' );
+		$self->_next;
+		$array = 1;
+		}
+
+	my $key = $token->{text} . ( $array ? '[]' : '' );
+	$self->_error( qq(function parameter or auto "$token->{text}" already exists) )
+		if $seen->{$key}++;
+
+	return { name => $token->{text}, array => $array };
+	}
+
+# return, return (), return (E), or return E
+sub _return {
+	my( $self, %context ) = @_;
+	$self->_next;
+
+	my $token = $self->_peek;
+	if( $self->_is_terminator($token) or $token->{type} eq 'eof'
+			or $self->_is_op( $token, '}' ) ) {
+		$self->_end_statement( 'token', %context );
+		return { type => 'return' };
+		}
+
+	if( $self->_is_op( $token, '(' ) ) {
+		$self->_next;
+		if( $self->_is_op( $self->_peek, ')' ) ) {
+			$self->_next;
+			$self->_end_statement( 'token', %context );
+			return { type => 'return' };
+			}
+		$self->_unread($token);
+		}
+
+	my $value = $self->_expression;
+	$self->_end_statement( 'expression', %context );
+	return { type => 'return', value => $value };
+	}
+
+# bc can't run an if until it knows whether an else follows, which can
+# be after any number of newlines and semicolons.
+sub _if {
+	my( $self, %context ) = @_;
+	$self->_next;
+	my $condition = $self->_parenthesized;
+	my $then      = $self->_body( %context, in_then => 1 );
+
+	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+
+	my $else;
+	if( $self->_is_word( $self->_peek, 'else' ) ) {
+		$self->_next;
+		$else = $self->_body(%context);
+		}
+
+	return { type => 'if', condition => $condition, then => $then, else => $else };
+	}
+
+sub _while {
+	my( $self, %context ) = @_;
+	$self->_next;
+	my $condition = $self->_parenthesized;
+
+	$self->{loop_depth}++;
+	my $body = $self->_body(%context);
+	$self->{loop_depth}--;
+
+	return { type => 'while', condition => $condition, body => $body };
+	}
+
+# for (E; E; E) S, where any of the expressions can be left out.
+sub _for {
+	my( $self, %context ) = @_;
+	$self->_next;
+	$self->_error('bad token') unless $self->_is_op( $self->_peek, '(' );
+	$self->_next;
+
+	my $init      = $self->_for_part(';');
+	my $condition = $self->_for_part(';');
+	my $update    = $self->_for_part(')');
+
+	$self->{loop_depth}++;
+	my $body = $self->_body(%context);
+	$self->{loop_depth}--;
+
+	return {
+		type      => 'for',
+		init      => $init,
+		condition => $condition,
+		update    => $update,
+		body      => $body,
+		};
+	}
+
+sub _for_part {
+	my( $self, $end ) = @_;
+
+	my $token = $self->_peek;
+	if( $self->_is_op( $token, $end ) ) {
+		$self->_next;
+		return;
+		}
+	$self->_error( 'bad expression', 1 ) if $token->{type} eq 'newline';
+
+	my $expression = $self->_expression;
+
+	$token = $self->_peek;
+	if( $self->_is_op( $token, $end ) ) {
+		$self->_next;
+		return $expression;
+		}
+	$self->_error( ( $end eq ')' ? 'bad token' : 'bad expression' ), 1 )
+		if $token->{type} eq 'newline';
+	$self->_error('bad expression');
+	}
+
+# print E, E, ... where each E can also be a string.
+sub _print {
+	my( $self, %context ) = @_;
+	$self->_next;
+
+	my $token = $self->_peek;
+	$self->_error('bad print or stream statement')
+		if $self->_is_terminator($token) or $token->{type} eq 'eof';
+
+	my( @items, $ends_with );
+	while( 1 ) {
+		if( $self->_peek->{type} eq 'string' ) {
+			push @items, { type => 'string', text => $self->_next->{text} };
+			$ends_with = 'token';
+			}
+		else {
+			push @items, $self->_expression;
+			$ends_with = 'expression';
+			}
+
+		last unless $self->_is_op( $self->_peek, ',' );
+		$self->_next;
+		$self->_error( 'bad expression', 1 ) if $self->_peek->{type} eq 'newline';
+		}
+
+	$self->_end_statement( $ends_with, %context );
+	return { type => 'print', items => \@items };
+	}
+
+sub _expression { $_[0]->_or }
+
+sub _or {
+	my( $self ) = @_;
+	my $left = $self->_and;
+	while( $self->_is_op( $self->_peek, '||' ) ) {
+		$self->_next;
+		$left = { type => 'binary', op => '||', left => $left, right => $self->_and };
+		}
+	return $left;
+	}
+
+sub _and {
+	my( $self ) = @_;
+	my $left = $self->_relational;
+	while( $self->_is_op( $self->_peek, '&&' ) ) {
+		$self->_next;
+		$left = { type => 'binary', op => '&&', left => $left, right => $self->_relational };
+		}
+	return $left;
+	}
+
+# Relational operators have lower precedence than assignment, so
+# a = b < c is (a = b) < c.
+sub _relational {
+	my( $self ) = @_;
+	my $left = $self->_assignment;
+	while( $self->_is_op( $self->_peek, qw(== != < <= > >=) ) ) {
+		my $op = $self->_next->{text};
+		$left = { type => 'binary', op => $op, left => $left, right => $self->_assignment };
+		}
+	return $left;
+	}
+
+# Like bc, only look at the token before the operator: it has to be a
+# name or a closing parenthesis. Whether the left side really is a
+# variable is checked when the assignment runs.
+sub _assignment {
+	my( $self ) = @_;
+	my $left = $self->_additive;
+	return $left unless $self->_is_op( $self->_peek, qw(= += -= *= /= %= ^=) );
+
+	# The token before the operator has to end a name or an array
+	# element, or close plain parentheses, as in (x) = 2.
+	my $previous = $self->{previous};
+	$self->_error('bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element')
+		unless $self->_ends_named($previous) or $previous->{closes_group};
+
+	my $op = $self->_next->{text};
+	return { type => 'assign', op => $op, target => $left, value => $self->_assignment };
+	}
+
+sub _additive {
+	my( $self ) = @_;
+	my $left = $self->_multiplicative;
+	while( $self->_is_op( $self->_peek, qw(+ -) ) ) {
+		my $op = $self->_next->{text};
+		$left = { type => 'binary', op => $op, left => $left, right => $self->_multiplicative };
+		}
+	return $left;
+	}
+
+sub _multiplicative {
+	my( $self ) = @_;
+	my $left = $self->_power;
+	while( $self->_is_op( $self->_peek, qw(* / %) ) ) {
+		my $op = $self->_next->{text};
+		$left = { type => 'binary', op => $op, left => $left, right => $self->_power };
+		}
+	return $left;
+	}
+
+# Right associative: 2 ^ 3 ^ 2 is 2 ^ 9. Negation binds tighter than
+# ^, so -2 ^ 2 is 4.
+sub _power {
+	my( $self ) = @_;
+	my $left = $self->_unary;
+	return $left unless $self->_is_op( $self->_peek, '^' );
+	$self->_next;
+	return { type => 'binary', op => '^', left => $left, right => $self->_power };
+	}
+
+sub _unary {
+	my( $self ) = @_;
+	return $self->_postfix unless $self->_is_op( $self->_peek, qw(- !) );
+	my $op = $self->_next->{text};
+	return { type => 'unary', op => $op, operand => $self->_unary };
+	}
+
+sub _postfix {
+	my( $self ) = @_;
+	my $node = $self->_primary;
+
+	while( $self->_is_op( $self->_peek, qw(++ --) ) ) {
+		my $previous = $self->{previous};
+		$self->_error('bad token') if $previous->{type} eq 'number';
+		$self->_error('bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element')
+			unless $self->_ends_named($previous);
+		my $op = $self->_next->{text};
+		$node = { type => 'incdec', op => $op, prefix => 0, target => $node };
+		}
+
+	return $node;
+	}
+
+sub _primary {
+	my( $self ) = @_;
+	my $token = $self->_peek;
+
+	if( $token->{type} eq 'number' ) {
+		$self->_next;
+		return { type => 'number', digits => $token->{text} };
+		}
+	elsif( $token->{type} eq 'name' ) {
+		my $kind = $KEYWORDS{ $token->{text} } || 'variable';
+		$self->_error('bad expression') if $kind eq 'reserved';
+		$self->_next;
+
+		if( $kind eq 'builtin' or ( $token->{text} eq 'scale' and $self->_is_op( $self->_peek, '(' ) ) ) {
+			return $self->_builtin( $token->{text} );
+			}
+		if( $kind eq 'variable' ) {
+			return $self->_call( $token->{text} ) if $self->_is_op( $self->_peek, '(' );
+			return $self->_element( $token->{text} ) if $self->_is_op( $self->_peek, '[' );
+			}
+		return { type => $kind, name => $token->{text} };
+		}
+	elsif( $self->_is_op( $token, '(' ) ) {
+		$self->_next;
+		$self->_error('empty expression') if $self->_is_op( $self->_peek, ')' );
+		my $node = $self->_expression;
+		$self->_error('bad expression') unless $self->_is_op( $self->_peek, ')' );
+		$self->_next->{closes_group} = 1;
+		return $node;
+		}
+	elsif( $self->_is_op( $token, qw(++ --) ) ) {
+		$self->_next;
+		my $target = $self->_peek;
+		$self->_error('bad token') unless $self->_is_named_token($target);
+		$self->_next;
+
+		my $kind = $KEYWORDS{ $target->{text} } || 'variable';
+		my $node = ( $kind eq 'variable' and $self->_is_op( $self->_peek, '[' ) )
+			? $self->_element( $target->{text} )
+			: { type => $kind, name => $target->{text} };
+
+		return { type => 'incdec', op => $token->{text}, prefix => 1, target => $node };
+		}
+
+	$self->_error('bad expression');
+	}
+
+# NAME[E], or NAME[] for a whole array, which is only allowed among the
+# arguments of a function call.
+sub _element {
+	my( $self, $name ) = @_;
+	$self->_next;
+
+	my $token = $self->_peek;
+	if( $self->_is_op( $token, ']' ) ) {
+		$self->_error('bad expression') unless $self->{call_depth};
+		$self->_next;
+		return { type => 'array_ref', name => $name };
+		}
+	$self->_error( 'bad expression', 1 ) if $token->{type} eq 'newline';
+
+	my $index = $self->_expression;
+
+	$token = $self->_peek;
+	$self->_error( 'bad token', 1 ) if $token->{type} eq 'newline';
+	$self->_error('bad token') if $token->{type} eq 'eof' or $self->_is_op( $token, ';' );
+	$self->_error('bad expression') unless $self->_is_op( $token, ']' );
+	$self->_next;
+
+	return { type => 'element', name => $name, index => $index };
+	}
+
+# NAME(ARGUMENTS), where an argument can be a whole array, NAME[].
+sub _call {
+	my( $self, $name ) = @_;
+	$self->_next;
+
+	local $self->{call_depth} = $self->{call_depth} + 1;
+
+	my @arguments;
+	if( $self->_is_op( $self->_peek, ')' ) ) {
+		$self->_next;
+		return { type => 'call', name => $name, arguments => \@arguments };
+		}
+
+	while( 1 ) {
+		push @arguments, $self->_expression;
+
+		my $token = $self->_peek;
+		if( $self->_is_op( $token, ')' ) ) {
+			$self->_next;
+			last;
+			}
+		$self->_error( 'bad token', 1 ) if $token->{type} eq 'newline';
+		$self->_error('bad expression') unless $self->_is_op( $token, ',' );
+		$self->_next;
+		$self->_error('bad token') if $self->_is_op( $self->_peek, ')' );
+		}
+
+	return { type => 'call', name => $name, arguments => \@arguments };
+	}
+
+# sqrt(E), length(E), and scale(E).
+sub _builtin {
+	my( $self, $name ) = @_;
+	return { type => 'builtin', name => $name, argument => $self->_parenthesized };
+	}
+
+# The (E) after a built-in, if, or while. A newline inside the
+# parentheses makes bc report the error on the next line.
+sub _parenthesized {
+	my( $self ) = @_;
+	$self->_error('bad token') unless $self->_is_op( $self->_peek, '(' );
+	$self->_next;
+
+	my $token = $self->_peek;
+	$self->_error('empty expression') if $self->_is_op( $token, ')' );
+	$self->_error( 'bad expression', 1 ) if $token->{type} eq 'newline';
+
+	my $expression = $self->_expression;
+
+	$token = $self->_peek;
+	$self->_error( 'bad token', 1 ) if $token->{type} eq 'newline';
+	$self->_error('bad token') if $token->{type} eq 'eof' or $self->_is_op( $token, ';' );
+	$self->_error('bad expression') unless $self->_is_op( $token, ')' );
+	$self->_next;
+
+	return $expression;
+	}
+
+sub _starts_operand {
+	my( $self, $token ) = @_;
+	return 1 if $token->{type} eq 'number';
+	return 1 if $token->{type} eq 'name' and ( $KEYWORDS{ $token->{text} } || '' ) ne 'reserved';
+	return $self->_is_op( $token, qw| ( - ! ++ -- | );
+	}
+
+# A variable or one of ibase, obase, and scale.
+sub _is_named_token {
+	my( $self, $token ) = @_;
+	return 0 unless $token->{type} eq 'name';
+	my $kind = $KEYWORDS{ $token->{text} } || 'variable';
+	return( $kind eq 'variable' or $kind eq 'special' );
+	}
+
+# A name that is not a keyword, for functions, parameters, and autos.
+sub _is_variable_name {
+	my( $self, $token ) = @_;
+	return( $token->{type} eq 'name' and ! exists $KEYWORDS{ $token->{text} } );
+	}
+
+# Whether TOKEN can be the last token of something to assign to: a
+# variable, ibase, obase, scale, or the ] of an array element.
+sub _ends_named {
+	my( $self, $token ) = @_;
+	return( $self->_is_named_token($token) or $self->_is_op( $token, ']' ) );
+	}
+
+sub _is_terminator {
+	my( $self, $token ) = @_;
+	return( $token->{type} eq 'newline' or $self->_is_op( $token, ';' ) );
+	}
+
+sub _is_op {
+	my( $self, $token, @ops ) = @_;
+	return 0 unless $token->{type} eq 'op';
+	foreach my $op ( @ops ) { return 1 if $token->{text} eq $op }
+	return 0;
+	}
+
+sub _is_word {
+	my( $self, $token, $word ) = @_;
+	return( $token->{type} eq 'name' and $token->{text} eq $word );
+	}
+
+# A parse error at the line of the token the parser is looking at, or
+# the line after it if NEXT_LINE is true.
+sub _error {
+	my( $self, $message, $next_line ) = @_;
+	my $line = @{ $self->{ahead} } ? $self->{ahead}[0]{line} : $self->{line};
+	$self->_error_at( $message, $line + ( $next_line ? 1 : 0 ) );
+	}
+
+sub _error_at {
+	my( $self, $message, $line ) = @_;
+	die PerlPowerTools::bc::Error->new(
+		kind     => 'parse',
+		message  => $message,
+		location => "$self->{name}:$line",
+		);
+	}
+
+sub _incomplete {
+	die PerlPowerTools::bc::Parser::Incomplete->new;
+	}
+
+# Running out of text in the middle of a statement means it continues
+# in text that has not arrived yet.
+sub _peek {
+	my( $self ) = @_;
+	push @{ $self->{ahead} }, $self->_lex unless @{ $self->{ahead} };
+	my $token = $self->{ahead}[0];
+	$self->_incomplete
+		if $token->{type} eq 'eof' and $self->{in_statement} and ! $self->{final};
+	return $token;
+	}
+
+sub _next {
+	my( $self ) = @_;
+	my $token = $self->_peek;
+	shift @{ $self->{ahead} };
+	$self->{previous} = $token;
+	return $token;
+	}
+
+# Put back a token that _next returned, so _peek sees it again.
+sub _unread {
+	my( $self, $token ) = @_;
+	unshift @{ $self->{ahead} }, $token;
+	}
+
+# Each token knows the line it starts on and where it starts in the
+# text. A backslash before a newline joins lines, even inside a
+# number. Comments and strings can span lines; if one is not closed
+# by the end of the text, that is an error only if the text is final.
+sub _lex {
+	my( $self ) = @_;
+	my $text = \ $self->{text};
+	pos($$text) = $self->{pos};
+
+	while( 1 ) {
+		next if $$text =~ m/\G[ \t]+/gc;
+		if( $$text =~ m/\G\\\n/gc ) {
+			$self->{line}++;
+			next;
+			}
+		if( $$text =~ m/\G\/\*/gc ) {
+			my $start_line = $self->{line};
+			if( $$text =~ m/\G(.*?)\*\//gcs ) {
+				$self->{line} += ( my $comment = $1 ) =~ tr/\n//;
+				next;
+				}
+			$self->_incomplete unless $self->{final};
+			$self->_error_at( 'comment end cannot be found', $start_line );
+			}
+		last;
+		}
+
+	my $start = pos($$text);
+	my $line  = $self->{line};
+
+	my $token;
+	if( $$text =~ m/\G\z/gc ) {
+		$token = { type => 'eof' };
+		}
+	elsif( $$text =~ m/\G\n/gc ) {
+		$token = { type => 'newline' };
+		$self->{line}++;
+		}
+	elsif( $$text =~ m/\G"/gc ) {
+		unless( $$text =~ m/\G([^"]*)"/gc ) {
+			$self->_incomplete unless $self->{final};
+			$self->_error_at( 'string end cannot be found', $line );
+			}
+		$token = { type => 'string', text => $1 };
+		$self->{line} += ( my $string = $1 ) =~ tr/\n//;
+		}
+	elsif( $$text =~ m/\G((?:[0-9A-Z]|\\\n)+(?:\.(?:[0-9A-Z]|\\\n)*)?|\.(?:[0-9A-Z]|\\\n)+)/gc ) {
+		my $digits = $1;
+		$self->{line} += ( $digits =~ s/\\\n//g ) || 0;
+		$token = { type => 'number', text => $digits };
+		}
+	elsif( $$text =~ m/\G([a-z][a-z0-9_]*)/gc ) {
+		$token = { type => 'name', text => $1 };
+		}
+	elsif( $$text =~ m/\G(\+\+|--|[-+*\/%^]=|==|!=|<=|>=|&&|\|\||[-+*\/%^=<>!(),;{}\[\]])/gc ) {
+		$token = { type => 'op', text => $1 };
+		}
+	else {
+		$$text =~ m/\G(.)/gcs;
+		$self->_error_at( "bad character '$1'", $line );
+		}
+
+	$token->{line}  = $line;
+	$token->{start} = $start;
+	$self->{pos} = pos($$text);
+	return $token;
+	}
+
+package PerlPowerTools::bc::Parser::Incomplete;
+
+sub new { bless {}, $_[0] }
+
+package PerlPowerTools::bc::Quit;
+
+sub new { bless {}, $_[0] }
+
 __END__
 
 =pod
@@ -548,6 +2213,13 @@ finds its input; it does not yet understand the bc language.
 =item * BC_DEBUG
 
 Set to a true value to see debugging output on standard error.
+
+=item * BC_LINE_LENGTH
+
+The length of output lines, including the backslash that continues a
+long number on the next line. The default is 70, and C<0> turns off
+the line breaks. Values from 3 to 65535 are allowed; anything else
+means the default.
 
 =back
 
