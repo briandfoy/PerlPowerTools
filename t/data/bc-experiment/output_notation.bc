@@ -1,0 +1,17 @@
+/* numbers can come in scientific notation */
+avogadro = 6.02214076e23
+planck = 6.62607015e-34
+avogadro
+planck
+
+/* obase = 0 prints in scientific notation */
+obase = 0
+avogadro
+planck
+1234.5
+
+/* obase = 1 prints in engineering notation */
+obase = 1
+avogadro
+planck
+1234.5

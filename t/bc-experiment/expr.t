@@ -455,6 +455,39 @@ my @tables = (
 		[ 'x$ <<= 1',                    '', runtime_error($wrong_type), 3 ],
 		],
 
+	# NeX is N with its radix point moved X places, like N << X or
+	# N >> -X. Both N and X are read in ibase, and X has to be an
+	# integer right after the e or e-.
+	[ 'scientific notation input',
+		[ '1e2; 1.89237e9; 4.2890e-3',            "100\n1892370000\n.0042890\n" ],
+		[ 'scale(4.2890e-3); scale(1.000e2); scale(1e2); scale(12.5e-1)', "7\n1\n0\n2\n" ],
+		[ '1e0; 1e-0; 0e5; 0.00e2',               "1\n1\n0\n0\n" ],
+		[ '5e-1; 1.5e1; 1.25e1; 12e-1; 99e-2',    ".5\n15\n12.5\n1.2\n.99\n" ],
+		[ '1.e2; .5e1; 1.000e2',                  "100\n5\n100.0\n" ],
+		[ '1e-20; scale(1e-20)',                  ".00000000000000000001\n20\n" ],
+		[ '-1e2; 1e2 + 1; 2 * 1e1',               "-100\n101\n20\n" ],
+		[ 'x = 1e2; x; a[1e1] = 5; a[10]',        "100\n5\n" ],
+		[ '1eA; 1e1A',                            "10000000000\n100000000000000000000\n" ],
+		[ '1eZ',                                  "100000000000000000000000000000000000\n" ],
+		[ '1E2',                                  "242\n" ],
+		[ 'ibase = 16; FFeA',                     "2550000000000\n" ],
+		[ 'ibase = 16; 10e-4',                    ".0016\n" ],
+		[ 'ibase = 16; 1e10',                     "10000000000000000\n" ],
+		[ 'ibase = 2; 1e11; 1e-10',               "1000\n.01\n" ],
+		[ '1e99999999999999999999',               '', math_error('overflow: number cannot fit'), 1 ],
+		[ '1e+2',                                 '', parse_error(q(bad character '+')), 2 ],
+		[ '1e 2',                                 '', parse_error(q(bad character ' ')), 2 ],
+		[ '1e -2',                                '', parse_error(q(bad character ' ')), 2 ],
+		[ '1e',                                   '', parse_error(qq(bad character '\n')), 2 ],
+		[ '1e-',                                  '', parse_error(qq(bad character '\n')), 2 ],
+		[ 'e = 5; 1e',                            '', parse_error(qq(bad character '\n')), 2 ],
+		[ '1e2e3',                                '', parse_error('bad expression'), 2 ],
+		[ '1e2.5',                                '', parse_error('bad expression'), 2 ],
+		[ '1e-1.5',                               '', parse_error('bad expression'), 2 ],
+		[ '1e-1e1',                               '', parse_error('bad expression'), 2 ],
+		[ '1 e 2',                                '', parse_error('bad expression'), 2 ],
+		],
+
 	# modexp(a, b, c) is a^b % c for integers, with the sign of a^b.
 	# For errors, bc checks for c = 0 first, then a negative b, and then
 	# for fractions.
@@ -621,6 +654,13 @@ subtest 'divmod with negative integers matches / and %' => sub {
 		check_bc( "$a / $b; $a % $b\n", [], $output );
 		check_bc( "divmod($numbers, r[]); r[0]\n", [], $output );
 		}
+	};
+
+# An e at the very end of the text, with no newline after it, is a bad
+# character that bc shows as a 0 byte.
+subtest 'scientific notation at the end of the text' => sub {
+	check_bc( '1e',  [], '', parse_error(qq(bad character '\0')), 2 );
+	check_bc( '1e-', [], '', parse_error(qq(bad character '\0')), 2 );
 	};
 
 subtest 'functions that report options' => sub {

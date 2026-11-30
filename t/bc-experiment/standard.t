@@ -38,6 +38,7 @@ my %message = (
 	return   => 'POSIX requires parentheses around return expressions',
 	brace    => 'POSIX requires the left brace be on the same line as the function header',
 	reference => q(POSIX does not allow array references as function parameters),
+	exponent => 'POSIX does not allow exponential notation',
 	);
 
 sub posix {
@@ -134,6 +135,8 @@ subtest 'warnings' => sub {
 		[ 'abs(-3)',                    "3\n",  warning( posix( keyword => 'abs' ) ) ],
 		[ 'maxibase()',                 "36\n", warning( posix( keyword => 'maxibase' ) ) ],
 		[ 'modexp(2, 3, 5)',            "3\n",  warning( posix( keyword => 'modexp' ) ) ],
+		[ '1e2',                        "100\n", warning( posix('exponent') ) ],
+		[ 'x = 1.5e-1; x',              ".15\n", warning( posix('exponent') ) ],
 		[ 'divmod(7, 2, r[])',          "3\n",  warning( posix( keyword => 'divmod' ) ) ],
 		[ '1 < 2',                      "1\n",  warning( posix('compare') ) ],
 		[ 'for (;;) break',             '',     warning( posix('for') ) x 3 ],
@@ -165,6 +168,26 @@ subtest 'warnings' => sub {
 
 # bc warns about a return without parentheses after it has parsed the
 # expression, and the token after it, so other warnings come first.
+subtest 'exponential notation in standard mode' => sub {
+	check_bc( "1e2\n", [ '-s' ], '', parse_error( posix('exponent') ), 2 );
+	check_bc( "x = 1e2; x\n", [ '-s' ], '', parse_error( posix('exponent') ), 2 );
+	};
+
+# -s and -w turn off scientific and engineering notation, so obase
+# has to be at least 2, even with -O.
+subtest 'no obase 0 or 1 with -s or -w' => sub {
+	my $bad = "\nRuntime error: bad obase: must be [2, 1000000000]\n";
+	foreach my $option ( qw(-s -w) ) {
+		foreach my $obase ( 0, 1 ) {
+			check_bc( "obase=$obase; 5\n", [ $option ], '', "$bad    0: (main)\n\n", 3 );
+			check_bc( "1\n", [ $option, '-O', $obase ], '', "$bad\n", 3 );
+			check_bc( "1\n", [ '-O', $obase, $option ], '', "$bad\n", 3 );
+			}
+		}
+	check_bc( "obase\n", [ '-s', '-O', 2 ], "10\n" );
+	check_bc( "obase=2; 5\n", [ '-s' ], "101\n" );
+	};
+
 subtest 'the order of return warnings' => sub {
 	my @cases = (
 		[ 'define f() { return ab }',      warning( posix( name => 'ab' ) ) ],

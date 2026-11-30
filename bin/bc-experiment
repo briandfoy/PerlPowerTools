@@ -99,21 +99,21 @@ sub _run {
 
 	$self->load_math_library if $options->{mathlib};
 
+	# -s (or POSIXLY_CORRECT) makes extensions to POSIX bc errors, and
+	# -w makes them warnings. -s wins. Either one limits -O.
+	$self->{posix} = ( $options->{standard} or exists $ENV{POSIXLY_CORRECT} ) ? 'error'
+		: $options->{warn} ? 'warn'
+		: undef;
+
 	# -O, -I, and -S come after -l, so -S wins over its scale of 20.
 	# Like bc, check obase before ibase, and show no call stack.
 	foreach my $name ( qw(obase ibase scale) ) {
 		next unless defined $options->{$name};
-		my $range = $SPECIAL_RANGE{$name};
+		my $range = $self->_range($name);
 		die $self->_error( runtime => "bad $name: must be [$range->[0], $range->[1]]", stack => 0 )
 			if $range and ( $options->{$name} < $range->[0] or $options->{$name} > $range->[1] );
 		$self->{$name} = $options->{$name};
 		}
-
-	# -s (or POSIXLY_CORRECT) makes extensions to POSIX bc errors, and
-	# -w makes them warnings. -s wins.
-	$self->{posix} = ( $options->{standard} or exists $ENV{POSIXLY_CORRECT} ) ? 'error'
-		: $options->{warn} ? 'warn'
-		: undef;
 
 	foreach my $source ( @$sources ) {
 		my $status = $self->process_source($source);
@@ -668,8 +668,6 @@ sub _call {
 
 sub _print_value {
 	my( $self, $value, %args ) = @_;
-	die $self->_error( runtime => 'obase 0 and 1 (scientific and engineering notation) are not supported yet' )
-		if $self->{obase} < 2;
 	$self->print_number( $value, %args );
 	}
 
@@ -730,7 +728,14 @@ sub evaluate {
 	my $N = 'PerlPowerTools::bc::Number';
 
 	if( $type eq 'number' ) {
-		return $N->from_digits( $node->{digits}, $self->{ibase} );
+		my $number = $N->from_digits( $node->{digits}, $self->{ibase} );
+		return $number unless defined $node->{exponent};
+
+		# NeX moves the radix point of N by X, which is in ibase too
+		my $places = $N->from_digits( $node->{exponent}, $self->{ibase} );
+		return $node->{negative_exponent}
+			? $number->shift_right($places)
+			: $number->shift_left($places);
 		}
 	elsif( $type eq 'string' ) {
 		return PerlPowerTools::bc::String->new( $node->{text} );
@@ -890,6 +895,16 @@ sub _lvalue {
 	die $self->_error( runtime => 'variable or array element is the wrong type' );
 	}
 
+# The values that ibase or obase may have, or nothing for others. -s
+# and -w turn off obase 0 and 1, the scientific and engineering
+# notations.
+sub _range {
+	my( $self, $name ) = @_;
+	my $range = $SPECIAL_RANGE{$name} or return;
+	return [ 2, $range->[1] ] if $name eq 'obase' and $self->{posix};
+	return $range;
+	}
+
 # Variables and arrays are stacks: the bottom is the global and each
 # function call pushes its locals on top.
 sub _array {
@@ -937,7 +952,7 @@ sub _set {
 		}
 
 	my $int = $value->truncated_integer;
-	if( my $range = $SPECIAL_RANGE{$name} ) {
+	if( my $range = $self->_range($name) ) {
 		die $self->_error( runtime => "bad $name: must be [$range->[0], $range->[1]]" )
 			if $int < $range->[0] or $int > $range->[1];
 		}
@@ -1165,16 +1180,58 @@ sub as_string {
 	return "$sign$digits";
 	}
 
-# The characters bc prints for this number in base OBASE (2 or more),
-# with no line breaks. Zero is always 0. Nothing comes before the
-# radix point when the whole part is zero, unless LEADING_ZERO is
-# true. The fraction gets the fewest digits in OBASE that are at least
+# The characters bc prints for this number in base OBASE, with no line
+# breaks: scientific notation for 0, engineering notation for 1, and
+# otherwise digits in that base. Zero is always 0. Nothing comes
+# before the radix point when the whole part is zero, unless
+# LEADING_ZERO is true. The fraction gets the fewest digits in OBASE that are at least
 # as precise as the scale: the smallest k where OBASE**k >= 10**scale.
 # Bases above 16 print each digit as a zero-padded decimal number,
 # set off by a space (or by the radix point).
 sub to_bc_string {
 	my( $self, $obase, $leading_zero ) = @_;
 	return join '', map { $_->[0] } $self->bc_chars( $obase, $leading_zero );
+	}
+
+# bc_chars for obase 0 (scientific notation) and 1 (engineering
+# notation, when ENGINEERING is true), following bc_num_printExponent
+# in bc's src/num.c. A number of at least 1 moves its radix point left
+# until one digit is before it, or 1 to 3 digits for engineering, and
+# a smaller number moves it right past the first nonzero digit, or to
+# a multiple of 3 places for engineering. The digits keep the number's scale, so 100
+# is 1.00e2. Then come the e, which bc checks only if no newline
+# follows, a - for a negative exponent, which it always checks, and
+# the exponent, printed like a number in base 10.
+sub _exponent_chars {
+	my( $self, $engineering, $newline ) = @_;
+	my $always = ! $newline;
+
+	my $abs   = $self->{int}->copy->babs;
+	my $scale = $self->{scale};
+	my $whole = _truncated_div( $abs->copy, _pow10($scale) );
+
+	my( $places, $mantissa, $negative );
+	if( ! $whole->is_zero ) {
+		$places = CORE::length( $whole->bstr ) - 1;
+		$places -= $places % 3 if $engineering;
+		$mantissa = $self->_shift_right_by($places);
+		}
+	else {
+		my $fraction = $abs->bstr;
+		my $zeros    = $scale - CORE::length $fraction;
+		$places = $zeros + 1;
+		$places += 3 - $places % 3 if $engineering and $places % 3;
+		$mantissa = $self->_shift_left_by($places);
+		$negative = 1;
+		}
+
+	my @chars = $mantissa->bc_chars( 10, 0, $newline );
+	push @chars, [ 'e', $always ];
+	return( @chars, [ '0', $always ] ) unless $places;
+
+	push @chars, [ '-', 1 ] if $negative;
+	push @chars, $self->new($places)->bc_chars( 10, 0, $newline );
+	return @chars;
 	}
 
 # The same characters as to_bc_string, each as [ CHARACTER, CHECK ].
@@ -1196,6 +1253,7 @@ sub bc_chars {
 	my $always = ! $newline;
 
 	return ( [ '0', $always ] ) if $self->is_zero;
+	return $self->_exponent_chars( $obase == 1, $newline ) if $obase < 2;
 
 	my $scale    = $self->{scale};
 	my $unit     = _pow10($scale);
@@ -1468,17 +1526,19 @@ sub set_scale {
 
 # x << n moves the radix point n places to the right, and x >> n moves
 # it n places to the left.
-sub shift_left {
-	my( $self, $places ) = @_;
-	my $n     = $places->_places;
+sub shift_left  { $_[0]->_shift_left_by(  $_[1]->_places ) }
+sub shift_right { $_[0]->_shift_right_by( $_[1]->_places ) }
+
+sub _shift_left_by {
+	my( $self, $n ) = @_;
 	my $scale = $self->{scale};
 	return $self->new( $self->{int}->copy, $scale - $n ) if $n <= $scale;
 	return $self->new( $self->{int}->copy->bmul( _pow10( $n - $scale ) ), 0 );
 	}
 
-sub shift_right {
-	my( $self, $places ) = @_;
-	return $self->new( $self->{int}->copy, $self->{scale} + $places->_places );
+sub _shift_right_by {
+	my( $self, $n ) = @_;
+	return $self->new( $self->{int}->copy, $self->{scale} + $n );
 	}
 
 # The right side of @, <<, and >>, which has to be a non-negative
@@ -2508,7 +2568,12 @@ sub _primary {
 
 	if( $token->{type} eq 'number' ) {
 		$self->_next;
-		return { type => 'number', digits => $token->{text} };
+		return {
+			type              => 'number',
+			digits            => $token->{text},
+			exponent          => $token->{exponent},
+			negative_exponent => $token->{negative_exponent},
+			};
 		}
 	elsif( $token->{type} eq 'string' ) {
 		# a string as a value, not by itself or in print
@@ -2905,6 +2970,20 @@ sub _lex {
 		my $digits = $1;
 		$self->{line} += ( $digits =~ s/\\\n//g ) || 0;
 		$token = { type => 'number', text => $digits };
+
+		# Scientific notation: an e right after the number, maybe a -,
+		# and an integer, which bc reports as a bad character if it
+		# isn't there, or as '\0' at the end of the text.
+		if( $$text =~ m/\Ge(-?)/gc ) {
+			$self->_posix( 'POSIX does not allow exponential notation', $line );
+			my $negative = $1;
+			unless( $$text =~ m/\G([0-9A-Z]+)/gc ) {
+				my $next = $$text =~ m/\G(.)/gcs ? $1 : "\0";
+				$self->_error_at( "bad character '$next'", $line );
+				}
+			$token->{exponent} = $1;
+			$token->{negative_exponent} = $negative ? 1 : 0;
+			}
 		}
 	elsif( $$text =~ m/\G([a-z][a-z0-9_]*)/gc ) {
 		my $word = $1;

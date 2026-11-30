@@ -177,6 +177,103 @@ subtest 'line breaks in bc programs' => sub {
 		}
 	};
 
+# obase=0 prints in scientific notation and obase=1 in engineering
+# notation, with bc's rules for breaking long lines: the e is checked
+# only when no newline follows the number, and the - of the exponent
+# always is.
+subtest 'scientific and engineering notation' => sub {
+	my @cases = (
+		# BC_LINE_LENGTH, program, expected output
+		[ undef, 'obase=0; 0; 1; 5; 12; 123; 1234; 12345',
+			"0\n1e0\n5e0\n1.2e1\n1.23e2\n1.234e3\n1.2345e4\n" ],
+		[ undef, 'obase=0; 0.5; 0.05; 0.00123; 123.456; -123.456; -0.0042; -0.5',
+			"5e-1\n5e-2\n1.23e-3\n1.23456e2\n-1.23456e2\n-4.2e-3\n-5e-1\n" ],
+		[ undef, 'obase=0; 100; 10; 1000000; 7.000; 0.000; 1.10; 99.99',
+			"1.00e2\n1.0e1\n1.000000e6\n7.000e0\n0\n1.10e0\n9.999e1\n" ],
+		[ undef, 'obase=0; 1/3; 2^-10; sqrt(2)',
+			"0\n0\n1e0\n" ],
+		[ undef, 'obase=0; scale=5; 1/3; -1/3; 2^-10; sqrt(2)',
+			"3.3333e-1\n-3.3333e-1\n9.7e-4\n1.41421e0\n" ],
+		[ undef, 'obase=0; .000000001234; 10^20; 2^70',
+			"1.234e-9\n1.00000000000000000000e20\n1.180591620717411303424e21\n" ],
+		[ undef, 'obase=1; 0; 1; 5; 12; 123; 1234; 12345; 999999',
+			"0\n1e0\n5e0\n12e0\n123e0\n1.234e3\n12.345e3\n999.999e3\n" ],
+		[ undef, 'obase=1; 0.5; 0.05; 0.001; 0.0001; 0.00123; -0.0042',
+			"500e-3\n50e-3\n1e-3\n100e-6\n1.23e-3\n-4.2e-3\n" ],
+		[ undef, 'obase=1; 100; 10; 1000; 1000000; 123.456; 123456789.987; 10^20',
+			"100e0\n10e0\n1.000e3\n1.000000e6\n123.456e0\n123.456789987e6\n100.000000000000000000e18\n" ],
+		[ undef, 'obase=1; scale=5; 1/3; 2/3; -1/3; 2^-10',
+			"333.33e-3\n666.66e-3\n-333.33e-3\n970e-6\n" ],
+		[ undef, 'obase=0; obase; obase=1; obase',
+			"0\n1e0\n" ],
+		[ undef, 'obase=0; print 12345, " ", 0.5, "\n"',
+			"1.2345e4 5e-1\n" ],
+		[ undef, 'obase=0; 12; last',
+			"1.2e1\n1.2e1\n" ],
+		[ undef, 'obase=0; x = 1.5; x$',
+			"1e0\n" ],
+		[ undef, 'obase=0; 2^300',
+			"2.037035976334486086268445688409378161051468393665936250636140449354\\\n381299763336706183397376e90\n" ],
+		[ undef, 'obase=1; 2^300',
+			"2.037035976334486086268445688409378161051468393665936250636140449354\\\n381299763336706183397376e90\n" ],
+		[ undef, 'obase=0; scale=80; 1/3',
+			"3.333333333333333333333333333333333333333333333333333333333333333333\\\n3333333333333e-1\n" ],
+		[ undef, 'obase=0; scale=67; 1/3',
+			"3.333333333333333333333333333333333333333333333333333333333333333333e\\\n-1\n" ],
+		[ undef, 'obase=0; scale=66; 2/3',
+			"6.66666666666666666666666666666666666666666666666666666666666666666e\\\n-1\n" ],
+		[ undef, 'obase=0; scale=66; 1/3',
+			"3.33333333333333333333333333333333333333333333333333333333333333333e\\\n-1\n" ],
+		[ undef, 'obase=0; scale=68; 1/3',
+			"3.3333333333333333333333333333333333333333333333333333333333333333333e\\\n-1\n" ],
+		[ undef, 'obase=0; print 10^67, "\n"',
+			"1.000000000000000000000000000000000000000000000000000000000000000000\\\n0e67\n" ],
+		[ undef, 'obase=0; print 10^66, "\n"',
+			"1.000000000000000000000000000000000000000000000000000000000000000000\\\ne66\n" ],
+		[ undef, 'obase=0; print 1/10^66, "\n"',
+			"0\n" ],
+		[ undef, 'obase=0; scale=70; print 1/10^66, "\n"',
+			"1.0000e-66\n" ],
+		[ undef, 'obase=0; scale=70; 1/10^66',
+			"1.0000e-66\n" ],
+		[ undef, 'obase=0; scale=70; print 2/3, "\n"',
+			"6.666666666666666666666666666666666666666666666666666666666666666666\\\n666e-1\n" ],
+		[ 20,   'obase=0; 2^300',
+			"2.0370359763344860\\\n862684456884093781\\\n610514683936659362\\\n506361404493543812\\\n997633367061833973\\\n76e90\n" ],
+		[ 10,   'obase=1; 123456.5',
+			"123.4565e3\n" ],
+		[ 10,   'obase=0; 12345678',
+			"1.2345678e7\n" ],
+		[ 10,   'obase=0; 123456789',
+			"1.234567\\\n89e8\n" ],
+		[ 10,   'obase=0; 1234567890',
+			"1.234567\\\n890e9\n" ],
+		[ 10,   'obase=0; print 123456789, "\n"',
+			"1.234567\\\n89e8\n" ],
+		[ 10,   'obase=0; print 12345678, "\n"',
+			"1.234567\\\n8e7\n" ],
+		[ 0,    'obase=0; 2^300',
+			"2.037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376e90\n" ],
+		[ undef, 'obase=0; -(2^300)',
+			"-2.03703597633448608626844568840937816105146839366593625063614044935\\\n4381299763336706183397376e90\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $length, $input, $expected ) = @$case;
+
+		local $ENV{BC_LINE_LENGTH};
+		if( defined $length ) { $ENV{BC_LINE_LENGTH} = $length }
+		else                  { delete $ENV{BC_LINE_LENGTH} }
+
+		my $r = defined $reference
+			? run_reference_bc( $reference, "$input\n" )
+			: run_bc( "$input\n" );
+
+		my $label = join ' ', ( defined $length ? "BC_LINE_LENGTH=$length" : () ), qq("$input");
+		is $r->{output}, $expected, $label;
+		is $r->{error},  '',        "$label: no error";
+		}
+	};
+
 subtest 'the check before each number' => sub {
 	my( $bc, $output ) = new_bc( line_length => 10 );
 	$bc->print_text( 'abcdefgh' );
