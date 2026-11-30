@@ -132,6 +132,15 @@ subtest '-I, -O, and -S' => sub {
 		[ [ qw(-O 1000000001) ],     "1\n", '', $bad_range->( obase => '[0, 1000000000]' ), 3 ],
 		[ [ qw(-I 1 -O 1000000001) ], "1\n", '', $bad_range->( obase => '[0, 1000000000]' ), 3 ],
 
+		# -c clamps the digits of the options after it, but not before
+		[ [ qw(-c -I 1A) ],          "ibase\n",      "19\n" ],
+		[ [ qw(-C -I 1A) ],          "ibase\n",      "20\n" ],
+		[ [ qw(-I 1A -c) ],          "ibase\n",      "20\n" ],
+		[ [ qw(-c -I Z) ],           "ibase\n",      "35\n" ],
+		[ [ qw(-c -I G) ],           "ibase\n",      "16\n" ],
+		[ [ qw(-c -S 1A) ],          "scale\n",      "19\n" ],
+		[ [ qw(-c -O 1A) ],          "obase\n",      " 01 00\n" ],
+
 		[ [ '-S', '18446744073709551616' ], "1\n", '', $overflow, 1 ],
 		[ [ '-I', '99999999999999999999999' ], "1\n", '', $overflow, 1 ],
 

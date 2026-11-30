@@ -656,6 +656,53 @@ subtest 'divmod with negative integers matches / and %' => sub {
 		}
 	};
 
+# With -c, a letter that is too big for ibase counts as ibase - 1, but
+# a digit 0 to 9 never changes, and neither does a number that is just
+# one character. -C turns that off, which is the default, and the last
+# of -c and -C wins. The exponent of scientific notation is a number
+# of its own.
+subtest 'digit clamping' => sub {
+	my @cases = (
+		# program               with -c          with -C
+		[ 'ibase=3; AB',        "8\n",           "41\n" ],
+		[ 'ibase=3; A',         "10\n",          "10\n" ],
+		[ 'ibase=3; 0A',        "2\n",           "10\n" ],
+		[ 'ibase=3; 2A',        "8\n",           "16\n" ],
+		[ 'ibase=3; Z.',        "2\n",           "35\n" ],
+		[ 'ibase=3; .3',        "1.0\n",         "1.0\n" ],
+		[ 'ibase=2; 12',        "4\n",           "4\n" ],
+		[ 'ibase=2; 9',         "9\n",           "9\n" ],
+		[ 'ibase=2; 1.21',      "2.25\n",        "2.25\n" ],
+		[ 'ibase=8; 19',        "17\n",          "17\n" ],
+		[ 'ibase=16; FG',       "255\n",         "256\n" ],
+		[ 'ibase=16; G',        "16\n",          "16\n" ],
+		[ 'ibase=16; 1Z',       "31\n",          "51\n" ],
+		[ 'ibase=16; Z0',       "240\n",         "560\n" ],
+		[ 'ibase=36; ZZ',       "1295\n",        "1295\n" ],
+		[ 'AB; 1A',             "99\n19\n",      "111\n20\n" ],
+		[ 'A.5; .A',            "9.5\n.9\n",     "10.5\n1.0\n" ],
+		[ 'ibase=3; x = 22; x', "8\n",           "8\n" ],
+		[ 'ibase=2; ibase = 10; ibase', "2\n",   "2\n" ],
+		[ '1eA; 1e1A',          "10000000000\n10000000000000000000\n",
+		                        "10000000000\n100000000000000000000\n" ],
+		[ 'Ae1; A.e1; 1Ae1',    "100\n90\n190\n", "100\n100\n200\n" ],
+		[ 'Ze-1',               "3.5\n",         "3.5\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $input, $clamped, $unclamped ) = @$case;
+		check_bc( "$input\n", [ '-c' ], $clamped );
+		check_bc( "$input\n", [ '--digit-clamp' ], $clamped );
+		check_bc( "$input\n", [ '-C' ], $unclamped );
+		check_bc( "$input\n", [ '--no-digit-clamp' ], $unclamped );
+		check_bc( "$input\n", [], $unclamped );
+		}
+
+	check_bc( "1A\n", [ '-c', '-C' ], "20\n" );
+	check_bc( "1A\n", [ '-C', '-c' ], "19\n" );
+	check_bc( "1A\n", [ '-s', '-c' ], "19\n" );
+	check_bc( "x = read(); x\n1A\n", [ '-c' ], "19\n" );
+	};
+
 # An e at the very end of the text, with no newline after it, is a bad
 # character that bc shows as a 0 byte.
 subtest 'scientific notation at the end of the text' => sub {

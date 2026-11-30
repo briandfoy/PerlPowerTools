@@ -1,0 +1,10 @@
+/* with -c, a letter too big for ibase counts as ibase - 1 */
+ibase = 3
+AB
+2A
+
+/* but digits 0 to 9 never change */
+19
+
+/* and neither does a number that is one character */
+A

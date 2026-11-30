@@ -95,6 +95,7 @@ sub _run {
 	$self->{line_length}  = $self->line_length_from_env( $ENV{BC_LINE_LENGTH} );
 	$self->{line_length}  = 0 if $options->{no_line_length};
 	$self->{leading_zero} = 1 if $options->{leading_zeroes};
+	$self->{digit_clamp}  = $options->{digit_clamp} ? 1 : 0;
 	$self->debug( "line length is $self->{line_length}" );
 
 	$self->load_math_library if $options->{mathlib};
@@ -145,11 +146,12 @@ sub process_arguments {
 	my @problems;
 
 	# -I, -O, and -S take a bc number in base 10, cut to an integer.
-	# The largest 64-bit number is bc's value for "not given".
+	# The largest 64-bit number is bc's value for "not given". Like bc,
+	# read it right away, so a -c or -C before it counts, but not after.
 	my $number_option = sub {
 		my( $name, $value ) = @_;
 		my $number = length $value
-			? PerlPowerTools::bc::Number->from_digits( $value, 10 )
+			? PerlPowerTools::bc::Number->from_digits( $value, 10, $options{digit_clamp} )
 			: PerlPowerTools::bc::Number->new(0);
 		unless( defined $number ) {
 			push @problems,
@@ -728,11 +730,12 @@ sub evaluate {
 	my $N = 'PerlPowerTools::bc::Number';
 
 	if( $type eq 'number' ) {
-		my $number = $N->from_digits( $node->{digits}, $self->{ibase} );
+		my $clamp  = $self->{digit_clamp};
+		my $number = $N->from_digits( $node->{digits}, $self->{ibase}, $clamp );
 		return $number unless defined $node->{exponent};
 
 		# NeX moves the radix point of N by X, which is in ibase too
-		my $places = $N->from_digits( $node->{exponent}, $self->{ibase} );
+		my $places = $N->from_digits( $node->{exponent}, $self->{ibase}, $clamp );
 		return $node->{negative_exponent}
 			? $number->shift_right($places)
 			: $number->shift_left($places);
@@ -1348,11 +1351,21 @@ sub length {
 
 # Digits and uppercase letters, with at most one radix point, in base
 # IBASE. A letter is worth 10 for A up to 35 for Z, whatever IBASE is,
-# and its place value is a power of IBASE (bc's default, no digit
-# clamping). A fraction with k digits gets scale k, truncated.
+# and its place value is a power of IBASE. A fraction with k digits
+# gets scale k, truncated.
+#
+# With CLAMP (-c), a letter worth IBASE or more is worth IBASE - 1
+# instead, as in bc's bc_num_parseChar. The digits 0 to 9 never
+# change, and neither does a number that is just one character.
 sub from_digits {
-	my( $class, $string, $ibase ) = @_;
+	my( $class, $string, $ibase, $clamp ) = @_;
 	return unless defined $string;
+
+	if( $clamp and CORE::length $string > 1 ) {
+		my $top = $ibase - 1;
+		my $symbol = $top < 10 ? $top : chr( ord('A') + $top - 10 );
+		$string =~ s/([A-Z])/ ord($1) - ord('A') + 10 >= $ibase ? $symbol : $1 /ge;
+		}
 
 	my( $whole, $fraction ) =
 		$string =~ m/\A([0-9A-Z]*)(?:\.([0-9A-Z]*))?\z/ or return;
