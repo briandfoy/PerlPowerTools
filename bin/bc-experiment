@@ -10,3 +10,568 @@ License: artistic2
 =end metadata
 
 =cut
+
+package PerlPowerTools::bc;
+
+use strict;
+use warnings;
+
+our $VERSION = '0.001';
+
+use constant EX_SUCCESS => 0;
+use constant EX_MATH    => 1;
+use constant EX_PARSE   => 2;
+use constant EX_RUNTIME => 3;
+use constant EX_FATAL   => 4;
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $self->_as_error($@);
+	$self->error( $error->as_string );
+	return $error->status;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		debug       => $ENV{BC_DEBUG},
+		interactive => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, $sources ) = $self->process_arguments(@args);
+	$self->{options} = $options;
+
+	return $self->usage   if $options->{help};
+	return $self->version if $options->{version};
+
+	$self->{interactive} = $options->{interactive} || $self->is_interactive;
+	$self->debug( "interactive mode is ", ( $self->{interactive} ? 'on' : 'off' ) );
+
+	foreach my $source ( @$sources ) {
+		my $status = $self->process_source($source);
+		return $status if $status;
+		}
+
+	return EX_SUCCESS;
+	}
+
+# Turn the command line into options and an ordered list of input
+# sources. -e and -f sources come first, in the order given, then
+# any file arguments. Option processing stops at the first file
+# argument, and stdin is read last unless -e or -f appear, in which
+# case it is only read for -f -.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	my %long_name = (
+		E => 'seed',  e => 'expression', f => 'file',  I => 'ibase',
+		O => 'obase', r => 'redefine',   S => 'scale',
+		);
+
+	my %options = ( redefine => [] );
+	my @sources;
+	my( $saw_source_option, $saw_stdin_file, $order_error );
+
+	my $add_source = sub {
+		my( $type, $value ) = @_;
+		$saw_source_option = 1;
+
+		if( $saw_stdin_file ) {
+			my $short = $type eq 'expression' ? 'e' : 'f';
+			$order_error ||= "-$short (--$long_name{$short})";
+			return;
+			}
+
+		if( $type eq 'expression' ) {
+			push @sources, { type => 'expression', name => '<expression>', text => $value };
+			}
+		elsif( $value eq '-' ) {
+			$saw_stdin_file = 1;
+			push @sources, { type => 'stdin', name => '<stdin>' };
+			}
+		else {
+			push @sources, { type => 'file', name => $value, path => $value };
+			}
+		};
+
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(bundling no_ignore_case require_order no_auto_abbrev) ],
+		);
+
+	my @warnings;
+	my( $ok, @files ) = do {
+		local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+		local @ARGV = @args;
+		my $ok = $parser->getoptions(
+			'C|no-digit-clamp'  => sub { $options{digit_clamp} = 0 },
+			'c|digit-clamp'     => sub { $options{digit_clamp} = 1 },
+			'E|seed=s'          => \$options{seed},
+			'e|expression=s'    => sub { $add_source->( expression => $_[1] ) },
+			'f|file=s'          => sub { $add_source->( file => $_[1] ) },
+			'g|global-stacks'   => \$options{global_stacks},
+			'h|help'            => \$options{help},
+			'I|ibase=s'         => \$options{ibase},
+			'i|interactive'     => \$options{interactive},
+			'L|no-line-length'  => \$options{no_line_length},
+			'l|mathlib'         => \$options{mathlib},
+			'O|obase=s'         => \$options{obase},
+			'P|no-prompt'       => \$options{no_prompt},
+			'q|quiet'           => \$options{quiet},
+			'R|no-read-prompt'  => \$options{no_read_prompt},
+			'r|redefine=s'      => $options{redefine},
+			'S|scale=s'         => \$options{scale},
+			's|standard'        => \$options{standard},
+			'v|V|version'       => \$options{version},
+			'w|warn'            => \$options{warn},
+			'z|leading-zeroes'  => \$options{leading_zeroes},
+			);
+		( $ok, @ARGV );
+		};
+
+	unless( $ok ) {
+		my $warning = defined $warnings[0] ? $warnings[0] : '';
+		chomp $warning;
+
+		my $message = do {
+			if( $warning =~ m/\AUnknown option: (.+)/ ) {
+				qq(bad command-line option: "$1");
+				}
+			elsif( $warning =~ m/\AOption (\S+) requires an argument/ ) {
+				my $name = $1;
+				my %short_name = reverse %long_name;
+				my $short = exists $short_name{$name} ? $short_name{$name} : $name;
+				my $long  = exists $long_name{$short} ? $long_name{$short} : $name;
+				qq(option requires an argument: '$short' ("$long"));
+				}
+			else {
+				qq(bad command-line option: "$warning");
+				}
+			};
+
+		die $self->_error( fatal => $message, stack => 0 );
+		}
+
+	die $self->_error( fatal => qq(bad command-line option: "$order_error"), stack => 0 )
+		if defined $order_error;
+
+	push @sources, map { { type => 'file', name => $_, path => $_ } } @files;
+	push @sources, { type => 'stdin', name => '<stdin>' } unless $saw_source_option;
+
+	return ( \%options, \@sources );
+	}
+
+sub process_source {
+	my( $self, $source ) = @_;
+
+	$self->debug( "reading $source->{name}" );
+	my $fh = $self->open_source($source);
+
+	while( defined( my $line = <$fh> ) ) {
+		next if eval { $self->feed($line); 1 };
+
+		my $error = $self->_as_error($@);
+		$self->error( $error->as_string );
+		return $error->status if $error->is_fatal or ! $self->{interactive};
+		}
+
+	close $fh unless $source->{type} eq 'stdin';
+
+	return EX_SUCCESS;
+	}
+
+sub open_source {
+	my( $self, $source ) = @_;
+
+	if( $source->{type} eq 'stdin' ) {
+		return $self->input_fh;
+		}
+	elsif( $source->{type} eq 'expression' ) {
+		open my $fh, '<', \ "$source->{text}\n";
+		return $fh;
+		}
+
+	return $self->open_file( $source->{path} );
+	}
+
+sub open_file {
+	my( $self, $path ) = @_;
+
+	die $self->_error( fatal => "path is a directory: $path" ) if -d $path;
+	open my $fh, '<', $path
+		or die $self->_error( fatal => "cannot open file: $path" );
+	return $fh;
+	}
+
+# The parser arrives in step 4 of the plan. Until then, anything but
+# blank input is a parse error.
+sub feed {
+	my( $self, $line ) = @_;
+	return 1 unless $line =~ m/\S/;
+	die $self->_error( parse => 'not implemented yet' );
+	}
+
+sub is_interactive {
+	my( $self ) = @_;
+	return( -t $self->input_fh and -t $self->output_fh );
+	}
+
+sub input_fh  { \*STDIN  }
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+sub error {
+	my $self = shift;
+	print { $self->error_fh } @_;
+	}
+
+sub debug {
+	my $self = shift;
+	return unless $self->{debug};
+	$self->error( 'debug: ', @_, "\n" );
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->output( <<"USAGE" );
+usage: bc [options] [file...]
+
+	-C, --no-digit-clamp       -c, --digit-clamp
+	-E, --seed=seed            -e, --expression=expr
+	-f, --file=file            -g, --global-stacks
+	-h, --help                 -I, --ibase=ibase
+	-i, --interactive          -L, --no-line-length
+	-l, --mathlib              -O, --obase=obase
+	-P, --no-prompt            -q, --quiet
+	-R, --no-read-prompt       -r, --redefine=keyword
+	-S, --scale=scale          -s, --standard
+	-v, -V, --version          -w, --warn
+	-z, --leading-zeroes
+
+Set BC_DEBUG to a true value for debugging output.
+USAGE
+	return EX_SUCCESS;
+	}
+
+sub version {
+	my( $self ) = @_;
+	$self->output( "bc $VERSION (PerlPowerTools)\n" );
+	return EX_SUCCESS;
+	}
+
+sub _error {
+	my( $self, $kind, $message, %args ) = @_;
+	return PerlPowerTools::bc::Error->new( kind => $kind, message => $message, %args );
+	}
+
+# Anything that isn't one of our errors is a bug in this program.
+# Report it as a fatal error rather than let it escape from run.
+sub _as_error {
+	my( $self, $error ) = @_;
+	return $error if ref $error and eval { $error->isa('PerlPowerTools::bc::Error') };
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	return $self->_error( fatal => "internal error: $error" );
+	}
+
+package PerlPowerTools::bc::Error;
+
+sub new {
+	my( $class, %args ) = @_;
+	return bless { stack => 1, %args }, $class;
+	}
+
+sub _kinds {
+	return {
+		math    => [ 1, 'Math'    ],
+		parse   => [ 2, 'Parse'   ],
+		runtime => [ 3, 'Runtime' ],
+		fatal   => [ 4, 'Fatal'   ],
+		};
+	}
+
+sub kind     { $_[0]{kind} }
+sub message  { $_[0]{message} }
+sub status   { $_[0]->_kinds->{ $_[0]->kind }[0] }
+sub is_fatal { $_[0]->kind eq 'fatal' }
+
+sub as_string {
+	my( $self ) = @_;
+	my $label = $self->_kinds->{ $self->kind }[1];
+	return join '',
+		"\n$label error: ", $self->message, "\n",
+		( $self->{stack} ? "    0: (main)\n" : () ),
+		"\n";
+	}
+
+# A bc number is an integer and a scale. Its value is the integer
+# divided by 10 to the power of the scale, so 1.50 is (150, 2). The
+# operations follow the scale rules in the Operators section of
+# man bc, and always truncate toward zero. They never change their
+# operands. as_string is a canonical form for debugging and tests;
+# printing numbers the way bc does is a separate job.
+package PerlPowerTools::bc::Number;
+
+use Math::BigInt;
+
+sub new {
+	my( $class, $int, $scale ) = @_;
+	$int = Math::BigInt->new($int) unless ref $int;
+	return bless { int => $int, scale => ( $scale || 0 ) }, ( ref $class || $class );
+	}
+
+# Decimal digits with at most one radix point, and an optional
+# leading minus sign for convenience. Returns undef for anything else.
+sub from_string {
+	my( $class, $string ) = @_;
+	return unless defined $string;
+
+	my( $sign, $whole, $fraction ) =
+		$string =~ m/\A(-?)([0-9]*)(?:\.([0-9]*))?\z/ or return;
+	$fraction = '' unless defined $fraction;
+
+	my $digits = "$whole$fraction";
+	return unless CORE::length $digits;
+	$digits =~ s/\A0+(?=[0-9])//;
+
+	return $class->new( Math::BigInt->new("$sign$digits"), CORE::length $fraction );
+	}
+
+sub as_string {
+	my( $self ) = @_;
+	my $sign   = $self->is_negative ? '-' : '';
+	my $digits = $self->{int}->copy->babs->bstr;
+	my $scale  = $self->{scale};
+	return "$sign$digits" unless $scale;
+
+	my $pad = $scale + 1 - CORE::length $digits;
+	$digits = ( '0' x $pad ) . $digits if $pad > 0;
+	substr( $digits, -$scale, 0 ) = '.';
+	return "$sign$digits";
+	}
+
+sub scale       { $_[0]{scale} }
+sub is_zero     { $_[0]{int}->is_zero }
+sub is_negative { $_[0]{int}->sign eq '-' }
+
+# The number of significant decimal digits; 1 for any zero.
+sub length {
+	my( $self ) = @_;
+	return CORE::length $self->{int}->copy->babs->bstr;
+	}
+
+sub negate {
+	my( $self ) = @_;
+	return $self->new( $self->{int}->copy, $self->{scale} ) if $self->is_zero;
+	return $self->new( $self->{int}->copy->bneg, $self->{scale} );
+	}
+
+sub add {
+	my( $self, $other ) = @_;
+	my( $x, $y, $scale ) = $self->_aligned($other);
+	return $self->new( $x->badd($y), $scale );
+	}
+
+sub sub {
+	my( $self, $other ) = @_;
+	my( $x, $y, $scale ) = $self->_aligned($other);
+	return $self->new( $x->bsub($y), $scale );
+	}
+
+sub mul {
+	my( $self, $other, $scale ) = @_;
+	my $exact = $self->_exact_mul($other);
+	my $result_scale = _min( $exact->{scale}, _max( $scale, $self->{scale}, $other->{scale} ) );
+	return $exact->_truncated($result_scale);
+	}
+
+sub div {
+	my( $self, $other, $scale ) = @_;
+	_math_error('divide by 0') if $other->is_zero;
+
+	my $numerator   = $self->{int}->copy;
+	my $denominator = $other->{int}->copy;
+	my $shift = $other->{scale} + $scale - $self->{scale};
+	if( $shift >= 0 ) { $numerator->bmul( _pow10($shift) ) }
+	else              { $denominator->bmul( _pow10(-$shift) ) }
+
+	return $self->new( _truncated_div( $numerator, $denominator ), $scale );
+	}
+
+sub mod {
+	my( $self, $other, $scale ) = @_;
+	my $quotient = $self->div( $other, $scale );
+	return $self->sub( $quotient->_exact_mul($other) );
+	}
+
+sub pow {
+	my( $self, $other, $scale ) = @_;
+	my $exponent = $other->_to_integer;
+	return $self->new( 1, 0 ) if $exponent->is_zero;
+
+	my $count = $exponent->copy->babs;
+	my $exact = $self->new(
+		$self->{int}->copy->bpow($count),
+		$self->{scale} * $count->numify,
+		);
+
+	if( $exponent->sign eq '-' ) {
+		_math_error('divide by 0') if $self->is_zero;
+		return $self->new( 1, 0 )->div( $exact, $scale );
+		}
+
+	return $exact->_truncated( _min( $exact->{scale}, _max( $scale, $self->{scale} ) ) );
+	}
+
+sub sqrt {
+	my( $self, $scale ) = @_;
+	_math_error('negative number') if $self->is_negative;
+
+	my $result_scale = _max( $scale, $self->{scale} );
+	my $int = $self->{int}->copy
+		->bmul( _pow10( 2 * $result_scale - $self->{scale} ) )
+		->bsqrt;
+	return $self->new( $int, $result_scale );
+	}
+
+sub _exact_mul {
+	my( $self, $other ) = @_;
+	return $self->new(
+		$self->{int}->copy->bmul( $other->{int} ),
+		$self->{scale} + $other->{scale},
+		);
+	}
+
+# A copy at a smaller or larger scale, truncating toward zero.
+sub _truncated {
+	my( $self, $scale ) = @_;
+	my $int = $self->{int}->copy;
+	if( $scale >= $self->{scale} ) {
+		$int->bmul( _pow10( $scale - $self->{scale} ) );
+		}
+	else {
+		$int = _truncated_div( $int, _pow10( $self->{scale} - $scale ) );
+		}
+	return $self->new( $int, $scale );
+	}
+
+sub _aligned {
+	my( $self, $other ) = @_;
+	my $scale = _max( $self->{scale}, $other->{scale} );
+	return (
+		$self->_truncated($scale)->{int},
+		$other->_truncated($scale)->{int},
+		$scale,
+		);
+	}
+
+# The integer value, for exponents. bc calls this converting to a
+# hardware integer, which limits it to 64 bits.
+sub _to_integer {
+	my( $self ) = @_;
+	my $divisor = _pow10( $self->{scale} );
+	_math_error('non-integer number')
+		unless $self->{int}->copy->babs->bmod($divisor)->is_zero;
+
+	my $int = _truncated_div( $self->{int}->copy, $divisor );
+	_math_error('overflow: number cannot fit')
+		if $int->copy->babs->bcmp( Math::BigInt->new(2)->bpow(64) ) >= 0;
+	return $int;
+	}
+
+# Math::BigInt's bdiv rounds negative quotients differently in
+# different versions, so divide the absolute values and fix the sign.
+sub _truncated_div {
+	my( $x, $y ) = @_;
+	my $quotient = $x->copy->babs;
+	$quotient->bdiv( $y->copy->babs );
+	$quotient->bneg
+		if ! $quotient->is_zero and ( ( $x->sign eq '-' ) xor ( $y->sign eq '-' ) );
+	return $quotient;
+	}
+
+sub _pow10 { Math::BigInt->new(10)->bpow( $_[0] ) }
+
+sub _max { my $max = shift; for (@_) { $max = $_ if $_ > $max } $max }
+sub _min { my $min = shift; for (@_) { $min = $_ if $_ < $min } $min }
+
+sub _math_error {
+	die PerlPowerTools::bc::Error->new( kind => 'math', message => $_[0] );
+	}
+
+__END__
+
+=pod
+
+=encoding utf8
+
+=head1 NAME
+
+bc-experiment - an arbitrary precision calculator language
+
+=head1 SYNOPSIS
+
+	bc-experiment [options] [file...]
+
+=head1 DESCRIPTION
+
+This is an experimental rewrite of PerlPowerTools' F<bin/bc>, which
+aims to act like the bc that ships with FreeBSD and macOS (Gavin D.
+Howard's bc). So far it only processes its command-line options and
+finds its input; it does not yet understand the bc language.
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item * BC_DEBUG
+
+Set to a true value to see debugging output on standard error.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - no error
+
+=item * 1 - a math error
+
+=item * 2 - a parse error
+
+=item * 3 - a runtime error
+
+=item * 4 - a fatal error, such as a bad option or an unreadable file
+
+=back
+
+=head1 AUTHOR
+
+brian d foy
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut
