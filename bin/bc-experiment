@@ -137,7 +137,7 @@ sub process_arguments {
 		O => 'obase', r => 'redefine',   S => 'scale',
 		);
 
-	my %options = ( redefine => [] );
+	my %options = ( redefine => {} );
 	my @sources;
 	my( $saw_source_option, $saw_stdin_file, $order_error );
 
@@ -166,6 +166,19 @@ sub process_arguments {
 			}
 
 		$options{$name} = $int == 18446744073709551615 ? undef : $int;
+		};
+
+	# -r KEYWORD lets a program use a keyword that POSIX bc doesn't
+	# have as a name. Anything else is a bad argument.
+	my $redefine = sub {
+		my( undef, $word ) = @_;
+		if( exists $PerlPowerTools::bc::Parser::KEYWORDS{$word}
+				and ! $PerlPowerTools::bc::Parser::POSIX_KEYWORDS{$word} ) {
+			$options{redefine}{$word} = 1;
+			return;
+			}
+		push @problems,
+			$self->_error( fatal => qq(bad option argument: "$word"), stack => 0 );
 		};
 
 	my $add_source = sub {
@@ -213,7 +226,7 @@ sub process_arguments {
 			'P|no-prompt'       => \$options{no_prompt},
 			'q|quiet'           => \$options{quiet},
 			'R|no-read-prompt'  => \$options{no_read_prompt},
-			'r|redefine=s'      => $options{redefine},
+			'r|redefine=s'      => $redefine,
 			'S|scale=s'         => sub { $number_option->( scale => $_[1] ) },
 			's|standard'        => \$options{standard},
 			'v|V|version'       => \$options{version},
@@ -354,7 +367,8 @@ sub feed {
 	return 1 unless length $self->{buffer};
 
 	my $parser = PerlPowerTools::bc::Parser->new(
-		$self->{buffer}, $name, $self->{buffer_line}, $final, $self->{posix} );
+		$self->{buffer}, $name, $self->{buffer_line}, $final, $self->{posix},
+		$self->{options}{redefine} );
 
 	# limits and -w warnings show when bc parses them, which here means
 	# as soon as the statement they are in is parsed, or fails to parse.
@@ -549,7 +563,8 @@ sub _read {
 	die $self->_error( runtime => 'bad read() expression' ) unless defined $line;
 
 	# -w warnings about the line show even if it doesn't parse
-	my $parser = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final', $self->{posix} );
+	my $parser = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final', $self->{posix},
+		$self->{options}{redefine} );
 	my $expression = eval { $parser->read_expression };
 	my $parse_error = $@;
 	$self->_show_notices($parser);
@@ -1958,10 +1973,12 @@ BEGIN {
 	}
 
 # POSIX is undef, 'warn' for -w, or 'error' for -s, and says what to do
-# about extensions to POSIX bc.
+# about extensions to POSIX bc. REDEFINED has the keywords that -r
+# makes into ordinary names.
 sub new {
-	my( $class, $text, $name, $line, $final, $posix ) = @_;
+	my( $class, $text, $name, $line, $final, $posix, $redefined ) = @_;
 	return bless {
+		redefined     => ( $redefined || {} ),
 		text          => $text,
 		name          => $name,
 		line          => $line,
@@ -2060,7 +2077,7 @@ sub _statement {
 		return { type => 'string', text => $token->{text} };
 		}
 
-	if( $token->{type} eq 'name' ) {
+	if( $token->{type} eq 'name' and ! $token->{plain} ) {
 		my $word = $token->{text};
 		return $self->_if(%context)    if $word eq 'if';
 		return $self->_while(%context) if $word eq 'while';
@@ -2615,8 +2632,8 @@ sub _primary {
 		return { type => 'string', text => $token->{text} };
 		}
 	elsif( $token->{type} eq 'name' ) {
-		my $kind = $KEYWORDS{ $token->{text} } || 'variable';
-		return $self->_read_call if $token->{text} eq 'read';
+		my $kind = $self->_kind($token);
+		return $self->_read_call if $self->_is_word( $token, 'read' );
 		$self->_error('bad expression') if $kind eq 'reserved';
 		my $array_ok = $self->{array_ok};
 		$self->_next;
@@ -2657,7 +2674,7 @@ sub _primary {
 		$self->_next;
 
 		# a call, as in ++f() or ++scale(x), can't be incremented
-		my $kind = $KEYWORDS{ $target->{text} } || 'variable';
+		my $kind = $self->_kind($target);
 		$self->_error('bad token')
 			if ( $kind eq 'variable' or $target->{text} eq 'scale' )
 				and $self->_is_op( $self->_peek, '(' );
@@ -2831,7 +2848,7 @@ sub _starts_operand {
 	my( $self, $token ) = @_;
 	return 1 if $token->{type} eq 'number';
 	return 1 if $self->_is_word( $token, 'read' );
-	return 1 if $token->{type} eq 'name' and ( $KEYWORDS{ $token->{text} } || '' ) ne 'reserved';
+	return 1 if $token->{type} eq 'name' and $self->_kind($token) ne 'reserved';
 	return $self->_is_op( $token, qw| ( - ! ++ -- | );
 	}
 
@@ -2839,14 +2856,16 @@ sub _starts_operand {
 sub _is_named_token {
 	my( $self, $token ) = @_;
 	return 0 unless $token->{type} eq 'name';
-	my $kind = $KEYWORDS{ $token->{text} } || 'variable';
+	my $kind = $self->_kind($token);
 	return( $kind eq 'variable' or $kind eq 'special' );
 	}
 
-# A name that is not a keyword, for functions, parameters, and autos.
+# A name that is not a keyword, or is one that -r redefined, for
+# functions, parameters, and autos.
 sub _is_variable_name {
 	my( $self, $token ) = @_;
-	return( $token->{type} eq 'name' and ! exists $KEYWORDS{ $token->{text} } );
+	return( $token->{type} eq 'name'
+		and ( $token->{plain} or ! exists $KEYWORDS{ $token->{text} } ) );
 	}
 
 # The token before any $ operators that come after it. _postfix saves
@@ -2892,7 +2911,16 @@ sub _is_op {
 
 sub _is_word {
 	my( $self, $token, $word ) = @_;
-	return( $token->{type} eq 'name' and $token->{text} eq $word );
+	return( $token->{type} eq 'name' and ! $token->{plain} and $token->{text} eq $word );
+	}
+
+# What kind of word a name TOKEN is: the kind of its keyword, or
+# variable for an ordinary name, which includes a keyword that -r
+# redefined.
+sub _kind {
+	my( $self, $token ) = @_;
+	return 'variable' if $token->{plain};
+	return $KEYWORDS{ $token->{text} } || 'variable';
 	}
 
 # A parse error at the line of the token the parser is looking at, or
@@ -3019,14 +3047,18 @@ sub _lex {
 		}
 	elsif( $$text =~ m/\G([a-z][a-z0-9_]*)/gc ) {
 		my $word = $1;
-		if( exists $KEYWORDS{$word} ) {
+
+		# a keyword that -r redefined is a plain name, which none of
+		# the keyword checks match
+		my $plain = $self->{redefined}{$word} ? 1 : 0;
+		if( exists $KEYWORDS{$word} and ! $plain ) {
 			$self->_posix( "POSIX does not allow the following keyword: $word", $line )
 				unless $POSIX_KEYWORDS{$word};
 			}
 		elsif( length $word > 1 ) {
 			$self->_posix( "POSIX does not allow names longer than 1 character: $word", $line );
 			}
-		$token = { type => 'name', text => $word };
+		$token = { type => 'name', text => $word, plain => $plain };
 		}
 	elsif( $$text =~ m/\G\./gc ) {
 		# a . that does not start a number is another name for last

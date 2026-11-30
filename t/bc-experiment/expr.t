@@ -703,6 +703,65 @@ subtest 'digit clamping' => sub {
 	check_bc( "x = read(); x\n1A\n", [ '-c' ], "19\n" );
 	};
 
+# With -r KEYWORD, the keyword is an ordinary name everywhere, for a
+# variable, an array, a function, a parameter, or an auto. Even with
+# -r last, . is still the last value printed.
+subtest 'redefined keywords' => sub {
+	my $undefined = sub { runtime_error("undefined function: $_[0]()") };
+	my @cases = (
+		[ abs      => 'define abs(x) { if (x < 0) return -x; return x }; abs(-3)', "3\n" ],
+		[ abs      => 'abs = 5; abs',                                    "5\n" ],
+		[ abs      => 'abs[1] = 2; abs[1]',                              "2\n" ],
+		[ abs      => 'abs',                                             "0\n" ],
+		[ abs      => 'define f(abs) { return abs }; f(4)',              "4\n" ],
+		[ abs      => 'define f() { auto abs; abs = 2; return abs }; f()', "2\n" ],
+		[ abs      => 'abs(-3)',                    '', $undefined->('abs'), 3 ],
+		[ halt     => 'halt = 1; halt; 5',                               "1\n5\n" ],
+		[ halt     => 'halt',                                            "0\n" ],
+		[ print    => 'print = 3; print',                                "3\n" ],
+		[ print    => 'print 3',                    '', parse_error('bad expression'), 2 ],
+		[ last     => 'last = 4; last',                                  "4\n" ],
+		[ last     => '5; last',                                         "5\n0\n" ],
+		[ last     => '5; .',                                            "5\n5\n" ],
+		[ last     => '7; last; .',                                      "7\n0\n0\n" ],
+		[ else     => 'else = 1; else',                                  "1\n" ],
+		[ else     => 'if (1) 2 else 3',            '', parse_error('bad expression'), 2 ],
+		[ continue => 'for (i = 0; i < 2; i++) continue',                "0\n0\n" ],
+		[ continue => 'continue = 9; continue',                          "9\n" ],
+		[ read     => 'read = 2; read',                                  "2\n" ],
+		[ read     => 'read()',                     '', $undefined->('read'), 3 ],
+		[ limits   => 'limits',                                          "0\n" ],
+		[ limits   => 'limits = 1; limits',                              "1\n" ],
+		[ stream   => 'stream = 1; stream',                              "1\n" ],
+		[ stream   => 'stream 65',                  '', parse_error('bad expression'), 2 ],
+		[ maxibase => 'maxibase = 3; maxibase',                          "3\n" ],
+		[ maxibase => 'maxibase()',                 '', $undefined->('maxibase'), 3 ],
+		[ divmod   => 'divmod(7, 2, r[])',          '', $undefined->('divmod'), 3 ],
+		[ modexp   => 'define modexp(a, b, c) { return a + b + c }; modexp(1, 2, 3)', "6\n" ],
+		[ asciify  => 'asciify(65)',                '', $undefined->('asciify'), 3 ],
+		[ is_number => 'is_number = 2; is_number',                       "2\n" ],
+		[ is_number => 'is_number(1)',              '', $undefined->('is_number'), 3 ],
+		[ seed     => 'seed = 3; seed',                                  "3\n" ],
+		[ rand     => 'rand = 3; rand',                                  "3\n" ],
+		[ irand    => 'irand(5)',                   '', $undefined->('irand'), 3 ],
+		[ line_length => 'line_length = 4; line_length',                 "4\n" ],
+		[ line_length => 'line_length()',           '', $undefined->('line_length'), 3 ],
+		);
+	foreach my $case ( @cases ) {
+		my( $keyword, $input, $output, $error, $rc ) = @$case;
+		check_bc( "$input\n", [ '-r', $keyword ], $output, $error, $rc );
+		}
+
+	# the other keywords stay keywords
+	check_bc( "abs = 1; halt\n", [ qw(-r abs) ], '' );
+
+	# a redefined keyword is a long name to -s and -w
+	my $long = 'POSIX does not allow names longer than 1 character: abs';
+	check_bc( "abs = 5; abs\n", [ qw(-s -r abs) ], '', parse_error($long), 2 );
+	check_bc( "abs = 5; abs\n", [ qw(-w -r abs) ], "5\n",
+		"\nWarning: $long\n    <stdin>:1\n\n" x 2, 0 );
+	};
+
 # An e at the very end of the text, with no newline after it, is a bad
 # character that bc shows as a 0 byte.
 subtest 'scientific notation at the end of the text' => sub {

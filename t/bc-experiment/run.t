@@ -159,6 +159,32 @@ subtest '-I, -O, and -S' => sub {
 		}
 	};
 
+# -r can redefine any keyword that POSIX bc doesn't have, including
+# some that the man page doesn't list, but no other word.
+subtest '-r' => sub {
+	my @allowed = qw(
+		abs asciify continue divmod else global_stacks halt irand
+		is_number is_string last leading_zero limits line_length maxibase
+		maxobase maxrand maxscale modexp print rand read seed stream
+		);
+	foreach my $keyword ( @allowed ) {
+		check_bc( "1\n", [ '-r', $keyword ], "1\n" );
+		}
+	check_bc( "abs = 3; abs\n", [ '--redefine=abs' ], "3\n" );
+	check_bc( "abs = 1; halt = 2; abs + halt\n", [ qw(-r abs -r halt) ], "3\n" );
+
+	my $bad = sub { qq(\nFatal error: bad option argument: "$_[0]"\n\n) };
+	foreach my $word ( qw(sqrt length scale ibase obase define auto if while for break quit return xyz A), '' ) {
+		check_bc( "1\n", [ '-r', $word ], '', $bad->($word), 4 );
+		}
+
+	# the first bad option wins
+	check_bc( "1\n", [ qw(-r xyz -Z) ], '', $bad->('xyz'), 4 );
+	check_bc( "1\n", [ qw(-Z -r xyz) ], '', qq(\nFatal error: bad command-line option: "Z"\n\n), 4 );
+	check_bc( "1\n", [ qw(-r xyz -I abc) ], '', $bad->('xyz'), 4 );
+	check_bc( "1\n", [ qw(-I abc -r xyz) ], '', $bad->('abc'), 4 );
+	};
+
 subtest 'help' => sub {
 	foreach my $arg ( qw(-h --help) ) {
 		my $r = run_bc( '', $arg );
