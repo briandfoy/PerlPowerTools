@@ -75,6 +75,7 @@ sub new {
 		line_length  => 70,
 		leading_zero => 0,
 		column       => 0,
+		rng          => PerlPowerTools::bc::RNG->new,
 		%args,
 		}, $class;
 	return $self;
@@ -115,6 +116,8 @@ sub _run {
 			if $range and ( $options->{$name} < $range->[0] or $options->{$name} > $range->[1] );
 		$self->{$name} = $options->{$name};
 		}
+
+	$self->_set_seed( $options->{seed} ) if defined $options->{seed};
 
 	foreach my $source ( @$sources ) {
 		my $status = $self->process_source($source);
@@ -168,6 +171,21 @@ sub process_arguments {
 		$options{$name} = $int == 18446744073709551615 ? undef : $int;
 		};
 
+	# -E takes a bc number in base 10 for seed, with its fraction, since
+	# that is half of the seed
+	my $seed_option = sub {
+		my( undef, $value ) = @_;
+		my $number = length $value
+			? PerlPowerTools::bc::Number->from_digits( $value, 10, $options{digit_clamp} )
+			: PerlPowerTools::bc::Number->new(0);
+		if( defined $number ) {
+			$options{seed} = $number;
+			return;
+			}
+		push @problems,
+			$self->_error( fatal => qq(bad option argument: "$value"), stack => 0 );
+		};
+
 	# -r KEYWORD lets a program use a keyword that POSIX bc doesn't
 	# have as a name. Anything else is a bad argument.
 	my $redefine = sub {
@@ -213,7 +231,7 @@ sub process_arguments {
 		my $ok = $parser->getoptions(
 			'C|no-digit-clamp'  => sub { $options{digit_clamp} = 0 },
 			'c|digit-clamp'     => sub { $options{digit_clamp} = 1 },
-			'E|seed=s'          => \$options{seed},
+			'E|seed=s'          => $seed_option,
 			'e|expression=s'    => sub { $add_source->( expression => $_[1] ) },
 			'f|file=s'          => sub { $add_source->( file => $_[1] ) },
 			'g|global-stacks'   => \$options{global_stacks},
@@ -591,12 +609,91 @@ sub _read {
 sub _save_globals {
 	my( $self ) = @_;
 	return unless $self->{options}{global_stacks};
+	$self->{rng}->push_frame;
 	return @{$self}{qw(ibase obase scale)};
 	}
 
 sub _restore_globals {
 	my( $self, @globals ) = @_;
-	@{$self}{qw(ibase obase scale)} = @globals if @globals;
+	return unless @globals;
+	@{$self}{qw(ibase obase scale)} = @globals;
+	$self->{rng}->pop_frame;
+	}
+
+# seed = N, split up as bc_num_rng does it: the fraction, times 2^128
+# and cut off, is the state, and the whole part, mod 2^128, is the
+# increment. The sign doesn't count.
+sub _set_seed {
+	my( $self, $number ) = @_;
+	my $two128 = Math::BigInt->new(2)->bpow(128);
+	my $abs    = $number->{int}->copy->babs;
+	my $unit   = Math::BigInt->new(10)->bpow( $number->{scale} );
+
+	my $whole = $abs->copy->bdiv($unit);
+	my $state = $abs->copy->bmod($unit)->bmul($two128)->bdiv($unit);
+	$self->{rng}->seed( $state, $whole->bmod($two128) );
+	}
+
+# The value of seed: the increment, plus the state divided by 2^128,
+# which always has scale 128
+sub _seed_number {
+	my( $self ) = @_;
+	my( $state, $inc ) = $self->{rng}->state_and_inc;
+	my $int = $inc->bmul( Math::BigInt->new(10)->bpow(128) )
+		->badd( $state->bmul( Math::BigInt->new(5)->bpow(128) ) );
+	return PerlPowerTools::bc::Number->new( $int, 128 );
+	}
+
+# irand(E), as bc_num_irand does it, a 9-digit limb at a time, so for
+# a big E it only pays attention to the top limb: irand(1000000005)
+# is less than 10^9. E of 0 or 1 gives 0 and leaves seed alone.
+sub _irand {
+	my( $self, $bound ) = @_;
+	my $N = 'PerlPowerTools::bc::Number';
+	$self->_numbers($bound);
+	die $self->_error( math => 'negative number' ) if $bound->is_negative;
+	return $N->new(0) if $bound->is_zero or $bound->cmp( $N->new(1) ) == 0;
+
+	my $billion = Math::BigInt->new(1_000_000_000);
+	my @limbs;
+	for( my $n = $bound->_whole; ! $n->is_zero; $n->bdiv($billion) ) {
+		push @limbs, $n->copy->bmod($billion);
+		}
+	my $length = @limbs;
+
+	my $rng = $self->{rng};
+	my( @digits, $i );
+	if( $length > 2 ) {
+		for( $i = 0; $i < $length - 2; $i += 2 ) {
+			my $digit = $rng->bounded( $billion->copy->bpow(2) );
+			$digits[$i]     = $digit->copy->bmod($billion);
+			$digits[$i + 1] = $digit->copy->bdiv($billion);
+			}
+		}
+	else {
+		$i = 0;
+		}
+
+	if( $i == $length - 2 ) {
+		$i++;
+		if( ! $limbs[$i]->is_one ) {
+			my $digit = $rng->bounded( $limbs[$i]->copy->bmul($billion) );
+			$digits[$i - 1] = $digit->copy->bmod($billion);
+			$digits[$i]     = $digit->copy->bdiv($billion);
+			}
+		else {
+			$digits[$i - 1] = $rng->bounded($billion);
+			}
+		}
+	elsif( ! $limbs[$i]->is_one ) {
+		$digits[$i] = $rng->bounded( $limbs[$i] );
+		}
+
+	my $result = Math::BigInt->new(0);
+	foreach my $digit ( reverse @digits ) {
+		$result->bmul($billion)->badd( defined $digit ? $digit : 0 );
+		}
+	return $N->new( $result, 0 );
 	}
 
 # -l sets scale to 20 and defines s, c, a, l, e, and j. They are
@@ -812,6 +909,7 @@ sub evaluate {
 			if $node->{name} eq 'asciify' and $argument->{type} eq 'array_ref';
 
 		my $value = $self->evaluate($argument);
+		return $self->_irand($value) if $node->{name} eq 'irand';
 		return $N->new( _is_string($value) ? 0 : 1 ) if $node->{name} eq 'is_number';
 		return $N->new( _is_string($value) ? 1 : 0 ) if $node->{name} eq 'is_string';
 		return PerlPowerTools::bc::String->new( _character($value) )
@@ -844,6 +942,8 @@ sub evaluate {
 		return $N->new( $SPECIAL_RANGE{ibase}[1] )  if $name eq 'maxibase';
 		return $N->new( $SPECIAL_RANGE{obase}[1] )  if $name eq 'maxobase';
 		return $N->new('18446744073709551614')      if $name eq 'maxscale';
+		return $N->new('18446744073709551615')      if $name eq 'maxrand';
+		return $N->new( $self->{rng}->random )      if $name eq 'rand';
 		return $N->new( $self->{leading_zero} ? 1 : 0 ) if $name eq 'leading_zero';
 		return $N->new( $self->{options}{global_stacks} ? 1 : 0 )
 			if $name eq 'global_stacks';
@@ -958,6 +1058,7 @@ sub _get {
 
 	if( $lvalue->{type} eq 'special' ) {
 		return $self->{last} if $name eq 'last';
+		return $self->_seed_number if $name eq 'seed';
 		return $N->new( $self->{$name} );
 		}
 
@@ -980,11 +1081,16 @@ sub _set {
 		return;
 		}
 
-	# last keeps the whole number; ibase, obase, and scale are integers.
-	# None of them can be a string.
+	# last keeps the whole number; ibase, obase, and scale are integers;
+	# and seed seeds the random numbers. None of them can be a string.
 	if( $name eq 'last' ) {
 		$self->_numbers($value);
 		$self->{last} = $value;
+		return;
+		}
+	if( $name eq 'seed' ) {
+		$self->_numbers($value);
+		$self->_set_seed($value);
 		return;
 		}
 
@@ -1688,6 +1794,173 @@ sub stream_bytes {
 	return $bytes;
 	}
 
+# The pseudo-random number generator behind seed, rand(), and irand(),
+# which works like src/rand.c in Gavin D. Howard's bc 6.7.6, a PCG
+# generator: a 128-bit state and an increment, a 64-bit result, and
+# with -g, a stack with one generator for each function call. The low bit of the increment marks a generator that a seed
+# was assigned to in its own call. A state of zero means unseeded.
+package PerlPowerTools::bc::RNG;
+
+# BEGIN, since bin/bc-experiment runs before it reaches this code
+our( $TWO64, $TWO128, $MULTIPLIER );
+BEGIN {
+	require Math::BigInt;
+	$TWO64      = Math::BigInt->new(2)->bpow(64);
+	$TWO128     = Math::BigInt->new(2)->bpow(128);
+	$MULTIPLIER = Math::BigInt->new('2549297995355413924')->bmul($TWO64)
+		->badd('4865540595714422341');
+	}
+
+sub new {
+	my( $class ) = @_;
+	return bless { stack => [ _zero() ] }, $class;
+	}
+
+sub _zero { +{ state => Math::BigInt->new(0), inc => Math::BigInt->new(0) } }
+
+sub _top  { $_[0]{stack}[-1] }
+
+# the generator I calls back from the top, like bc_vec_item_rev
+sub _back { $_[0]{stack}[ -1 - $_[1] ] }
+
+sub _is_zero      { $_[0]{state}->is_zero }
+sub _not_modified { $_[0]{inc}->is_even }
+
+# Copy S into D, but keep whether D was modified, as bc_rand_copy does
+sub _copy {
+	my( $d, $s ) = @_;
+	my $unmodified = _not_modified($d);
+	$d->{state} = $s->{state}->copy;
+	$d->{inc}   = $s->{inc}->copy;
+	if( ! $unmodified )            { $d->{inc}->binc if $d->{inc}->is_even }
+	elsif( ! _not_modified($s) )   { $d->{inc}->bdec }
+	}
+
+sub _step {
+	my( $rng ) = @_;
+	my $inc = $rng->{inc}->copy;
+	$inc->binc if $inc->is_even;
+	$rng->{state} = $rng->{state}->copy->bmul($MULTIPLIER)->badd($inc)->bmod($TWO128);
+	}
+
+# XSL-RR: fold the two halves of the state together, then rotate right
+# by the top 6 bits of the state
+sub _output {
+	my( $rng ) = @_;
+	my $state  = $rng->{state};
+	my $value  = $state->copy->brsft(64)->bxor( $state->copy->bmod($TWO64) );
+	my $rotate = $state->copy->brsft(122)->numify;
+	return $value unless $rotate;
+	return $value->copy->brsft($rotate)
+		->bior( $value->copy->blsft( 64 - $rotate )->bmod($TWO64) );
+	}
+
+# Seed from /dev/urandom, or from Perl's rand if it can't be read
+sub _srand {
+	my( $rng ) = @_;
+	my $bytes = '';
+	if( open my $fh, '<:raw', '/dev/urandom' ) {
+		read $fh, $bytes, 32;
+		close $fh;
+		}
+	while( 1 ) {
+		$bytes = join '', map { chr int rand 256 } 1 .. 32 if CORE::length $bytes != 32;
+		# four 64-bit numbers, from pairs of 32-bit ones
+		my @words = map { Math::BigInt->new($_) } unpack 'V8', $bytes;
+		my @longs = map {
+			$words[ 2 * $_ ]->copy->badd( $words[ 2 * $_ + 1 ]->copy->bmul( 2 ** 32 ) )
+			} 0 .. 3;
+		$rng->{state} = $longs[1]->copy->bmul($TWO64)->badd( $longs[0] );
+		$rng->{inc}   = $longs[3]->copy->bmul($TWO64)->badd( $longs[2] )->blsft(1)->bmod($TWO128);
+		last unless _is_zero($rng);
+		$bytes = '';
+		}
+	}
+
+# Like bc_rand_propagate: random numbers from a generator that wasn't
+# seeded in its own call also move its callers along, up to one that
+# was, and callers that were never seeded get its state.
+sub _propagate {
+	my( $self, $rng ) = @_;
+	my $length = @{ $self->{stack} };
+	return if $length <= 1;
+
+	if( _not_modified($rng) ) {
+		my( $i, $go ) = ( 1, 1 );
+		for( ; $go and $i < $length; $i++ ) {
+			my $rng2 = $self->_back($i);
+			$go = _not_modified($rng2);
+			_copy( $rng2, $rng );
+			}
+		$self->_seed_zeroes( $rng, $i );
+		}
+	else {
+		$self->_seed_zeroes( $rng, 1 );
+		}
+	}
+
+sub _seed_zeroes {
+	my( $self, $rng, $index ) = @_;
+	my $length = @{ $self->{stack} };
+	return if $length <= $index;
+	return unless _is_zero( $self->_back($index) );
+	_copy( $self->_back($_), $rng ) for 1 .. $length - 1;
+	}
+
+# rand(): a number from 0 to 2^64 - 1
+sub random {
+	my( $self ) = @_;
+	my $rng = $self->_top;
+	_srand($rng) if _is_zero($rng);
+	_step($rng);
+	$self->_propagate($rng);
+	return _output($rng);
+	}
+
+# A number from 0 to BOUND - 1, for a BOUND below 2^64, without bias
+sub bounded {
+	my( $self, $bound ) = @_;
+	my $threshold = $TWO64->copy->bsub($bound)->bmod($bound);
+	my $rand;
+	do { $rand = $self->random } while $rand->bcmp($threshold) < 0;
+	return $rand->bmod($bound);
+	}
+
+# Assign a seed: a 128-bit STATE and an INC of up to 128 bits, as
+# bc_num_rng splits up the seed number. A zero state starts from the
+# increment instead.
+sub seed {
+	my( $self, $state, $inc ) = @_;
+	my $rng = $self->_top;
+	$rng->{inc} = $inc->copy->blsft(1)->bmod($TWO128)->binc;
+	if( $state->is_zero ) {
+		$rng->{state} = $rng->{inc}->copy;
+		_step($rng);
+		}
+	else {
+		$rng->{state} = $state->copy;
+		}
+	$self->_propagate($rng);
+	}
+
+# The state and the increment, as reading seed shows them
+sub state_and_inc {
+	my( $self ) = @_;
+	my $rng = $self->_top;
+	_srand($rng) if _is_zero($rng);
+	return( $rng->{state}->copy, $rng->{inc}->copy->brsft(1) );
+	}
+
+# With -g, each call gets a copy of its caller's generator
+sub push_frame {
+	my( $self ) = @_;
+	my $rng = _zero();
+	CORE::push @{ $self->{stack} }, $rng;
+	_copy( $rng, $self->_back(1) );
+	}
+
+sub pop_frame { CORE::pop @{ $_[0]{stack} } }
+
 # A string as a value, which can be printed, assigned, passed, and
 # returned, but can't be used as a number. Any method of a number,
 # such as add, is_zero, or truncated_integer, is an error for a
@@ -1715,8 +1988,8 @@ sub AUTOLOAD {
 	}
 
 # The math library that -l loads. Each function follows the bc code of
-# the same function in gen/lib.bc from Gavin D. Howard's bc 6.7.6
-# (BSD-2-Clause), step by step, including how it changes scale, so
+# the same function in gen/lib.bc from Gavin D. Howard's bc 6.7.6,
+# step by step, including how it changes scale, so
 # that the results match /usr/bin/bc to the last digit. SCALE is the
 # value of scale when the function is called. Assigning to scale in
 # bc truncates the value, which is what truncated_integer does here.
@@ -1942,16 +2215,17 @@ package PerlPowerTools::bc::Parser;
 our %KEYWORDS;
 BEGIN {
 	%KEYWORDS = (
-		( map { $_ => 'special' } qw(ibase obase scale last) ),
+		( map { $_ => 'special' } qw(ibase obase scale last seed) ),
 		( map { $_ => 'builtin' } qw(
-			abs asciify divmod is_number is_string length modexp sqrt
+			abs asciify divmod irand is_number is_string length modexp sqrt
 			) ),
 		( map { $_ => 'nullary' } qw(
-			global_stacks leading_zero line_length maxibase maxobase maxscale
+			global_stacks leading_zero line_length maxibase maxobase maxrand
+			maxscale rand
 			) ),
 		( map { $_ => 'reserved' } qw(
-			auto break continue define else for halt if irand limits maxrand
-			print quit rand read return seed stream while
+			auto break continue define else for halt if limits print quit
+			read return stream while
 			) ),
 		);
 	}
@@ -3152,6 +3426,19 @@ every extension to POSIX bc an error.
 =head1 AUTHOR
 
 brian d foy
+
+=head1 ACKNOWLEDGEMENTS
+
+This program follows the behavior of Gavin D. Howard's bc
+(L<https://github.com/gavinhoward/bc>), version 6.7.6, which is
+the bc that ships with FreeBSD and macOS. Its source showed how many
+things work, including the math library that C<-l> loads (from
+F<gen/lib.bc>), how numbers print (from F<src/num.c>), and the
+pseudo-random number generator behind C<seed>, C<rand()>, and
+C<irand()> (from F<src/rand.c>).
+
+That generator is a PCG generator, from Melissa O'Neill's PCG family
+(L<https://www.pcg-random.org>).
 
 =head1 LICENSE
 
