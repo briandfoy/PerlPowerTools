@@ -16,6 +16,10 @@ package PerlPowerTools::bc;
 use strict;
 use warnings;
 
+# bc programs can recurse as deeply as they like, and each bc call is
+# several Perl calls, so Perl's warning at 100 levels means nothing.
+no warnings 'recursion';
+
 our $VERSION = '0.001';
 
 use constant EX_SUCCESS => 0;

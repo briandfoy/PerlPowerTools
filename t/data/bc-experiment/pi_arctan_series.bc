@@ -1,0 +1,32 @@
+/* pi as 4 * arctan(1), with arctan written in bc instead of the -l library */
+
+define arctan(x) {
+	auto k, n, p, s, t
+
+	/* halve the angle until x is small: arctan(x) = 2 * arctan(x / (1 + sqrt(1 + x^2))) */
+	k = 0
+	while (x > .2) {
+		x = x / (1 + sqrt(1 + x * x))
+		k = k + 1
+	}
+
+	/* Taylor series: x - x^3/3 + x^5/5 - x^7/7 + ... */
+	s = x
+	p = x
+	n = 1
+	t = 1
+	while (t != 0) {
+		p = -p * x * x
+		n = n + 2
+		t = p / n
+		s = s + t
+	}
+
+	return (s * 2 ^ k)
+}
+
+/* work with extra digits, then truncate to 50 */
+scale = 60
+pi = 4 * arctan(1)
+scale = 50
+pi / 1
