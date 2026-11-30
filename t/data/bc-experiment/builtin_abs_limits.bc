@@ -1,0 +1,16 @@
+/* abs() keeps the scale of its argument */
+abs(-3.50)
+abs(12)
+x = -0.25
+abs(x) * 4
+
+/* the largest ibase, obase, and scale */
+maxibase()
+maxobase()
+maxscale()
+
+/* settings from the command line, which -z turns on */
+line_length()
+global_stacks()
+leading_zero()
+.5

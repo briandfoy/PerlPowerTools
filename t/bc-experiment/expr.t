@@ -269,9 +269,60 @@ my @tables = (
 		[ '2 * x = 3',                    '', runtime_error($wrong_type), 3 ],
 		[ '-x = 3',                       '', runtime_error($wrong_type), 3 ],
 		],
+
+	[ 'abs() and the functions with no arguments',
+		[ 'abs(-3.50)',                  "3.50\n" ],
+		[ 'abs(3)',                      "3\n" ],
+		[ 'abs(-0.000)',                 "0\n" ],
+		[ 'x = -2; abs(x)',              "2\n" ],
+		[ 'scale(abs(-1.230))',          "3\n" ],
+		[ '-abs(-2)',                    "-2\n" ],
+		[ 'a = abs(-2)^2; a',            "4\n" ],
+		[ 'print abs(-2), "\n"',         "2\n" ],
+		[ 'maxibase()',                  "36\n" ],
+		[ 'maxobase()',                  "1000000000\n" ],
+		[ 'maxscale()',                  "18446744073709551614\n" ],
+		[ 'maxibase() + 1',              "37\n" ],
+		[ 'line_length()',               "69\n" ],
+		[ 'global_stacks()',             "0\n" ],
+		[ 'leading_zero()',              "0\n" ],
+		[ 'abs()',                       '', parse_error('empty expression'), 2 ],
+		[ 'abs(1, 2)',                   '', parse_error('bad expression'), 2 ],
+		[ 'abs',                         '', parse_error('bad token'), 2 ],
+		[ 'abs = 1',                     '', parse_error('bad token'), 2 ],
+		[ 'abs[0] = 1',                  '', parse_error('bad token'), 2 ],
+		[ 'abs(-3)++',                   '', parse_error($bad_assignment), 2 ],
+		[ '++abs(-3)',                   '', parse_error('bad token'), 2 ],
+		[ "abs(-3\n",                    '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'define abs(x) { return 1 }',  '', parse_error('bad function definition'), 2 ],
+		[ 'maxibase',                    '', parse_error('bad token'), 2 ],
+		[ 'maxibase(1)',                 '', parse_error('bad token'), 2 ],
+		[ 'maxibase(',                   '', parse_error('bad token'), 2 ],
+		[ 'maxibase = 1',                '', parse_error('bad token'), 2 ],
+		[ 'maxibase()++',                '', parse_error($bad_assignment), 2 ],
+		[ 'define maxibase() { return 1 }', '', parse_error('bad function definition'), 2 ],
+		],
 	);
 
 run_tables( @tables );
+
+subtest 'functions that report options' => sub {
+	my @cases = (
+		[ [ '-L' ], {},                          'line_length()',   "0\n" ],
+		[ [],       { BC_LINE_LENGTH => 0 },     'line_length()',   "0\n" ],
+		[ [],       { BC_LINE_LENGTH => 1 },     'line_length()',   "69\n" ],
+		[ [],       { BC_LINE_LENGTH => 3 },     'line_length()',   "2\n" ],
+		[ [],       { BC_LINE_LENGTH => 40 },    'line_length()',   "39\n" ],
+		[ [],       { BC_LINE_LENGTH => 65536 }, 'line_length()',   "69\n" ],
+		[ [ '-g' ], {},                          'global_stacks()', "1\n" ],
+		[ [ '-z' ], {},                          'leading_zero()',  "1\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $args, $env, $input, $output ) = @$case;
+		local @ENV{ keys %$env } = values %$env;
+		check_bc( "$input\n", $args, $output );
+		}
+	};
 
 subtest 'interactive mode keeps going after errors' => sub {
 	check_bc( "1/0\n5\n", [ '-i' ], "5\n", math_error('divide by 0'), 0 );

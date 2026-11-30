@@ -667,7 +667,21 @@ sub evaluate {
 		my $value = $self->evaluate( $node->{argument} );
 		return $value->sqrt( $self->{scale} ) if $node->{name} eq 'sqrt';
 		return $N->new( $value->length )       if $node->{name} eq 'length';
+		return $value->is_negative ? $value->negate : $value if $node->{name} eq 'abs';
 		return $N->new( $value->scale );
+		}
+	elsif( $type eq 'nullary' ) {
+		my $name = $node->{name};
+		return $N->new( $SPECIAL_RANGE{ibase}[1] )  if $name eq 'maxibase';
+		return $N->new( $SPECIAL_RANGE{obase}[1] )  if $name eq 'maxobase';
+		return $N->new('18446744073709551614')      if $name eq 'maxscale';
+		return $N->new( $self->{leading_zero} ? 1 : 0 ) if $name eq 'leading_zero';
+		return $N->new( $self->{options}{global_stacks} ? 1 : 0 )
+			if $name eq 'global_stacks';
+
+		# line_length() is one less than the line length, since bc
+		# saves room for the backslash
+		return $N->new( $self->{line_length} ? $self->{line_length} - 1 : 0 );
 		}
 	elsif( $type eq 'assign' ) {
 		# the target (and an array index) comes first: a[i++] = i++
@@ -1551,12 +1565,14 @@ our %KEYWORDS;
 BEGIN {
 	%KEYWORDS = (
 		( map { $_ => 'special' } qw(ibase obase scale last) ),
-		( map { $_ => 'builtin' } qw(sqrt length) ),
+		( map { $_ => 'builtin' } qw(sqrt length abs) ),
+		( map { $_ => 'nullary' } qw(
+			global_stacks leading_zero line_length maxibase maxobase maxscale
+			) ),
 		( map { $_ => 'reserved' } qw(
-			abs asciify auto break continue define divmod else for
-			global_stacks halt if irand is_number is_string
-			leading_zero limits line_length maxibase maxobase maxrand
-			maxscale modexp print quit rand read return seed stream while
+			asciify auto break continue define divmod else for halt if
+			irand is_number is_string limits maxrand modexp print quit
+			rand read return seed stream while
 			) ),
 		);
 	}
@@ -2155,6 +2171,13 @@ sub _primary {
 		if( $kind eq 'builtin' or ( $token->{text} eq 'scale' and $self->_is_op( $self->_peek, '(' ) ) ) {
 			return $self->_builtin( $token->{text} );
 			}
+		if( $kind eq 'nullary' ) {
+			foreach my $op ( qw| ( ) | ) {
+				$self->_error('bad token') unless $self->_is_op( $self->_peek, $op );
+				$self->_next;
+				}
+			return { type => 'nullary', name => $token->{text} };
+			}
 		if( $kind eq 'variable' ) {
 			return $self->_call( $token->{text} ) if $self->_is_op( $self->_peek, '(' );
 			return $self->_element( $token->{text} ) if $self->_is_op( $self->_peek, '[' );
@@ -2277,7 +2300,7 @@ sub read_expression {
 	$self->_error('bad expression');
 	}
 
-# sqrt(E), length(E), and scale(E).
+# sqrt(E), length(E), abs(E), and scale(E).
 sub _builtin {
 	my( $self, $name ) = @_;
 	return { type => 'builtin', name => $name, argument => $self->_parenthesized };
