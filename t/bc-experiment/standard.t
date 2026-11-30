@@ -163,6 +163,29 @@ subtest 'warnings' => sub {
 		}
 	};
 
+# bc warns about a return without parentheses after it has parsed the
+# expression, and the token after it, so other warnings come first.
+subtest 'the order of return warnings' => sub {
+	my @cases = (
+		[ 'define f() { return ab }',      warning( posix( name => 'ab' ) ) ],
+		[ 'define f() { return !1 }',      warning( posix( operator => '!' ) ) ],
+		[ "define f() { return 1 # c\n}",  warning( posix('comment') ) ],
+		[ 'define f() { return ab + cd }',
+			warning( posix( name => 'ab' ) ) . warning( posix( name => 'cd' ) ) ],
+		);
+	foreach my $case ( @cases ) {
+		my( $input, $before ) = @$case;
+		check_bc( "$input\n", [ '-w' ], '', $before . warning( posix('return') ), 0 );
+		}
+	check_bc( "define f() { return (ab) }\n", [ '-w' ], '', warning( posix( name => 'ab' ) ), 0 );
+	};
+
+# The line that read() reads gets the same checks.
+subtest 'warnings in a line that read() reads' => sub {
+	check_bc( "x = read()\nab + 1\n", [ '-w' ], '',
+		warning( posix( keyword => 'read' ) ) . warning( posix( name => 'ab' ) ), 0 );
+	};
+
 # void is special only when extensions are allowed, so -w warns about
 # the long name and then define void f() is a bad definition.
 subtest 'no void functions with -w' => sub {

@@ -356,16 +356,7 @@ sub feed {
 
 	# limits and -w warnings show when bc parses them, which here means
 	# as soon as the statement they are in is parsed, or fails to parse.
-	my $print_limits = sub {
-		foreach my $notice ( $parser->take_notices ) {
-			if( $notice->{limits} ) {
-				$self->print_limits;
-				}
-			else {
-				$self->error( "\nWarning: $notice->{warning}\n    $notice->{location}\n\n" );
-				}
-			}
-		};
+	my $print_limits = sub { $self->_show_notices($parser) };
 
 	my $incomplete = sub {
 		my( $error ) = @_;
@@ -401,6 +392,20 @@ sub feed {
 		die $error;
 		}
 	return 1;
+	}
+
+# Print what PARSER has noticed so far: the limits table for each
+# limits statement, and the -w warnings.
+sub _show_notices {
+	my( $self, $parser ) = @_;
+	foreach my $notice ( $parser->take_notices ) {
+		if( $notice->{limits} ) {
+			$self->print_limits;
+			}
+		else {
+			$self->error( "\nWarning: $notice->{warning}\n    $notice->{location}\n\n" );
+			}
+		}
 	}
 
 # What the limits statement prints: the limits of bc 6.7.6 on a 64-bit
@@ -439,10 +444,16 @@ sub execute {
 		# a call to a void function prints nothing, and leaves last alone
 		my $value = $self->evaluate( $statement->{expression}, 'void' );
 		return if ref $value eq ref VOID;
-		if( $statement->{print} ) {
-			$self->_print_value( $value, newline => 1 );
-			$self->{last} = $value;
+		return unless $statement->{print};
+
+		# a string value, unlike a string by itself, prints like print
+		# prints it, and then a newline. It doesn't change last.
+		if( _is_string($value) ) {
+			$self->print_text( _unescape( $value->text ) . "\n" );
+			return;
 			}
+		$self->_print_value( $value, newline => 1 );
+		$self->{last} = $value;
 		}
 	elsif( $type eq 'string' ) {
 		$self->print_text( $statement->{text} );
@@ -451,12 +462,24 @@ sub execute {
 		foreach my $item ( @{ $statement->{items} } ) {
 			if( $item->{type} eq 'string' ) {
 				$self->print_text( _unescape( $item->{text} ) );
+				next;
 				}
-			else {
-				my $value = $self->evaluate($item);
-				$self->_print_value($value);
-				$self->{last} = $value;
+			my $value = $self->evaluate($item);
+			if( _is_string($value) ) {
+				$self->print_text( _unescape( $value->text ) );
+				next;
 				}
+			$self->_print_value($value);
+			$self->{last} = $value;
+			}
+		}
+	elsif( $type eq 'stream' ) {
+		# strings as they are, with no escapes, and numbers as bytes
+		foreach my $item ( @{ $statement->{items} } ) {
+			my $value = $item->{type} eq 'string'
+				? PerlPowerTools::bc::String->new( $item->{text} )
+				: $self->evaluate($item);
+			$self->print_text( _is_string($value) ? $value->text : $value->stream_bytes );
 			}
 		}
 	elsif( $type eq 'block' ) {
@@ -523,8 +546,12 @@ sub _read {
 	my $line = <$fh>;
 	die $self->_error( runtime => 'bad read() expression' ) unless defined $line;
 
-	my $expression = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final', $self->{posix} )
-		->read_expression;
+	# -w warnings about the line show even if it doesn't parse
+	my $parser = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final', $self->{posix} );
+	my $expression = eval { $parser->read_expression };
+	my $parse_error = $@;
+	$self->_show_notices($parser);
+	die $parse_error unless $expression;
 
 	push @{ $self->{calls} }, '(read)';
 	my $value = eval { $self->evaluate($expression) };
@@ -613,7 +640,10 @@ sub _call {
 		}
 	push @{ $self->{calls} }, "$name()";
 
+	# A string is an error inside a math library function, where it
+	# would be used as a number.
 	my $signal = eval {
+		$self->_numbers(@values) if $function->{perl};
 		$function->{perl}
 			? +{ return => $function->{perl}->( $self->{scale}, @values ) }
 			: $self->execute( { type => 'block', statements => $function->{body} } );
@@ -655,6 +685,43 @@ sub _unescape {
 	return $text;
 	}
 
+sub _is_string { ref $_[0] eq 'PerlPowerTools::bc::String' }
+
+# What asciify() makes of one value: the first character of a string,
+# or the character for a number, cut to an integer, made positive, and
+# taken mod 256. As in C, character 0 ends a string, so it makes an
+# empty string.
+sub _character {
+	my( $value ) = @_;
+	return $value->first_character if _is_string($value);
+	my $code = $value->truncate->{int}->copy->babs->bmod(256)->numify;
+	return $code ? chr $code : '';
+	}
+
+# asciify(a[]): the characters of the elements, up to the first one
+# that is empty
+sub _asciify_array {
+	my( $self, $name ) = @_;
+	my $array = $self->_array($name);
+
+	my $text = '';
+	foreach my $index ( 0 .. ( $array->{length} || 1 ) - 1 ) {
+		my $value = $array->{$index};
+		my $character = defined $value ? _character($value) : '';
+		last unless length $character;
+		$text .= $character;
+		}
+
+	return PerlPowerTools::bc::String->new($text);
+	}
+
+# A runtime error unless every one of VALUES is a number
+sub _numbers {
+	my( $self, @values ) = @_;
+	die $self->_error( runtime => 'variable or array element is the wrong type' )
+		if grep { _is_string($_) } @values;
+	}
+
 # The value of the expression NODE. With ALLOW_VOID, a call to a void
 # function gives VOID; otherwise that is an error, after the call.
 sub evaluate {
@@ -664,6 +731,9 @@ sub evaluate {
 
 	if( $type eq 'number' ) {
 		return $N->from_digits( $node->{digits}, $self->{ibase} );
+		}
+	elsif( $type eq 'string' ) {
+		return PerlPowerTools::bc::String->new( $node->{text} );
 		}
 	elsif( $type eq 'variable' or $type eq 'special' or $type eq 'element' ) {
 		return $self->_get( $self->_lvalue($node) );
@@ -696,8 +766,17 @@ sub evaluate {
 		my $argument = $node->{argument};
 		return $N->new( $self->_array( $argument->{name} )->{length} || 1 )
 			if $node->{name} eq 'length' and $argument->{type} eq 'array_ref';
+		return $self->_asciify_array( $argument->{name} )
+			if $node->{name} eq 'asciify' and $argument->{type} eq 'array_ref';
 
 		my $value = $self->evaluate($argument);
+		return $N->new( _is_string($value) ? 0 : 1 ) if $node->{name} eq 'is_number';
+		return $N->new( _is_string($value) ? 1 : 0 ) if $node->{name} eq 'is_string';
+		return PerlPowerTools::bc::String->new( _character($value) )
+			if $node->{name} eq 'asciify';
+
+		# For a string, length() is how many characters it has, and the
+		# others are errors, since a string has no number methods.
 		return $value->sqrt( $self->{scale} ) if $node->{name} eq 'sqrt';
 		return $N->new( $value->length )       if $node->{name} eq 'length';
 		return $value->is_negative ? $value->negate : $value if $node->{name} eq 'abs';
@@ -710,6 +789,7 @@ sub evaluate {
 	elsif( $type eq 'divmod' ) {
 		# the quotient and remainder are the same as / and % give
 		my( $dividend, $divisor ) = map { $self->evaluate($_) } @{ $node->{arguments} };
+		$self->_numbers( $dividend, $divisor );
 		my $quotient = $dividend->div( $divisor, $self->{scale} );
 		$self->_array( $node->{array} )->{0} = $dividend->mod( $divisor, $self->{scale} );
 		return $quotient;
@@ -734,6 +814,12 @@ sub evaluate {
 		# the target (and an array index) comes first: a[i++] = i++
 		my $target = $self->_lvalue( $node->{target} );
 		my $value  = $self->evaluate( $node->{value} );
+
+		# Like bc, a string can be assigned from a string, a call, or
+		# read(), but not copied from a variable or an array element.
+		die $self->_error( runtime => 'variable or array element is the wrong type' )
+			if _is_string($value) and $node->{value}{type} =~ /\A(?:variable|element)\z/;
+
 		if( $node->{op} ne '=' ) {
 			( my $op = $node->{op} ) =~ s/=\z//;
 			$value = $self->_binary( $op, $self->_get($target), $value );
@@ -756,6 +842,7 @@ sub _binary {
 	my( $self, $op, $left, $right ) = @_;
 	my $N = 'PerlPowerTools::bc::Number';
 	my $scale = $self->{scale};
+	$self->_numbers( $left, $right );
 
 	return $left->add($right)          if $op eq '+';
 	return $left->sub($right)          if $op eq '-';
@@ -841,8 +928,10 @@ sub _set {
 		return;
 		}
 
-	# last keeps the whole number; ibase, obase, and scale are integers
+	# last keeps the whole number; ibase, obase, and scale are integers.
+	# None of them can be a string.
 	if( $name eq 'last' ) {
+		$self->_numbers($value);
 		$self->{last} = $value;
 		return;
 		}
@@ -1457,6 +1546,67 @@ sub _math_error {
 	die PerlPowerTools::bc::Error->new( kind => 'math', message => $_[0] );
 	}
 
+# What stream prints for a number: its absolute value in base 256,
+# one byte for each digit, with no radix point. Like printing in any
+# base, zero is one 0 digit, there are no whole digits if the whole
+# part is zero, and the fraction has the fewest digits k where
+# 256^k >= 10^scale, cut off.
+sub stream_bytes {
+	my( $self ) = @_;
+	return "\0" if $self->is_zero;
+
+	my $int   = $self->{int}->copy->babs;
+	my $unit  = _pow10( $self->{scale} );
+	my $whole = _truncated_div( $int->copy, $unit );
+
+	my $bytes = '';
+	for( my $n = $whole->copy; ! $n->is_zero; $n = _truncated_div( $n, Math::BigInt->new(256) ) ) {
+		$bytes = chr( $n->copy->bmod(256)->numify ) . $bytes;
+		}
+
+	if( $self->{scale} ) {
+		my $k = 1;
+		$k++ while Math::BigInt->new(256)->bpow($k)->bcmp($unit) < 0;
+		my $fraction = _truncated_div(
+			$int->copy->bsub( $whole->copy->bmul($unit) )->bmul( Math::BigInt->new(256)->bpow($k) ),
+			$unit );
+		my $digits = '';
+		foreach ( 1 .. $k ) {
+			$digits = chr( $fraction->copy->bmod(256)->numify ) . $digits;
+			$fraction = _truncated_div( $fraction, Math::BigInt->new(256) );
+			}
+		$bytes .= $digits;
+		}
+
+	return $bytes;
+	}
+
+# A string as a value, which can be printed, assigned, passed, and
+# returned, but can't be used as a number. Any method of a number,
+# such as add, is_zero, or truncated_integer, is an error for a
+# string, which is how the arithmetic finds out.
+package PerlPowerTools::bc::String;
+
+sub new {
+	my( $class, $text ) = @_;
+	return bless { text => $text }, $class;
+	}
+
+sub text   { $_[0]{text} }
+sub length { CORE::length $_[0]{text} }
+
+# The one-character string that asciify() makes from a string
+sub first_character { substr $_[0]{text}, 0, 1 }
+
+our $AUTOLOAD;
+sub AUTOLOAD {
+	return if $AUTOLOAD =~ /::DESTROY\z/;
+	die PerlPowerTools::bc::Error->new(
+		kind    => 'runtime',
+		message => 'variable or array element is the wrong type',
+		);
+	}
+
 # The math library that -l loads. Each function follows the bc code of
 # the same function in gen/lib.bc from Gavin D. Howard's bc 6.7.6
 # (BSD-2-Clause), step by step, including how it changes scale, so
@@ -1686,14 +1836,15 @@ our %KEYWORDS;
 BEGIN {
 	%KEYWORDS = (
 		( map { $_ => 'special' } qw(ibase obase scale last) ),
-		( map { $_ => 'builtin' } qw(sqrt length abs modexp divmod) ),
+		( map { $_ => 'builtin' } qw(
+			abs asciify divmod is_number is_string length modexp sqrt
+			) ),
 		( map { $_ => 'nullary' } qw(
 			global_stacks leading_zero line_length maxibase maxobase maxscale
 			) ),
 		( map { $_ => 'reserved' } qw(
-			asciify auto break continue define else for halt if irand
-			is_number is_string limits maxrand print quit rand read return
-			seed stream while
+			auto break continue define else for halt if irand limits maxrand
+			print quit rand read return seed stream while
 			) ),
 		);
 	}
@@ -1822,7 +1973,7 @@ sub _statement {
 		return $self->_if(%context)    if $word eq 'if';
 		return $self->_while(%context) if $word eq 'while';
 		return $self->_for(%context)   if $word eq 'for';
-		return $self->_print(%context) if $word eq 'print';
+		return $self->_print(%context) if $word eq 'print' or $word eq 'stream';
 
 		# bc only allows define outside of blocks and functions
 		if( $word eq 'define' ) {
@@ -2094,10 +2245,13 @@ sub _return {
 	$self->_error("cannot return a value from void function: $self->{void_function}()")
 		if defined $self->{void_function};
 
+	# Like bc, warn about missing parentheses after the expression and
+	# the token after it, so their warnings come first.
+	my $value = $self->_expression;
+	$self->_peek;
 	$self->_posix( 'POSIX requires parentheses around return expressions', $token->{line} )
 		unless $self->_is_op( $token, '(' );
 
-	my $value = $self->_expression;
 	$self->_end_statement( 'expression', %context );
 	return { type => 'return', value => $value };
 	}
@@ -2187,10 +2341,11 @@ sub _for_part {
 	$self->_error('bad expression');
 	}
 
-# print E, E, ... where each E can also be a string.
+# print E, E, ... or stream E, E, ... where each E can also be a
+# string.
 sub _print {
 	my( $self, %context ) = @_;
-	$self->_next;
+	my $type = $self->_next->{text};
 
 	my $token = $self->_peek;
 	$self->_error('bad print or stream statement')
@@ -2213,7 +2368,7 @@ sub _print {
 		}
 
 	$self->_end_statement( $ends_with, %context );
-	return { type => 'print', items => \@items };
+	return { type => $type, items => \@items };
 	}
 
 sub _expression { $_[0]->_or }
@@ -2354,6 +2509,13 @@ sub _primary {
 	if( $token->{type} eq 'number' ) {
 		$self->_next;
 		return { type => 'number', digits => $token->{text} };
+		}
+	elsif( $token->{type} eq 'string' ) {
+		# a string as a value, not by itself or in print
+		$self->_posix( 'POSIX does not allow strings to be assigned to variables or arrays',
+			$token->{line} );
+		$self->_next;
+		return { type => 'string', text => $token->{text} };
 		}
 	elsif( $token->{type} eq 'name' ) {
 		my $kind = $KEYWORDS{ $token->{text} } || 'variable';
@@ -2505,8 +2667,9 @@ sub read_expression {
 	$self->_error('bad expression');
 	}
 
-# sqrt(E), length(E), abs(E), scale(E), modexp(E, E, E), and
-# divmod(E, E, I[]). length can also take an array, as in length(a[]).
+# sqrt(E), length(E), abs(E), scale(E), is_number(E), is_string(E),
+# asciify(E), modexp(E, E, E), and divmod(E, E, I[]). length and
+# asciify can also take an array, as in length(a[]).
 sub _builtin {
 	my( $self, $name ) = @_;
 
@@ -2527,7 +2690,8 @@ sub _builtin {
 		return { type => 'divmod', arguments => \@arguments, array => $array->{text} };
 		}
 
-	my $argument = $self->_parenthesized( array_ok => $name eq 'length' );
+	my $argument = $self->_parenthesized(
+		array_ok => ( $name eq 'length' or $name eq 'asciify' ) );
 	return { type => 'builtin', name => $name, argument => $argument };
 	}
 
