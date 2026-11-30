@@ -1,0 +1,12 @@
+#!/usr/bin/perl
+
+=begin metadata
+
+Name: bc-experiment
+Description: an arbitrary precision calculator language
+Author: brian d foy
+License: artistic2
+
+=end metadata
+
+=cut
