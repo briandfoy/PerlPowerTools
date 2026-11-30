@@ -278,6 +278,59 @@ subtest 'interactive mode keeps going after errors' => sub {
 	check_bc( "1 2\n5\n", [ '-i' ], "5\n", parse_error('bad expression'), 0 );
 	};
 
+# read() reads a line from standard input and evaluates it as one
+# expression. Here the program is in -e and the line is on standard
+# input, except in the last few cases, where the program and the
+# lines that read() reads share standard input.
+subtest 'read()' => sub {
+	my @cases = (
+		# program                               stdin              output
+		[ 'read()',                             "5\n",             "5\n" ],
+		[ 'x = read(); x * 2',                  "21\n",            "42\n" ],
+		[ 'read() + read()',                    "1\n2\n",          "3\n" ],
+		[ 'read()',                             "2 + 3\n",         "5\n" ],
+		[ 'read()',                             "x = 4\n",         "4\n" ],
+		[ 'read()',                             "sqrt(16)\n",      "4\n" ],
+		[ 'read()',                             "-5\n",            "-5\n" ],
+		[ 'read()',                             "  7  \n",         "7\n" ],
+		[ 'read()',                             "5 # c\n",         "5\n" ],
+		[ 'read()',                             "/* c */ 6\n",     "6\n" ],
+		[ 'ibase=16; read()',                   "FF\n",            "255\n" ],
+		[ 'scale=2; read()',                    "1/3\n",           ".33\n" ],
+		[ 'define f() { return read() }; f()',  "7\n",             "7\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $program, $stdin, $output ) = @$case;
+		check_bc( $stdin, [ '-e', $program ], $output );
+		}
+
+	my $nested = "\nRuntime error: read() call inside of a read() call\n    <stdin>:1\n\n";
+	my $in_read = "\nMath error: divide by 0\n    0: (read)\n    1: (main)\n\n";
+	my @errors = (
+		# program     stdin          error                                         return
+		[ 'read()',   "1 2\n",       parse_error('bad expression'),                2 ],
+		[ 'read()',   "\n",          parse_error('bad expression'),                2 ],
+		[ 'read()',   "quit\n",      parse_error('bad expression'),                2 ],
+		[ 'read()',   '',            runtime_error('bad read() expression'),       3 ],
+		[ 'read()',   "1;2\n",       runtime_error('bad read() expression'),       3 ],
+		[ 'read()',   "read()\n5\n", $nested,                                      3 ],
+		[ 'read()',   "1/0\n",       $in_read,                                     1 ],
+		[ 'read',     "5\n",         parse_error( 'bad token', 1, '<exprs>' ),     2 ],
+		[ 'read(1)',  "5\n",         parse_error( 'bad token', 1, '<exprs>' ),     2 ],
+		[ 'x = read', "5\n",         parse_error( 'bad token', 1, '<exprs>' ),     2 ],
+		);
+	foreach my $case ( @errors ) {
+		my( $program, $stdin, $error, $rc ) = @$case;
+		check_bc( $stdin, [ '-e', $program ], '', $error, $rc );
+		}
+
+	check_bc( "x = read()\n5\nx\n",          [], "5\n" );
+	check_bc( "read() + read()\n3\n4\n7\n",  [], "7\n7\n" );
+	check_bc( "read()\n1 2\n9\n",            [], '', parse_error('bad expression'), 2 );
+	check_bc( "read()\n1/0\n8\n",            [ '-i' ], "8\n", $in_read, 0 );
+	check_bc( "read()\n1 2\n8\n",            [ '-i' ], "8\n", parse_error('bad expression'), 0 );
+	};
+
 subtest 'locations in -e expressions' => sub {
 	check_bc( '', [ '-e', '1', '-e', '2+' ], "1\n",
 		parse_error( 'bad expression', 2, '<exprs>' ), 2 );

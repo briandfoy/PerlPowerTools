@@ -1,0 +1,11 @@
+/* read() reads a line from standard input and evaluates it */
+
+/* add up numbers until a 0 */
+total = 0
+while ((n = read()) != 0) total = total + n
+total
+
+/* the line can be any expression, in the current ibase */
+ibase = 16
+read()
+ibase = A

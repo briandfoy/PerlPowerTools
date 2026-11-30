@@ -8,8 +8,9 @@ require './t/lib/common.pl';
 
 # Each NAME.bc file runs with NAME.stdout.txt and NAME.stderr.txt as
 # the expected output. An optional NAME.args file has command-line
-# arguments to put before NAME.bc, one per line, and an optional
-# NAME.env file has KEY=VALUE environment settings, one per line.
+# arguments to put before NAME.bc, one per line, an optional NAME.env
+# file has KEY=VALUE environment settings, one per line, and an
+# optional NAME.stdin file is standard input, such as for read().
 #
 # So that this works on Windows too, the paths use / (which Perl
 # accepts there), because the expected parse errors include the path
@@ -42,7 +43,9 @@ foreach my $input ( @inputs ) {
 		my %env  = map { split /=/, $_, 2 } lines("$base.env");
 		local @ENV{ keys %env } = values %env;
 
-		my $r = run_command( $program, [ @args, $input ], '' );
+		my $stdin = -e "$base.stdin" ? slurp("$base.stdin") : '';
+
+		my $r = run_command( $program, [ @args, $input ], $stdin );
 		is newlines( $r->{stdout} ), $expected{stdout}, 'stdout matches';
 		is newlines( $r->{stderr} ), $expected{stderr}, 'stderr matches';
 		};
