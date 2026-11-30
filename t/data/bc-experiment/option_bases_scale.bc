@@ -1,0 +1,8 @@
+/* -I 16 -O 2 -S 4 set these before the program runs */
+ibase
+obase
+scale
+
+/* so this is hexadecimal in, binary out, with scale 4 */
+FF
+A / 3

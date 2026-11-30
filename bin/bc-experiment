@@ -28,6 +28,9 @@ use constant EX_PARSE   => 2;
 use constant EX_RUNTIME => 3;
 use constant EX_FATAL   => 4;
 
+# The values that ibase and obase may have
+our %SPECIAL_RANGE = ( ibase => [ 2, 36 ], obase => [ 0, 1000000000 ] );
+
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
 sub run {
@@ -91,6 +94,16 @@ sub _run {
 
 	$self->load_math_library if $options->{mathlib};
 
+	# -O, -I, and -S come after -l, so -S wins over its scale of 20.
+	# Like bc, check obase before ibase, and show no call stack.
+	foreach my $name ( qw(obase ibase scale) ) {
+		next unless defined $options->{$name};
+		my $range = $SPECIAL_RANGE{$name};
+		die $self->_error( runtime => "bad $name: must be [$range->[0], $range->[1]]", stack => 0 )
+			if $range and ( $options->{$name} < $range->[0] or $options->{$name} > $range->[1] );
+		$self->{$name} = $options->{$name};
+		}
+
 	# -s (or POSIXLY_CORRECT) makes extensions to POSIX bc errors, and
 	# -w makes them warnings. -s wins.
 	$self->{posix} = ( $options->{standard} or exists $ENV{POSIXLY_CORRECT} ) ? 'error'
@@ -122,6 +135,32 @@ sub process_arguments {
 	my @sources;
 	my( $saw_source_option, $saw_stdin_file, $order_error );
 
+	# Getopt::Long's warnings and bad -I, -O, and -S arguments, in the
+	# order they came, since bc reports the first one.
+	my @problems;
+
+	# -I, -O, and -S take a bc number in base 10, cut to an integer.
+	# The largest 64-bit number is bc's value for "not given".
+	my $number_option = sub {
+		my( $name, $value ) = @_;
+		my $number = length $value
+			? PerlPowerTools::bc::Number->from_digits( $value, 10 )
+			: PerlPowerTools::bc::Number->new(0);
+		unless( defined $number ) {
+			push @problems,
+				$self->_error( fatal => qq(bad option argument: "$value"), stack => 0 );
+			return;
+			}
+
+		my $int = eval { $number->truncated_integer };
+		unless( defined $int ) {
+			push @problems, $self->_error( math => $@->{message}, stack => 0 );
+			return;
+			}
+
+		$options{$name} = $int == 18446744073709551615 ? undef : $int;
+		};
+
 	my $add_source = sub {
 		my( $type, $value ) = @_;
 		$saw_source_option = 1;
@@ -148,9 +187,8 @@ sub process_arguments {
 		config => [ qw(bundling no_ignore_case require_order no_auto_abbrev) ],
 		);
 
-	my @warnings;
 	my( $ok, @files ) = do {
-		local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+		local $SIG{__WARN__} = sub { push @problems, $_[0] };
 		local @ARGV = @args;
 		my $ok = $parser->getoptions(
 			'C|no-digit-clamp'  => sub { $options{digit_clamp} = 0 },
@@ -160,16 +198,16 @@ sub process_arguments {
 			'f|file=s'          => sub { $add_source->( file => $_[1] ) },
 			'g|global-stacks'   => \$options{global_stacks},
 			'h|help'            => \$options{help},
-			'I|ibase=s'         => \$options{ibase},
+			'I|ibase=s'         => sub { $number_option->( ibase => $_[1] ) },
 			'i|interactive'     => \$options{interactive},
 			'L|no-line-length'  => \$options{no_line_length},
 			'l|mathlib'         => \$options{mathlib},
-			'O|obase=s'         => \$options{obase},
+			'O|obase=s'         => sub { $number_option->( obase => $_[1] ) },
 			'P|no-prompt'       => \$options{no_prompt},
 			'q|quiet'           => \$options{quiet},
 			'R|no-read-prompt'  => \$options{no_read_prompt},
 			'r|redefine=s'      => $options{redefine},
-			'S|scale=s'         => \$options{scale},
+			'S|scale=s'         => sub { $number_option->( scale => $_[1] ) },
 			's|standard'        => \$options{standard},
 			'v|V|version'       => \$options{version},
 			'w|warn'            => \$options{warn},
@@ -178,8 +216,9 @@ sub process_arguments {
 		( $ok, @ARGV );
 		};
 
-	unless( $ok ) {
-		my $warning = defined $warnings[0] ? $warnings[0] : '';
+	if( @problems or ! $ok ) {
+		my $warning = defined $problems[0] ? $problems[0] : '';
+		die $warning if ref $warning;
 		chomp $warning;
 
 		my $message = do {
@@ -740,9 +779,8 @@ sub _set {
 		return;
 		}
 
-	my $int   = $value->truncated_integer;
-	my %range = ( ibase => [ 2, 36 ], obase => [ 0, 1000000000 ] );
-	if( my $range = $range{$name} ) {
+	my $int = $value->truncated_integer;
+	if( my $range = $SPECIAL_RANGE{$name} ) {
 		die $self->_error( runtime => "bad $name: must be [$range->[0], $range->[1]]" )
 			if $int < $range->[0] or $int > $range->[1];
 		}

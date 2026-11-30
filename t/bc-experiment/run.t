@@ -73,6 +73,83 @@ subtest 'missing option arguments' => sub {
 		}
 	};
 
+# -I, -O, and -S set ibase, obase, and scale before any input runs.
+# The argument is a bc number read in base 10, cut to an integer. The
+# expected results come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6).
+# To check this table against a real bc, set BC_REFERENCE to it.
+subtest '-I, -O, and -S' => sub {
+	my $bad_argument = sub { qq(\nFatal error: bad option argument: "$_[0]"\n\n) };
+	my $bad_range    = sub { "\nRuntime error: bad $_[0]: must be $_[1]\n\n" };
+	my $overflow     = "\nMath error: overflow: number cannot fit\n\n";
+	my $max          = '18446744073709551615';
+
+	my @cases = (
+		[ [ qw(-I 16) ],             "ibase\nFF\n",  "16\n255\n" ],
+		[ [ '--ibase=2' ],           "ibase\n11\n",  "2\n3\n" ],
+		[ [ qw(-O 16) ],             "obase\n255\n", "10\nFF\n" ],
+		[ [ '--obase=2' ],           "obase\n5\n",   "10\n101\n" ],
+		[ [ qw(-S 5) ],              "scale\n1/3\n", "5\n.33333\n" ],
+		[ [ '--scale=3' ],           "scale\n",      "3\n" ],
+		[ [ qw(-I 16 -I 8) ],        "ibase\n",      "8\n" ],
+		[ [ qw(-I 1 -I 16) ],        "ibase\n",      "16\n" ],
+		[ [ qw(-I 10.5) ],           "ibase\n",      "10\n" ],
+		[ [ qw(-I 16.) ],            "ibase\n",      "16\n" ],
+		[ [ qw(-I 016) ],            "ibase\n",      "16\n" ],
+		[ [ qw(-I 1A) ],             "ibase\n",      "20\n" ],
+		[ [ qw(-I Z) ],              "ibase\n",      "35\n" ],
+		[ [ qw(-S 1.5) ],            "scale\n",      "1\n" ],
+		[ [ qw(-O 99999) ],          "obase\n",      " 00001 00000\n" ],
+		[ [ qw(-l -S 3) ],           "scale\n",      "3\n" ],
+		[ [ qw(-S 0 -l) ],           "scale\n",      "0\n" ],
+		[ [ qw(-I 16 -s) ],          "ibase\n",      "16\n" ],
+		[ [ qw(-I 16 -l) ],          "e(1)\n",       "2.71828182845904523536\n" ],
+		[ [ qw(-S 2) ],              "define f() { return scale }; f()\n", "2\n" ],
+		[ [ '-S', '18446744073709551614' ], "scale\n", "18446744073709551614\n" ],
+
+		# bc's own "not given" value
+		[ [ '-I', $max ],            "ibase\n",      "10\n" ],
+		[ [ '-O', $max ],            "obase\n",      "10\n" ],
+		[ [ '-S', $max ],            "scale\n",      "0\n" ],
+		[ [ '-S', $max, '-l' ],      "scale\n",      "20\n" ],
+
+		[ [ qw(-I abc) ],            "1\n", '', $bad_argument->('abc'),    4 ],
+		[ [ qw(-I -3) ],             "1\n", '', $bad_argument->('-3'),     4 ],
+		[ [ qw(-I +5) ],             "1\n", '', $bad_argument->('+5'),     4 ],
+		[ [ '-I', ' 16' ],           "1\n", '', $bad_argument->(' 16'),    4 ],
+		[ [ qw(-I 0x10) ],           "1\n", '', $bad_argument->('0x10'),   4 ],
+		[ [ qw(-I 1e1) ],            "1\n", '', $bad_argument->('1e1'),    4 ],
+		[ [ qw(-I 10.5.5) ],         "1\n", '', $bad_argument->('10.5.5'), 4 ],
+		[ [ qw(-S -1) ],             "1\n", '', $bad_argument->('-1'),     4 ],
+		[ [ qw(-O 1_0) ],            "1\n", '', $bad_argument->('1_0'),    4 ],
+		[ [ qw(-I -e ibase) ],       "1\n", '', $bad_argument->('-e'),     4 ],
+
+		[ [ qw(-I 1) ],              "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ qw(-I 37) ],             "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ '-I', '' ],              "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ qw(-I .5) ],             "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ qw(-I FF) ],             "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ qw(-i -I 1) ],           "1\n", '', $bad_range->( ibase => '[2, 36]' ), 3 ],
+		[ [ qw(-O 1000000001) ],     "1\n", '', $bad_range->( obase => '[0, 1000000000]' ), 3 ],
+		[ [ qw(-I 1 -O 1000000001) ], "1\n", '', $bad_range->( obase => '[0, 1000000000]' ), 3 ],
+
+		[ [ '-S', '18446744073709551616' ], "1\n", '', $overflow, 1 ],
+		[ [ '-I', '99999999999999999999999' ], "1\n", '', $overflow, 1 ],
+
+		# The first bad argument wins, and range errors come after all
+		# of the arguments.
+		[ [ qw(-I abc -Z) ],         "1\n", '', $bad_argument->('abc'), 4 ],
+		[ [ qw(-Z -I abc) ],         "1\n", '', qq(\nFatal error: bad command-line option: "Z"\n\n), 4 ],
+		[ [ qw(-I 1 -Z) ],           "1\n", '', qq(\nFatal error: bad command-line option: "Z"\n\n), 4 ],
+		[ [ '-S', '99999999999999999999999', '-I', 'abc' ], "1\n", '', $overflow, 1 ],
+		[ [ '-I', 'abc', '-S', '99999999999999999999999' ], "1\n", '', $bad_argument->('abc'), 4 ],
+		[ [ '-I', '1', '-S', '99999999999999999999999' ],   "1\n", '', $overflow, 1 ],
+		);
+	foreach my $case ( @cases ) {
+		my( $args, $input, $output, $error, $rc ) = @$case;
+		check_bc( $input, $args, $output, $error, $rc );
+		}
+	};
+
 subtest 'help' => sub {
 	foreach my $arg ( qw(-h --help) ) {
 		my $r = run_bc( '', $arg );
