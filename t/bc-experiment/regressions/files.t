@@ -18,7 +18,7 @@ require './t/lib/common.pl';
 # because Windows Perl prints \r\n.
 
 delete $ENV{BC_DEBUG};
-delete $ENV{BC_LINE_LENGTH};
+delete @ENV{ qw(BC_LINE_LENGTH BC_ENV_ARGS BC_EXPR_EXIT BC_DIGIT_CLAMP) };
 
 my $program = 'bin/bc-experiment';
 my $dir     = 't/data/bc-experiment';

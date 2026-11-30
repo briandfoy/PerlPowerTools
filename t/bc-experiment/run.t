@@ -185,6 +185,111 @@ subtest '-r' => sub {
 	check_bc( "1\n", [ qw(-I abc -r xyz) ], '', $bad->('abc'), 4 );
 	};
 
+# BC_DIGIT_CLAMP and BC_EXPR_EXIT are on if their values start with a
+# nonzero integer, as C's strtoul(value, NULL, 0) reads it, with hex
+# and octal, and off otherwise. Without them, clamping is off and bc
+# exits after -e and -f.
+my @on  = ( '1', '2', '-1', ' 1', "\t1", '1 ', '1x', '1e5', '+1', '007',
+	'0x1', '0X10', '-0x1', '99999999999999999999' );
+my @off = ( '0', '', 'abc', '  -0', '08', '09', '0x0', '0x', '0xg', '0b1', '0 1', '- 1' );
+
+subtest 'BC_DIGIT_CLAMP' => sub {
+	foreach my $value ( @on, @off ) {
+		local $ENV{BC_DIGIT_CLAMP} = $value;
+		my $on = grep { $_ eq $value } @on;
+		check_bc( "ibase=3; AB\n", [], $on ? "8\n" : "41\n" );
+		}
+
+	local $ENV{BC_DIGIT_CLAMP} = 1;
+	check_bc( "ibase=3; AB\n", [ '-C' ], "41\n" );
+	check_bc( "ibase\n", [ qw(-I 1A) ], "19\n" );
+	check_bc( "ibase\n", [ qw(-C -I 1A) ], "20\n" );
+
+	$ENV{BC_DIGIT_CLAMP} = 0;
+	check_bc( "ibase=3; AB\n", [ '-c' ], "8\n" );
+	};
+
+subtest 'BC_EXPR_EXIT' => sub {
+	my $file = catfile( $dir, 'env args space.bc' );
+	foreach my $value ( @on, @off ) {
+		local $ENV{BC_EXPR_EXIT} = $value;
+		my $on = grep { $_ eq $value } @on;
+		check_bc( "5\n", [ qw(-e 1) ],          $on ? "1\n" : "1\n5\n" );
+		check_bc( "5\n", [ '-f', $empty_1 ],    $on ? '' : "5\n" );
+		check_bc( "5\n", [ '-e', 1, $file ],    $on ? "1\n" : "1\n7\n5\n" );
+		check_bc( "5\n", [],                    "5\n" );
+		}
+
+	local $ENV{BC_EXPR_EXIT} = 0;
+	check_bc( "5\n", [ qw(-e quit) ], '' );
+
+	$ENV{BC_EXPR_EXIT} = 1;
+	check_bc( "5\n", [ qw(-e 1 -f -) ], "1\n5\n" );
+	};
+
+# BC_ENV_ARGS has arguments that come before the command line's. They
+# are split on whitespace, but a word that starts with a quote goes to
+# the same quote, with no escapes. Their -e and -f don't make bc exit
+# afterward, and their -S, -I, and -O count only if the command line
+# doesn't give those.
+subtest 'BC_ENV_ARGS' => sub {
+	my $define = catfile( $dir, 'env_args_define.bc' );
+	my $space  = "$dir/env args space.bc";
+	my $bad = sub { qq(\nFatal error: bad command-line option: "$_[0]"\n\n) };
+	my $cannot_open = sub { "\nFatal error: cannot open file: $_[0]\n    0: (main)\n\n" };
+
+	my @cases = (
+		# BC_ENV_ARGS         args                   input        output, error, exit
+		[ $define,            [],                    "f()\n",     "42\n" ],
+		[ qq("$space"),       [],                    "x\n",       "7\n7\n" ],
+		[ qq('$space'),       [],                    "x\n",       "7\n7\n" ],
+		[ '-l',               [],                    "scale\n",   "20\n" ],
+		[ '  -l  ',           [],                    "scale\n",   "20\n" ],
+		[ '-q -l',            [],                    "scale\n",   "20\n" ],
+		[ '-e 5',             [],                    "6\n",       "5\n6\n" ],
+		[ '-e 5 -f -',        [],                    "6\n",       "5\n6\n" ],
+		[ q(-e 'x=3; x'),     [],                    "x\n",       "3\n3\n" ],
+		[ q(-e "x=4; x"),     [],                    "x\n",       "4\n4\n" ],
+		[ '-e "1;2" -e 3',    [],                    "4\n",       "1\n2\n3\n4\n" ],
+		[ '"-e" 9',           [],                    "6\n",       "9\n6\n" ],
+		[ '-e"9"',            [],                    "6\n",       "96\n" ],
+		[ q(''),              [],                    "6\n",       "6\n" ],
+		[ '""',               [],                    "6\n",       "6\n" ],
+		[ '',                 [],                    "6\n",       "6\n" ],
+		[ '-e 1',             [ '-e', 2 ],           "6\n",       "1\n2\n" ],
+		[ '-e 1',             [ $define ],           "f()\n",     "1\n42\n" ],
+		# all the expressions run before any file, even BC_ENV_ARGS's
+		[ $define,            [ '-e', 'f()' ],       "6\n",       '', "\nRuntime error: undefined function: f()\n    0: (main)\n\n", 3 ],
+		[ '-S 5',             [],                    "scale\n",   "5\n" ],
+		[ '-S 5',             [ qw(-S 3) ],          "scale\n",   "3\n" ],
+		[ '-S 5',             [ '-l' ],              "scale\n",   "5\n" ],
+		[ '-S 5',             [ qw(-S 18446744073709551615) ], "scale\n", "5\n" ],
+		[ '-l',               [ qw(-S 3) ],          "scale\n",   "3\n" ],
+		[ '-I 18446744073709551615', [],             "ibase\n",   "10\n" ],
+		[ '-e 1 -f -',        [],                    "6\n",       "1\n6\n" ],
+		[ '-f -',             [],                    "6\n",       "6\n" ],
+		[ '-f -',             [ qw(-e 1) ],          "6\n",       '', $bad->('-e (--expression)'), 4 ],
+		[ '-f - -e 1',        [],                    "6\n",       '', $bad->('-e (--expression)'), 4 ],
+		[ '-Z',               [],                    "6\n",       '', $bad->('Z'), 4 ],
+		[ '-Z',               [ '-Y' ],              "6\n",       '', $bad->('Z'), 4 ],
+		[ '-I 1',             [],                    "6\n",       '', "\nRuntime error: bad ibase: must be [2, 36]\n\n", 3 ],
+		[ 'nofile.bc',        [],                    "6\n",       '', $cannot_open->('nofile.bc'), 4 ],
+		[ '"ab"cd',           [],                    "6\n",       '', $cannot_open->('ab'), 4 ],
+		[ '-e "5"6',          [],                    "6\n",       "5\n", $cannot_open->('6'), 4 ],
+		[ "$define -l",       [],                    "6\n",       '', $cannot_open->('-l'), 4 ],
+		[ '-e "unclosed',     [],                    "6\n",       '', $bad->('"unclosed'), 4 ],
+		[ q(-e 'x),           [],                    "6\n",       '', $bad->(q('x)), 4 ],
+		[ '  "ab',            [],                    "6\n",       '', $bad->('  "ab'), 4 ],
+		[ '-e 1 "',           [],                    "6\n",       '', $bad->('"'), 4 ],
+		[ '-e "unclosed',     [ '-Z' ],              "6\n",       '', $bad->('"unclosed'), 4 ],
+		);
+	foreach my $case ( @cases ) {
+		my( $env, $args, $input, $output, $error, $rc ) = @$case;
+		local $ENV{BC_ENV_ARGS} = $env;
+		check_bc( $input, $args, $output, $error, $rc );
+		}
+	};
+
 subtest 'help' => sub {
 	foreach my $arg ( qw(-h --help) ) {
 		my $r = run_bc( '', $arg );

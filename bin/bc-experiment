@@ -140,9 +140,13 @@ sub process_arguments {
 		O => 'obase', r => 'redefine',   S => 'scale',
 		);
 
-	my %options = ( redefine => {} );
+	# BC_DIGIT_CLAMP sets the default for -c and -C
+	my %options = (
+		redefine    => {},
+		digit_clamp => _env_flag( 'BC_DIGIT_CLAMP', 0 ),
+		);
 	my @sources;
-	my( $saw_source_option, $saw_stdin_file, $order_error );
+	my( $exit_after_sources, $saw_stdin_file, $order_error, $in_env );
 
 	# Getopt::Long's warnings and bad -I, -O, and -S arguments, in the
 	# order they came, since bc reports the first one.
@@ -168,7 +172,9 @@ sub process_arguments {
 			return;
 			}
 
-		$options{$name} = $int == 18446744073709551615 ? undef : $int;
+		# BC_ENV_ARGS's value is a default for the command line's
+		my $key = $in_env ? "env_$name" : $name;
+		$options{$key} = $int == 18446744073709551615 ? undef : $int;
 		};
 
 	# -E takes a bc number in base 10 for seed, with its fraction, since
@@ -199,9 +205,11 @@ sub process_arguments {
 			$self->_error( fatal => qq(bad option argument: "$word"), stack => 0 );
 		};
 
+	# Only -e and -f from the command line make bc exit after them
 	my $add_source = sub {
 		my( $type, $value ) = @_;
-		$saw_source_option = 1;
+		$exit_after_sources = 1
+			unless $in_env or ( $type eq 'file' and $value eq '-' );
 
 		if( $saw_stdin_file ) {
 			my $short = $type eq 'expression' ? 'e' : 'f';
@@ -225,70 +233,143 @@ sub process_arguments {
 		config => [ qw(bundling no_ignore_case require_order no_auto_abbrev) ],
 		);
 
-	my( $ok, @files ) = do {
-		local $SIG{__WARN__} = sub { push @problems, $_[0] };
-		local @ARGV = @args;
-		my $ok = $parser->getoptions(
-			'C|no-digit-clamp'  => sub { $options{digit_clamp} = 0 },
-			'c|digit-clamp'     => sub { $options{digit_clamp} = 1 },
-			'E|seed=s'          => $seed_option,
-			'e|expression=s'    => sub { $add_source->( expression => $_[1] ) },
-			'f|file=s'          => sub { $add_source->( file => $_[1] ) },
-			'g|global-stacks'   => \$options{global_stacks},
-			'h|help'            => \$options{help},
-			'I|ibase=s'         => sub { $number_option->( ibase => $_[1] ) },
-			'i|interactive'     => \$options{interactive},
-			'L|no-line-length'  => \$options{no_line_length},
-			'l|mathlib'         => \$options{mathlib},
-			'O|obase=s'         => sub { $number_option->( obase => $_[1] ) },
-			'P|no-prompt'       => \$options{no_prompt},
-			'q|quiet'           => \$options{quiet},
-			'R|no-read-prompt'  => \$options{no_read_prompt},
-			'r|redefine=s'      => $redefine,
-			'S|scale=s'         => sub { $number_option->( scale => $_[1] ) },
-			's|standard'        => \$options{standard},
-			'v|V|version'       => \$options{version},
-			'w|warn'            => \$options{warn},
-			'z|leading-zeroes'  => \$options{leading_zeroes},
-			);
-		( $ok, @ARGV );
-		};
-
-	if( @problems or ! $ok ) {
-		my $warning = defined $problems[0] ? $problems[0] : '';
-		die $warning if ref $warning;
-		chomp $warning;
-
-		my $message = do {
-			if( $warning =~ m/\AUnknown option: (.+)/ ) {
-				qq(bad command-line option: "$1");
-				}
-			elsif( $warning =~ m/\AOption (\S+) requires an argument/ ) {
-				my $name = $1;
-				my %short_name = reverse %long_name;
-				my $short = exists $short_name{$name} ? $short_name{$name} : $name;
-				my $long  = exists $long_name{$short} ? $long_name{$short} : $name;
-				qq(option requires an argument: '$short' ("$long"));
-				}
-			else {
-				qq(bad command-line option: "$warning");
-				}
+	# Parse the words from BC_ENV_ARGS first, and then the command line.
+	# Each one's file arguments start at the first word that isn't an
+	# option. The first problem in either stops bc.
+	my $parse = sub {
+		my( @words ) = @_;
+		my( $ok, @files ) = do {
+			local $SIG{__WARN__} = sub { push @problems, $_[0] };
+			local @ARGV = @words;
+			my $ok = $parser->getoptions(
+				'C|no-digit-clamp'  => sub { $options{digit_clamp} = 0 },
+				'c|digit-clamp'     => sub { $options{digit_clamp} = 1 },
+				'E|seed=s'          => $seed_option,
+				'e|expression=s'    => sub { $add_source->( expression => $_[1] ) },
+				'f|file=s'          => sub { $add_source->( file => $_[1] ) },
+				'g|global-stacks'   => \$options{global_stacks},
+				'h|help'            => \$options{help},
+				'I|ibase=s'         => sub { $number_option->( ibase => $_[1] ) },
+				'i|interactive'     => \$options{interactive},
+				'L|no-line-length'  => \$options{no_line_length},
+				'l|mathlib'         => \$options{mathlib},
+				'O|obase=s'         => sub { $number_option->( obase => $_[1] ) },
+				'P|no-prompt'       => \$options{no_prompt},
+				'q|quiet'           => \$options{quiet},
+				'R|no-read-prompt'  => \$options{no_read_prompt},
+				'r|redefine=s'      => $redefine,
+				'S|scale=s'         => sub { $number_option->( scale => $_[1] ) },
+				's|standard'        => \$options{standard},
+				'v|V|version'       => \$options{version},
+				'w|warn'            => \$options{warn},
+				'z|leading-zeroes'  => \$options{leading_zeroes},
+				);
+			( $ok, @ARGV );
 			};
 
-		die $self->_error( fatal => $message, stack => 0 );
+		if( @problems or ! $ok ) {
+			my $warning = defined $problems[0] ? $problems[0] : '';
+			die $warning if ref $warning;
+			chomp $warning;
+
+			my $message = do {
+				if( $warning =~ m/\AUnknown option: (.+)/ ) {
+					qq(bad command-line option: "$1");
+					}
+				elsif( $warning =~ m/\AOption (\S+) requires an argument/ ) {
+					my $name = $1;
+					my %short_name = reverse %long_name;
+					my $short = exists $short_name{$name} ? $short_name{$name} : $name;
+					my $long  = exists $long_name{$short} ? $long_name{$short} : $name;
+					qq(option requires an argument: '$short' ("$long"));
+					}
+				else {
+					qq(bad command-line option: "$warning");
+					}
+				};
+
+			die $self->_error( fatal => $message, stack => 0 );
+			}
+
+		die $self->_error( fatal => qq(bad command-line option: "$order_error"), stack => 0 )
+			if defined $order_error;
+
+		return @files;
+		};
+
+	$in_env = 1;
+	my @env_files = $parse->( $self->_env_words('BC_ENV_ARGS') );
+	$in_env = 0;
+	my @files = $parse->(@args);
+
+	# BC_ENV_ARGS's -S, -I, and -O count only if the command line
+	# doesn't give them
+	foreach my $name ( qw(scale ibase obase) ) {
+		$options{$name} = $options{"env_$name"} unless defined $options{$name};
 		}
 
-	die $self->_error( fatal => qq(bad command-line option: "$order_error"), stack => 0 )
-		if defined $order_error;
-
 	# With -e or -f, bc exits after them, without even looking at the
-	# file arguments, unless -f - says to keep going.
-	if( ! $saw_source_option or $saw_stdin_file ) {
-		push @sources, map { { type => 'file', name => $_, path => $_ } } @files;
+	# file arguments, unless -f - says to keep going, or BC_EXPR_EXIT is
+	# 0. Otherwise, the files from BC_ENV_ARGS come first.
+	unless( $exit_after_sources and ! $saw_stdin_file and _env_flag( 'BC_EXPR_EXIT', 1 ) ) {
+		push @sources, map { { type => 'file', name => $_, path => $_ } } @env_files, @files;
 		push @sources, { type => 'stdin', name => '<stdin>' };
 		}
 
 	return ( \%options, \@sources );
+	}
+
+# Whether the environment variable NAME is on, as bc reads it with
+# C's strtoul(value, NULL, 0): on if the value starts with a nonzero
+# integer, which can be in hex or octal, after any whitespace and a
+# sign, and DEFAULT if the variable isn't set at all.
+sub _env_flag {
+	my( $name, $default ) = @_;
+	return $default unless defined $ENV{$name};
+
+	( my $value = $ENV{$name} ) =~ s/\A\s*[-+]?//;
+	return 1 if $value =~ m/\A0[xX][0-9a-fA-F]*[1-9a-fA-F]/;
+	return 0 if $value =~ m/\A0[xX]/;
+	return 1 if $value =~ m/\A0*[1-7]/;
+	return 1 if $value =~ m/\A[1-9]/;
+	return 0;
+	}
+
+# The words in the environment variable NAME, split like bc 6.7.6's
+# bc_vm_envArgs does: at whitespace, except that a word that starts
+# with ' or " goes to the next of the same quote, which isn't part of
+# it, with no escapes. An empty pair of quotes is no word at all. A
+# quote that never closes is an error that shows the text from just
+# after the previous word.
+sub _env_words {
+	my( $self, $name ) = @_;
+	my $text = $ENV{$name};
+	return unless defined $text;
+
+	my( @words, $start );
+	pos($text) = $start = 0;
+	while( pos($text) < length $text ) {
+		if( $text =~ m/\G\s/gc ) { next }
+
+		if( $text =~ m/\G(['"])/gc ) {
+			my $quote = $1;
+			if( $text =~ m/\G\Q$quote\E/gc ) { next }
+			unless( $text =~ m/\G([^$quote]*)\Q$quote\E/gc ) {
+				my $rest = substr $text, $start;
+				die $self->_error( fatal => qq(bad command-line option: "$rest"), stack => 0 );
+				}
+			push @words, $1;
+			}
+		else {
+			$text =~ m/\G(\S+)/gc;
+			push @words, $1;
+			$text =~ m/\G\s/gc;
+			}
+
+		$start = pos($text);
+		}
+
+	return @words;
 	}
 
 sub process_source {
@@ -3389,10 +3470,10 @@ It handles all of POSIX bc, and that bc's extensions to the language,
 such as strings as values, void functions, array references, the
 C<$>, C<@>, C<E<lt>E<lt>>, and C<E<gt>E<gt>> operators, scientific and
 engineering notation, and pseudo-random numbers, along with its
-command-line options. C<-l> loads the standard math library, but not
-yet the extended one, and the environment variables other than those
-listed in L</ENVIRONMENT> don't do anything yet. There is no prompt or
-line editing, so C<-P> and C<-R> don't do anything either.
+command-line options and environment variables. C<-l> loads the
+standard math library, but not yet the extended one. There is no TTY
+mode, with a prompt and line editing, so C<-P> and C<-R> don't do
+anything, and neither do the environment variables for TTY mode.
 
 It differs from that bc on purpose in two places:
 
@@ -3416,6 +3497,26 @@ C<b> are integers, and C<b> is less than 10^9.
 
 Set to a true value to see debugging output on standard error.
 
+=item * BC_DIGIT_CLAMP
+
+If its value starts with a nonzero integer, as C's C<strtoul> reads
+it, clamp digits as with C<-c>. Otherwise, don't. Either way, C<-c>
+and C<-C> win.
+
+=item * BC_ENV_ARGS
+
+Arguments to use before the command-line arguments, split at
+whitespace, except that a word that starts with a quote goes to the
+next of the same quote. Its C<-e> and C<-f> don't make bc exit
+afterward, and its C<-S>, C<-I>, and C<-O> are used only if the
+command line doesn't give them.
+
+=item * BC_EXPR_EXIT
+
+If it's set but its value doesn't start with a nonzero integer, as C's
+C<strtoul> reads it, don't exit after C<-e> and C<-f>, but go on to the
+files and standard input. Without it, bc exits.
+
 =item * BC_LINE_LENGTH
 
 The length of output lines, including the backslash that continues a
@@ -3429,6 +3530,9 @@ If this is set, to anything, bc acts as if C<-s> was given and makes
 every extension to POSIX bc an error.
 
 =back
+
+C<BC_BANNER>, C<BC_SIGINT_RESET>, C<BC_TTY_MODE>, and C<BC_PROMPT> do
+nothing here, since there is no TTY mode.
 
 =head1 EXIT STATUS
 

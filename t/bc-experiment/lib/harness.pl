@@ -24,6 +24,9 @@ these.
 
 =cut
 
+# These change what bc does, so a test that wants one sets it locally
+delete @ENV{ qw(BC_ENV_ARGS BC_EXPR_EXIT BC_DIGIT_CLAMP) };
+
 our( $In_fh, $Out_fh, $Err_fh );
 
 {
