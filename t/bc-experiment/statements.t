@@ -1,0 +1,188 @@
+use strict;
+use warnings;
+
+use File::Spec::Functions qw(catfile);
+use Test::More;
+
+require './t/lib/common.pl';
+require './t/bc-experiment/lib/harness.pl';
+
+# Statements: blocks, if and else, while, for, break, quit, strings,
+# print, and comments, including statements that span lines. Each
+# case runs a bc program from standard input. The expected results
+# come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6). To check this
+# table against a real bc instead of bin/bc-experiment, set
+# BC_REFERENCE to that program:
+#
+#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/statements.t
+
+delete $ENV{BC_DEBUG};
+delete $ENV{BC_LINE_LENGTH};
+
+my $program = 'bin/bc-experiment';
+my $dir     = catfile( qw(t data bc-experiment) );
+
+sanity_test($program);
+
+subtest setup => sub {
+	use lib qw(.);
+	require_ok( $program );
+	};
+
+my @tables = (
+	[ 'blocks',
+		[ '{ 1; 2 }',             "1\n2\n" ],
+		[ "{ 1\n2 }",             "1\n2\n" ],
+		[ "{\n1\n}",              "1\n" ],
+		[ '{ }',                  '' ],
+		[ '{ ; }',                '' ],
+		[ "{ 1 \\\n+ 2 }",        "3\n" ],
+		[ '{ 1; 2/0; 3 }; 4',     "1\n", math_error('divide by 0'), 1 ],
+		[ "{\n1/0\n}",            '', math_error('divide by 0'), 1 ],
+		[ "{\n1 +\n}",            '', parse_error( 'bad expression', 2 ), 2 ],
+		[ '{ 1 2 }',              '', parse_error('bad expression'), 2 ],
+		[ '{ 1 } 2',              '', parse_error('bad token'), 2 ],
+		[ '}',                    '', parse_error('bad token'), 2 ],
+		[ "1\n{ 2\n3",            "1\n", parse_error( 'block end cannot be found', 4 ), 2 ],
+		],
+
+	[ 'if and else',
+		[ 'if (1) 2',                       "2\n" ],
+		[ 'if (0) 2',                       '' ],
+		[ 'if (1) 2 else 3',                "2\n" ],
+		[ 'if (0) 2 else 3',                "3\n" ],
+		[ "if (0) 2\nelse 3",               "3\n" ],
+		[ "if (0) 2\n\nelse 3",             "3\n" ],
+		[ "if (0) 2 else\n3",               "3\n" ],
+		[ "if (0)\n2",                      '' ],
+		[ 'if (1) 2; 4',                    "2\n4\n" ],
+		[ 'if (0) 2; else 3',               "3\n" ],
+		[ 'if (0) { 2 } else { 3 }',        "3\n" ],
+		[ "if (1) {\n2\n} else {\n3\n}",    "2\n" ],
+		[ 'if (1) "a" else "b"',            'a' ],
+		[ "1\nif (0) 2\n3",                 "1\n3\n" ],
+		[ 'x = 1; if (x == 1) print "one\n"', "one\n" ],
+		[ 'if (0) 2 else',                  '' ],
+		[ 'if (0) ; 2',                     '' ],
+		[ 'if (1) ; 2',                     "2\n" ],
+		[ "if (0) ;\n2",                    '' ],
+		[ 'if (0) 2 else ; 3',              "3\n" ],
+		[ 'if 1',                           '', parse_error('bad token'), 2 ],
+		[ 'if (1',                          '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'if ()',                          '', parse_error('empty expression'), 2 ],
+		[ 'if (1 2) 3',                     '', parse_error('bad expression'), 2 ],
+		[ 'if (0) 2 4',                     '', parse_error('bad expression'), 2 ],
+		[ 'if (1) 2 else 3 else 4',         '', parse_error('bad expression'), 2 ],
+		[ 'if (1) { 2 } 3',                 '', parse_error('bad token'), 2 ],
+		[ 'else 3',                         '', parse_error('bad token'), 2 ],
+		],
+
+	[ 'while',
+		[ 'x = 3; while (x) x--',           "3\n2\n1\n" ],
+		[ "x = 3; while (x)\nx--",          "3\n2\n1\n" ],
+		[ 'while (x < 3) x = x + 1; x',     "3\n" ],
+		[ 'while (0) { }',                  '' ],
+		[ 'while (0) ; 5',                  '' ],
+		[ 'x=2; while (x) ;; x--',          "2\n1\n" ],
+		[ 'while (1) { break }; 7',         "7\n" ],
+		[ 'v=5; while (v--) { print v }; print "\n"', "43210\n" ],
+		[ 'while (1) { 1/0 }; 5',           '', math_error('divide by 0'), 1 ],
+		[ 'while ()',                       '', parse_error('empty expression'), 2 ],
+		[ 'while (1',                       '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'while (0) else 3',               '', parse_error('bad token'), 2 ],
+		],
+
+	[ 'for',
+		[ 'for (i = 0; i < 3; i++) i',               "0\n1\n2\n" ],
+		[ "for (i = 0; i < 3; i++)\ni",              "0\n1\n2\n" ],
+		[ 'for (i=0; i<2; i++) { i }',               "0\n1\n" ],
+		[ 'for (;;) break',                          '' ],
+		[ 'for (i=0;;i++) if (i > 2) break; i',      "3\n" ],
+		[ 'for (i=0; i<3; i++) ; i',                 "0\n1\n2\n" ],
+		[ "for (i=0; i<3; i++) ;\ni",                "0\n1\n2\n" ],
+		[ 'for ( v=0; v<5; v++) { print v; if (v>2) break }; print "\n"', "0123\n" ],
+		[ 'for (i=0; i<2; i++) for (j=0; j<2; j++) { if (j) break; print i, j, "\n" }', "00\n10\n" ],
+		[ "for (i = 0;\ni < 3; i++) i",              '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'for (i=0 i<3; i++) i',                    '', parse_error('bad expression'), 2 ],
+		[ 'for (i=0; i<3; i++',                      '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'for (;;',                                 '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'for i',                                   '', parse_error('bad token'), 2 ],
+		],
+
+	[ 'break and quit',
+		[ 'break',                                '', parse_error('bad token'), 2 ],
+		[ '{ break }',                            '', parse_error('bad token'), 2 ],
+		[ 'for (i = 0; i < 3; ++i) i; quit',      "0\n1\n2\n" ],
+		[ '{ 1; quit }',                          '' ],
+		[ 'if (0) quit; 5',                       '' ],
+		[ '1; quit; 2',                           "1\n" ],
+		[ 'quit; 1/0',                            '' ],
+		[ 'quit 5',                               '' ],
+		[ 'x = quit',                             '', parse_error('bad expression'), 2 ],
+		],
+
+	[ 'strings',
+		[ '"a string"',           'a string' ],
+		[ '"a\nb"',               'a\nb' ],
+		[ "\"a\nb\"",             "a\nb" ],
+		[ '"str"; 5',             "str5\n" ],
+		[ '""',                   '' ],
+		[ '{ "a"; "b" }',         'ab' ],
+		[ '"abc',                 '', parse_error('string end cannot be found'), 2 ],
+		[ "\"abc\ndef",           '', parse_error('string end cannot be found'), 2 ],
+		[ '"x" + 1',              '', parse_error('bad token'), 2 ],
+		[ '"a" "b"',              '', parse_error('bad token'), 2 ],
+		[ '"a" 5',                '', parse_error('bad token'), 2 ],
+		],
+
+	[ 'print',
+		[ 'print "1+2", " is ", 1+2, "\n"',      "1+2 is 3\n" ],
+		[ 'print "[\a\b\\\\\e\f\n\q\r\t\z]"',    "[\a\b\\\\\f\n\"\r\t\\z]" ],
+		[ 'print 1',                             '1' ],
+		[ 'print -5, .5, 0',                     '-5.50' ],
+		[ "print \"a\"\n\"b\"",                  'ab' ],
+		[ 'x = 3; print x, "\n"',                "3\n" ],
+		[ 'print (1), "\n"',                     "1\n" ],
+		[ 'print ""',                            '' ],
+		[ 'print "a" ; 5',                       "a5\n" ],
+		[ 'print',                               '', parse_error('bad print or stream statement'), 2 ],
+		[ 'print 1,',                            '', parse_error( 'bad expression', 2 ), 2 ],
+		[ "print \"a\",\n\"b\", \"\\n\"",        '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'print ,1',                            '', parse_error('bad expression'), 2 ],
+		[ 'print "x" 5',                         '', parse_error('bad token'), 2 ],
+		[ 'print 1 2',                           '', parse_error('bad expression'), 2 ],
+		[ '{ print "a"; print "b"; print "\n" }', "ab\n" ],
+		],
+
+	[ 'comments',
+		[ '1 /* c */ + 2',            "3\n" ],
+		[ "1 /* multi\nline */ + 2",  "3\n" ],
+		[ '/* a */ /* b */ 5',        "5\n" ],
+		[ '1 /* c */',                "1\n" ],
+		[ '/**/5',                    "5\n" ],
+		[ '/* unterminated',          '', parse_error('comment end cannot be found'), 2 ],
+		[ "1\n/* abc\ndef",           "1\n", parse_error( 'comment end cannot be found', 2 ), 2 ],
+		],
+	);
+
+run_tables( @tables );
+
+subtest 'statements that wait for more input' => sub {
+	check_bc( "if (1) 2\n", [ '-i' ], "2\n" );
+	check_bc( "if (0) 2\nelse 3\n", [ '-i' ], "3\n" );
+	};
+
+subtest 'files' => sub {
+	my $split_1 = catfile( $dir, 'statement_if_split_1.bc' );
+	my $split_2 = catfile( $dir, 'statement_if_split_2.bc' );
+	check_bc( '', [ $split_1, $split_2 ], '',
+		parse_error( 'bad token', 1, $split_2 ), 2 );
+
+	my $quit = catfile( $dir, 'statement_quit.bc' );
+	check_bc( "5\n", [ $quit ], "1\n" );
+
+	my $no_newline = catfile( $dir, 'statement_no_newline.bc' );
+	check_bc( '', [ $no_newline ], "2\n" );
+	};
+
+done_testing();

@@ -1,0 +1,177 @@
+use strict;
+use warnings;
+
+use Test::More;
+
+require './t/lib/common.pl';
+require './t/bc-experiment/lib/harness.pl';
+
+# Arrays and functions: define, auto, return, calls, array parameters,
+# and the errors they make, including the call stack that bc prints
+# for errors inside functions. Each case runs a bc program from
+# standard input. The expected results come from /usr/bin/bc (Gavin
+# D. Howard's bc 6.7.6). To check this table against a real bc
+# instead of bin/bc-experiment, set BC_REFERENCE to that program:
+#
+#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/functions.t
+
+delete $ENV{BC_DEBUG};
+delete $ENV{BC_LINE_LENGTH};
+
+my $program = 'bin/bc-experiment';
+
+sanity_test($program);
+
+subtest setup => sub {
+	use lib qw(.);
+	require_ok( $program );
+	};
+
+my $bad_assignment = 'bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element';
+my $wrong_type     = 'variable or array element is the wrong type';
+
+# The call stack after an error inside functions: innermost first.
+sub in_calls {
+	my( $kind, $message, @functions ) = @_;
+	my $i = 0;
+	return "\n$kind error: $message\n"
+		. join( '', map { '    ' . $i++ . ": $_()\n" } @functions )
+		. '    ' . $i . ": (main)\n\n";
+	}
+
+my @tables = (
+	[ 'arrays',
+		[ 'a[1] = 5; a[1]; a[2]',            "5\n0\n" ],
+		[ 'a[1]',                            "0\n" ],
+		[ 'a[3.7] = 2; a[3]',                "2\n" ],
+		[ 'a[1]++; a[1]',                    "0\n1\n" ],
+		[ 'a[1]--',                          "0\n" ],
+		[ 'a[1] += 3; a[1]',                 "3\n" ],
+		[ '++a[2]',                          "1\n" ],
+		[ 'i = 0; a[i++] = i++; a[0]; i',    "1\n2\n" ],
+		[ 'a = 3; a[0] = 4; a; a[0]',        "3\n4\n" ],
+		[ 'a[1] = 2',                        '' ],
+		[ '(a[1] = 2)',                      "2\n" ],
+		[ '(a[1]) = 2',                      "2\n" ],
+		[ 'x[0]=1; x[0]+++1',                "2\n" ],
+		[ 'a[ibase]=7; a[10]',               "7\n" ],
+		[ 'a[sqrt(16)] = 3; a[4]',           "3\n" ],
+		[ 'a[-1] = 2',                       '', math_error('negative number'), 1 ],
+		[ 'a[-1]',                           '', math_error('negative number'), 1 ],
+		[ 'a[-0.5]',                         '', math_error('negative number'), 1 ],
+		[ 'a[99999999999999999999]',         '', math_error('overflow: number cannot fit'), 1 ],
+		[ 'a[]',                             '', parse_error('bad expression'), 2 ],
+		[ 'a[]=1',                           '', parse_error('bad expression'), 2 ],
+		[ 'a[',                              '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'a[1',                             '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'a[1 2]',                          '', parse_error('bad expression'), 2 ],
+		[ 'a[1] = 2; (a[1])++',              '', parse_error($bad_assignment), 2 ],
+		],
+
+	[ 'define and return',
+		[ 'define f(x) { return (x * 2) }; f(3)',       "6\n" ],
+		[ 'define f(x) { return x * 2 }; f(3)',         "6\n" ],
+		[ 'define f() { return }; f()',                 "0\n" ],
+		[ 'define f() { return () }; f()',              "0\n" ],
+		[ 'define f() { }; f()',                        "0\n" ],
+		[ 'define f() { 5 }; f()',                      "5\n0\n" ],
+		[ 'define f() { return (1) + 2 }; f()',         "3\n" ],
+		[ "define f(x) {\nreturn (x)\n}\nf(4)",         "4\n" ],
+		[ "define f(x)\n{ return (x) }\nf(4)",          "4\n" ],
+		[ "define f() { return 1 }\nf()",               "1\n" ],
+		[ 'define f() { return 1 } 5',                  "5\n" ],
+		[ 'define f() { return 1 }; f(); f(); 3',       "1\n1\n3\n" ],
+		[ 'define f(x,y) { return x - y }; f(5, 3)',    "2\n" ],
+		[ 'define f(x) { return x }; f(1) + f(2)',      "3\n" ],
+		[ 'define f() { return }; x = f(); x',          "0\n" ],
+		[ 'define f(x) { return x }; define f(x) { return 2 * x }; f(3)', "6\n" ],
+		[ 'f = 1; define f() { return 2 }; f; f()',     "1\n2\n" ],
+		[ 'define f(x) { return x }; f',                "0\n" ],
+		[ 'define f(n) { if (n < 2) return (1); return (n * f(n - 1)) }; f(10)', "3628800\n" ],
+		[ 'define f() { while (1) return 3 }; f()',     "3\n" ],
+		[ 'define f() { auto i; for (i = 0; i < 3; i++) i; return i }; f()', "0\n1\n2\n3\n" ],
+		[ 'define f() { print "hi\n" }; f()',           "hi\n0\n" ],
+		[ 'define f() { scale = 5 }; f(); scale',       "0\n5\n" ],
+		[ 'define f() { quit }; 5',                     '' ],
+		[ 'define f(x)',                                '' ],
+		],
+
+	[ 'locals',
+		[ 'define f(x) { auto y; y = x + 1; return (y) }; f(1); y', "2\n0\n" ],
+		[ 'define f(x) { x = 5 }; x = 1; f(2); x',                 "0\n1\n" ],
+		[ 'define f(x) { x++; return x }; y = 5; f(y); y',         "5\n6\n5\n" ],
+		[ 'define f() { auto a; a = 7; return g() }; define g() { return a }; a = 1; f(); a', "7\n1\n" ],
+		[ 'define f() { auto a, b[]; a = 1; b[0] = 2; return a + b[0] }; f()', "3\n" ],
+		[ 'define f(x) { auto a[]; a[0] = x; return a[0] }; f(6)', "6\n" ],
+		],
+
+	[ 'array parameters',
+		[ 'define f(x[]) { return x[1] }; a[1] = 9; f(a[])',             "9\n" ],
+		[ 'define f(x[]) { x[1] = 5 }; a[1] = 9; f(a[]); a[1]',          "0\n9\n" ],
+		[ 'define f(a[]) { a[0]++ ; return a[0] }; a[0] = 1; f(a[]); a[0]', "1\n2\n1\n" ],
+		[ 'define f(x, y[]) { return x + y[0] }; b[0] = 2; f(1, b[])',   "3\n" ],
+		[ 'define f(x[]) { return x[1] }; f(3)',          '', runtime_error($wrong_type), 3 ],
+		[ 'define f(x[]) { return x[0] }; a = 1; f(a)',   '', runtime_error($wrong_type), 3 ],
+		[ 'define f(x[]) { return x[0] }; f(a[1])',       '', runtime_error($wrong_type), 3 ],
+		[ 'define f(x) { return x }; a[1]=1; f(a[])',     '', runtime_error($wrong_type), 3 ],
+		[ 'define f(x) { return x }; f(a[]+1)',           '', runtime_error($wrong_type), 3 ],
+		],
+
+	[ 'call errors',
+		[ 'f(1)',                                    '', runtime_error('undefined function: f()'), 3 ],
+		[ 'define f(x) { return x }; f()',           '', runtime_error('wrong number of parameters; need 1, have 0'), 3 ],
+		[ 'define f(x) { return x }; f(1, 2)',       '', runtime_error('wrong number of parameters; need 1, have 2'), 3 ],
+		[ 'define f() { return 1/0 }; f()',          '', in_calls( 'Math', 'divide by 0', 'f' ), 1 ],
+		[ "define f() {\n1/0\n}\nf()",               '', in_calls( 'Math', 'divide by 0', 'f' ), 1 ],
+		[ 'define f() { return 1/0 }; define g() { return f() }; g()',
+			'', in_calls( 'Math', 'divide by 0', 'f', 'g' ), 1 ],
+		[ 'define g() { return f() }; g()',          '', in_calls( 'Runtime', 'undefined function: f()', 'g' ), 3 ],
+		[ 'define g() { return f(1) }; define f() { return 1 }; g()',
+			'', in_calls( 'Runtime', 'wrong number of parameters; need 0, have 1', 'g' ), 3 ],
+		[ 'define f(x) { return x }; f(1,)',         '', parse_error('bad token'), 2 ],
+		[ 'define f(x) { return x }; f(,1)',         '', parse_error('bad expression'), 2 ],
+		[ 'define f() { return 1 }; f() = 3',        '', parse_error($bad_assignment), 2 ],
+		[ 'sqrt(4) = 3',                             '', parse_error($bad_assignment), 2 ],
+		[ 'length(4) = 3',                           '', parse_error($bad_assignment), 2 ],
+		[ 'scale(4) = 3',                            '', parse_error($bad_assignment), 2 ],
+		],
+
+	[ 'definition errors',
+		[ 'define',                         '', parse_error('bad function definition'), 2 ],
+		[ 'define f',                       '', parse_error('bad function definition'), 2 ],
+		[ 'define f(',                      '', parse_error('bad function definition'), 2 ],
+		[ 'define f(x',                     '', parse_error('bad function definition'), 2 ],
+		[ 'define f(1) { }',                '', parse_error('bad function definition'), 2 ],
+		[ 'define f(x) 5',                  '', parse_error('bad token'), 2 ],
+		[ 'define f(x, x) { }',             '', parse_error('function parameter or auto "x" already exists'), 2 ],
+		[ 'define f(x) { auto x }',         '', parse_error('function parameter or auto "x" already exists'), 2 ],
+		[ 'define f() { 1; auto a }',       '', parse_error('bad token'), 2 ],
+		[ 'define f() { 1 2 }',             '', parse_error('bad expression'), 2 ],
+		[ "define f() {\n1 +\n}",           '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'define f() { break }',           '', parse_error('bad token'), 2 ],
+		[ 'return 5',                       '', parse_error('bad token'), 2 ],
+		[ '{ return 5 }',                   '', parse_error('bad token'), 2 ],
+		[ '{ define f() { return 1 } }',    '', parse_error('block end cannot be found'), 2 ],
+		[ 'define f() { define g() { } }',  '', parse_error('block end cannot be found'), 2 ],
+		],
+	);
+
+run_tables( @tables );
+
+# This is a deliberate difference from bc 6.7.6: after an error inside
+# a function in interactive mode, that bc leaves the function's
+# parameters and autos in place of the globals (x and y print 3 and 5
+# here), which looks like a bug. bin/bc-experiment removes them.
+subtest 'an error in a function removes its locals' => sub {
+	plan skip_all => 'bc 6.7.6 leaves the locals in place after the error'
+		if defined $ENV{BC_REFERENCE};
+	check_bc(
+		"define f(x) { auto y; y = 5; return 1/0 }\nx = 1; y = 2\nf(3)\nx; y\n",
+		[ '-i' ],
+		"1\n2\n",
+		in_calls( 'Math', 'divide by 0', 'f' ),
+		0,
+		);
+	};
+
+done_testing();

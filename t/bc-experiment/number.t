@@ -21,8 +21,68 @@ subtest setup => sub {
 	require_ok( $program );
 	can_ok( $class, qw(
 		new from_string as_string scale length is_zero is_negative
-		negate add sub mul div mod pow sqrt
+		negate add sub mul div mod pow sqrt to_bc_string
+		from_digits cmp truncated_integer
 		) );
+	};
+
+subtest 'to_bc_string' => sub {
+	my @tuples = (
+		# number      obase  leading zero  expected
+		[ '0',        10,    0,            '0' ],
+		[ '0.000',    10,    0,            '0' ],
+		[ '.5',       10,    0,            '.5' ],
+		[ '-.5',      10,    0,            '-.5' ],
+		[ '-0.001',   10,    0,            '-.001' ],
+		[ '1.50',     10,    0,            '1.50' ],
+
+		[ '5',        2,     0,            '101' ],
+		[ '-5',       2,     0,            '-101' ],
+		[ '0',        2,     0,            '0' ],
+		[ '.5',       2,     0,            '.1000' ],
+		[ '0.1',      2,     0,            '.0001' ],
+		[ '0.10',     2,     0,            '.0001100' ],
+		[ '0.100',    2,     0,            '.0001100110' ],
+		[ '1.25',     2,     0,            '1.0100000' ],
+		[ '0.5',      3,     0,            '.111' ],
+		[ '0.1',      8,     0,            '.06' ],
+
+		[ '255',      16,    0,            'FF' ],
+		[ '255.5',    16,    0,            'FF.8' ],
+		[ '0.1',      16,    0,            '.1' ],
+		[ '0.12',     16,    0,            '.1E' ],
+		[ '0.123',    16,    0,            '.1F7' ],
+		[ '-10.75',   16,    0,            '-A.C0' ],
+		[ '0.000',    16,    0,            '0' ],
+
+		[ '16',       17,    0,            ' 16' ],
+		[ '290',      17,    0,            ' 01 00 01' ],
+		[ '35',       36,    0,            ' 35' ],
+		[ '12345',    100,   0,            ' 01 23 45' ],
+		[ '0.5',      100,   0,            '.50' ],
+		[ '1.25',     100,   0,            ' 01.25' ],
+		[ '-7',       100,   0,            '- 07' ],
+		[ '0.123',    100,   0,            '.12 30' ],
+		[ '12.0001',  100,   0,            ' 12.00 01' ],
+		[ '0',        100,   0,            '0' ],
+		[ '1234567',  1000,  0,            ' 001 234 567' ],
+
+		[ '.5',       10,    1,            '0.5' ],
+		[ '-.5',      10,    1,            '-0.5' ],
+		[ '0',        10,    1,            '0' ],
+		[ '0.000',    10,    1,            '0' ],
+		[ '1.5',      10,    1,            '1.5' ],
+		[ '.5',       16,    1,            '0.8' ],
+		[ '.5',       100,   1,            '0.50' ],
+		[ '-.5',      100,   1,            '-0.50' ],
+		);
+
+	foreach my $tuple ( @tuples ) {
+		my( $string, $obase, $leading_zero, $expected ) = @$tuple;
+		my $label = "obase=$obase" . ( $leading_zero ? ' -z' : '' ) . "; $string";
+		is $class->from_string($string)->to_bc_string( $obase, $leading_zero ),
+			$expected, "$label is '$expected'";
+		}
 	};
 
 subtest 'from_string' => sub {
@@ -54,7 +114,10 @@ subtest 'scale and length' => sub {
 		# number    scale length
 		[ '0',      0,    1 ],
 		[ '0.0',    1,    1 ],
-		[ '0.000',  3,    1 ],
+		[ '0.00',   2,    2 ],
+		[ '0.000',  3,    3 ],
+		[ '-0.000', 3,    3 ],
+		[ '0.0010', 4,    2 ],
 		[ '0.001',  3,    1 ],
 		[ '.50',    2,    2 ],
 		[ '1.000',  3,    4 ],
@@ -70,9 +133,88 @@ subtest 'scale and length' => sub {
 		}
 	};
 
+subtest 'from_digits' => sub {
+	my @tuples = (
+		# digits    ibase  expected
+		[ 'FF',     16,    '255' ],
+		[ 'A',      16,    '10' ],
+		[ 'Z',      16,    '35' ],
+		[ '10',     16,    '16' ],
+		[ 'F.8',    16,    '15.5' ],
+		[ '1.F',    16,    '1.9' ],
+		[ '1G',     16,    '32' ],
+		[ 'GG',     16,    '272' ],
+		[ '101',    2,     '5' ],
+		[ '0.1',    2,     '0.5' ],
+		[ '.11',    2,     '0.75' ],
+		[ '.111',   2,     '0.875' ],
+		[ '1.1111', 2,     '1.9375' ],
+		[ '12',     2,     '4' ],
+		[ 'A',      2,     '10' ],
+		[ 'AB',     3,     '41' ],
+		[ '0A',     3,     '10' ],
+		[ '123.45', 10,    '123.45' ],
+		[ 'ZZ',     10,    '385' ],
+		[ 'X',      10,    '33' ],
+		[ '12.',    10,    '12' ],
+		[ '.5',     10,    '0.5' ],
+		[ '007',    10,    '7' ],
+		);
+	foreach my $tuple ( @tuples ) {
+		my( $digits, $ibase, $expected ) = @$tuple;
+		my $n = $class->from_digits( $digits, $ibase );
+		is( ( $n ? $n->as_string : undef ), $expected, "ibase=$ibase; $digits is $expected" );
+		}
+	};
+
+subtest 'cmp' => sub {
+	my @tuples = (
+		[ '1',     '2',     -1 ],
+		[ '2',     '1',      1 ],
+		[ '1.50',  '1.5',    0 ],
+		[ '-1',    '0.5',   -1 ],
+		[ '0.0',   '-0.00',  0 ],
+		[ '-2.5',  '-2.25', -1 ],
+		);
+	foreach my $tuple ( @tuples ) {
+		my( $a, $b, $expected ) = @$tuple;
+		is $class->from_string($a)->cmp( $class->from_string($b) ), $expected,
+			"cmp($a, $b) is $expected";
+		}
+	};
+
+subtest 'truncated_integer' => sub {
+	my @tuples = (
+		[ '2.7',  2 ],
+		[ '16',   16 ],
+		[ '0.5',  0 ],
+		[ '-0.0', 0 ],
+		);
+	foreach my $tuple ( @tuples ) {
+		my( $string, $expected ) = @$tuple;
+		is $class->from_string($string)->truncated_integer, $expected,
+			"truncated_integer($string) is $expected";
+		}
+
+	my @errors = (
+		[ '-1',                   'negative number' ],
+		[ '-2.5',                 'negative number' ],
+		[ '-0.5',                 'negative number' ],
+		[ '18446744073709551616', 'overflow: number cannot fit' ],
+		);
+	foreach my $tuple ( @errors ) {
+		my( $string, $message ) = @$tuple;
+		my $result = eval { $class->from_string($string)->truncated_integer };
+		my $error = $@;
+		is $result, undef, "truncated_integer($string) has no result";
+		ok( ( ref $error and $error->kind eq 'math' and $error->message eq $message ),
+			"truncated_integer($string) is the math error '$message'" );
+		}
+	};
+
 subtest 'zero and sign' => sub {
-	ok   $class->from_string('0.00')->is_zero,      '0.00 is zero';
-	ok ! $class->from_string('0.01')->is_zero,      '0.01 is not zero';
+	ok   $class->from_string('0.00')->is_zero,      q('0.00' is zero);
+	ok ! $class->from_string('0.01')->is_zero,      q('0.01' is not zero);
 	ok   $class->from_string('-0.01')->is_negative, '-0.01 is negative';
 	ok ! $class->from_string('-0.0')->is_negative,  '-0.0 is not negative';
 

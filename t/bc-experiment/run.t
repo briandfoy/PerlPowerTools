@@ -5,24 +5,14 @@ use File::Spec::Functions qw(catfile);
 use Test::More;
 
 require './t/lib/common.pl';
+require './t/bc-experiment/lib/harness.pl';
 
 delete $ENV{BC_DEBUG};
 
-my $program  = 'bin/bc-experiment';
-my $class    = 'PerlPowerTools::bc';
-my $subclass = 'PerlPowerTools::bc::Test';
+my $program = 'bin/bc-experiment';
+my $class   = 'PerlPowerTools::bc';
 
-our( $In_fh, $Out_fh, $Err_fh );
-
-{
-package PerlPowerTools::bc::Test;
-our @ISA = ( 'PerlPowerTools::bc' );
-sub input_fh  { $main::In_fh  }
-sub output_fh { $main::Out_fh }
-sub error_fh  { $main::Err_fh }
-}
-
-my $dir     = catfile( qw(t data bc-experiment) );
+my $dir    = catfile( qw(t data bc-experiment) );
 my $empty_1 = catfile( $dir, 'empty_1.bc' );
 my $empty_2 = catfile( $dir, 'empty_2.bc' );
 my $junk    = catfile( $dir, 'junk.bc' );
@@ -158,14 +148,20 @@ subtest 'nothing may follow -f -' => sub {
 		}
 	};
 
+# Like /usr/bin/bc: with -e or -f, bc runs those and exits, ignoring
+# any file arguments, unless -f - says to keep going. Then the file
+# arguments run, and stdin comes last.
 subtest 'input order' => sub {
 	local $ENV{BC_DEBUG} = 1;
 	my @tuples = (
-		[ [],                                   [ '<stdin>' ]                           ],
-		[ [ $empty_1, $empty_2 ],               [ $empty_1, $empty_2, '<stdin>' ]       ],
-		[ [ '-e', '' ],                         [ '<expression>' ]                      ],
-		[ [ '-e', '', '-f', '-' ],              [ '<expression>', '<stdin>' ]           ],
-		[ [ '-f', $empty_1, '-e', '', $empty_2 ], [ $empty_1, '<expression>', $empty_2 ] ],
+		[ [],                                          [ '<stdin>' ] ],
+		[ [ $empty_1, $empty_2 ],                      [ $empty_1, $empty_2, '<stdin>' ] ],
+		[ [ '-e', '' ],                                [ '<exprs>' ] ],
+		[ [ '-e', '', '-f', '-' ],                     [ '<exprs>', '<stdin>' ] ],
+		[ [ '-f', $empty_1, '-e', '', $empty_2 ],      [ $empty_1, '<exprs>' ] ],
+		[ [ '-e', '', $missing ],                      [ '<exprs>' ] ],
+		[ [ '-f', '-', $empty_1 ],                     [ $empty_1, '<stdin>' ] ],
+		[ [ '-e', '', '-f', '-', $empty_1, $empty_2 ], [ '<exprs>', $empty_1, $empty_2, '<stdin>' ] ],
 		);
 	foreach my $tuple ( @tuples ) {
 		my( $args, $expected ) = @$tuple;
@@ -215,18 +211,3 @@ subtest 'as a separate process' => sub {
 	};
 
 done_testing();
-
-sub run_bc {
-	my( $input, @args ) = @_;
-	my( $output, $error ) = ( '', '' );
-
-	open $In_fh,  '<', \$input  or die "Could not open input: $!";
-	open $Out_fh, '>', \$output or die "Could not open output: $!";
-	open $Err_fh, '>', \$error  or die "Could not open error: $!";
-
-	my $rc = $subclass->run( @args );
-
-	close $_ for ( $In_fh, $Out_fh, $Err_fh );
-
-	return { rc => $rc, output => $output, error => $error };
-	}

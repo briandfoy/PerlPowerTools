@@ -7,7 +7,13 @@ use Test::More;
 
 require './t/lib/common.pl';
 
+# Each NAME.bc file runs with NAME.stdout.txt and NAME.stderr.txt as
+# the expected output. An optional NAME.args file has command-line
+# arguments to put before NAME.bc, one per line, and an optional
+# NAME.env file has KEY=VALUE environment settings, one per line.
+
 delete $ENV{BC_DEBUG};
+delete $ENV{BC_LINE_LENGTH};
 
 my $program = 'bin/bc-experiment';
 my $dir     = catfile( qw(t data bc-experiment) );
@@ -28,13 +34,27 @@ foreach my $input ( @inputs ) {
 			$expected{$stream} = slurp( $file );
 			}
 
-		my $r = run_command( $program, [ $input ], '' );
+		my @args = lines("$base.args");
+		my %env  = map { split /=/, $_, 2 } lines("$base.env");
+		local @ENV{ keys %env } = values %env;
+
+		my $r = run_command( $program, [ @args, $input ], '' );
 		is $r->{stdout}, $expected{stdout}, 'stdout matches';
 		is $r->{stderr}, $expected{stderr}, 'stderr matches';
 		};
 	}
 
 done_testing();
+
+# The lines of FILE without their newlines, or nothing if FILE does
+# not exist.
+sub lines {
+	my( $file ) = @_;
+	return unless -e $file;
+	open my $fh, '<', $file or die "Could not open <$file>: $!";
+	chomp( my @lines = <$fh> );
+	return @lines;
+	}
 
 sub slurp {
 	my( $file ) = @_;
