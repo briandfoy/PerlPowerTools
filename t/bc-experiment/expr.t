@@ -455,6 +455,112 @@ my @tables = (
 		[ 'x$ <<= 1',                    '', runtime_error($wrong_type), 3 ],
 		],
 
+	# modexp(a, b, c) is a^b % c for integers, with the sign of a^b.
+	# For errors, bc checks for c = 0 first, then a negative b, and then
+	# for fractions.
+	[ 'modexp',
+		[ 'modexp(2, 10, 1000)',                         "24\n" ],
+		[ 'modexp(7, 222, 1000000007)',                  "286423514\n" ],
+		[ 'modexp(3, 0, 7)',                             "1\n" ],
+		[ 'modexp(0, 0, 7)',                             "1\n" ],
+		[ 'modexp(0, 0, 1)',                             "1\n" ],
+		[ 'modexp(-3, 0, 5)',                            "1\n" ],
+		[ 'modexp(5, 3, 1)',                             "0\n" ],
+		[ 'modexp(3, 1, 3)',                             "0\n" ],
+		[ 'modexp(-2, 3, 5)',                            "-3\n" ],
+		[ 'modexp(2, 3, -5)',                            "3\n" ],
+		[ 'modexp(-2, 3, -5)',                           "-3\n" ],
+		[ 'modexp(-3, 2, 4)',                            "1\n" ],
+		[ 'modexp(-3, 3, 3)',                            "0\n" ],
+		[ 'modexp(-0, 3, 5)',                            "0\n" ],
+		[ 'modexp(3, 4, -1)',                            "0\n" ],
+		[ 'modexp(-1, 99999999999999999999999, 7)',      "-1\n" ],
+		[ 'modexp(2, 99999999999999999999999, 5)',       "3\n" ],
+		[ 'modexp(99999999999999999999999, 2, 99999999999999999999998)', "1\n" ],
+		[ 'modexp(2, 3, 99999999999999999999999)',       "8\n" ],
+		[ 'modexp(2.0, 3, 5); modexp(2, 3.0, 5); modexp(2, 3, 5.0)', "3\n3\n3\n" ],
+		[ 'scale = 3; modexp(10, 2, 7.000)',             "2\n" ],
+		[ 'scale = 5; modexp(2, 10, 1000)',              "24\n" ],
+		[ 'x = modexp(2, 3, 5); x',                      "3\n" ],
+		[ 'modexp (2, 3, 5)',                            "3\n" ],
+		[ 'modexp(2, 3, 0)',                             '', math_error('divide by 0'), 1 ],
+		[ 'modexp(2.5, 3, 0)',                           '', math_error('divide by 0'), 1 ],
+		[ 'modexp(2, -1.5, 0)',                          '', math_error('divide by 0'), 1 ],
+		[ 'modexp(2, -1, 5)',                            '', math_error('negative number'), 1 ],
+		[ 'modexp(2.5, -1, 5)',                          '', math_error('negative number'), 1 ],
+		[ 'modexp(2, -1.5, 5)',                          '', math_error('negative number'), 1 ],
+		[ 'modexp(2.5, 3, 5)',                           '', math_error('non-integer number'), 1 ],
+		[ 'modexp(2, 3.5, 5)',                           '', math_error('non-integer number'), 1 ],
+		[ 'modexp(2, 3, 5.5)',                           '', math_error('non-integer number'), 1 ],
+		[ 'modexp(-2.5, 2, 5)',                          '', math_error('non-integer number'), 1 ],
+		[ 'modexp(1/0, 2, 5)',                           '', math_error('divide by 0'), 1 ],
+		[ 'modexp',                                      '', parse_error('bad token'), 2 ],
+		[ 'modexp()',                                    '', parse_error('empty expression'), 2 ],
+		[ 'modexp(2, 10)',                               '', parse_error('bad expression'), 2 ],
+		[ 'modexp(2, 10, 1000, 1)',                      '', parse_error('bad expression'), 2 ],
+		[ 'modexp(2, , 5)',                              '', parse_error('bad expression'), 2 ],
+		[ 'modexp(, 3, 5)',                              '', parse_error('bad expression'), 2 ],
+		[ 'modexp(2, 3, )',                              '', parse_error('bad expression'), 2 ],
+		[ 'modexp(2; 3, 5)',                             '', parse_error('bad token'), 2 ],
+		[ "modexp(2,\n3, 5)",                            '', parse_error( 'bad expression', 2 ), 2 ],
+		[ "modexp(2\n, 3, 5)",                           '', parse_error( 'bad token', 2 ), 2 ],
+		[ "modexp(2, 3, 5\n)",                           '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'modexp(2, 3, 5',                              '', parse_error( 'bad token', 2 ), 2 ],
+		[ 'modexp(',                                     '', parse_error( 'bad expression', 2 ), 2 ],
+		[ 'modexp(2, 3, 5)++',                           '', parse_error($bad_assignment), 2 ],
+		],
+
+	# divmod(a, b, r[]) is a / b, and puts a % b in r[0]
+	[ 'divmod',
+		[ 'divmod(17, 5, r[]); r[0]',                    "3\n2\n" ],
+		[ 'divmod(17.5, 5, r[]); r[0]',                  "3\n2.5\n" ],
+		[ 'divmod(-7.5, 2, r[]); r[0]',                  "-3\n-1.5\n" ],
+		[ 'divmod(-0.5, 1, r[]); r[0]',                  "0\n-.5\n" ],
+		[ 'divmod(-17, 5.0, r[]); r[0]',                 "-3\n-2.0\n" ],
+		[ 'divmod(-17.0, -5, r[]); r[0]',                "3\n-2.0\n" ],
+		[ 'divmod(17, -5.0, r[]); r[0]',                 "-3\n2.0\n" ],
+		[ 'divmod(-17, 0.5, r[]); r[0]',                 "-34\n0\n" ],
+		[ 'divmod(-17, 1000000000, r[]); r[0]',          "0\n-17\n" ],
+		[ 'divmod(-1999999999, 1000000000, r[]); r[0]',  "-1\n-999999999\n" ],
+		[ 'divmod(-170000000000000000000, 3000000000000000000, r[]); r[0]',
+			"-56\n-2000000000000000000\n" ],
+		[ 'scale = 3; divmod(17.5, 5, r[]); r[0]',       "3.500\n0\n" ],
+		[ 'scale = 3; divmod(10, 3, r[]); r[0]',         "3.333\n.001\n" ],
+		[ 'scale = 2; divmod(1, 3.000, r[]); r[0]',      ".33\n.01000\n" ],
+		[ 'scale = 2; divmod(-10, 3, r[]); r[0]',        "-3.33\n-.01\n" ],
+		[ 'scale = 1; divmod(-17, 5, r[]); r[0]',        "-3.4\n0\n" ],
+		[ 'r[3] = 9; divmod(17, 5, r[]); r[0]; r[3]',    "3\n2\n9\n" ],
+		[ 'x = divmod(17, 5, r[]); x; r[0]',             "3\n2\n" ],
+		[ 'length(r[]); divmod(17, 5, r[]); length(r[])', "1\n3\n1\n" ],
+		[ 'divmod(17, 5, r [ ] )',                       "3\n" ],
+		[ 'define f() { auto r[]; x = divmod(7, 2, r[]); return r[0] }; f(); r[0]', "1\n0\n" ],
+		[ 'define f(*a[]) { return divmod(9, 4, a[]) }; f(q[]); q[0]', "2\n1\n" ],
+		[ 'define f(a[]) { return divmod(9, 4, a[]) + a[0] }; f(q[]); q[0]', "3\n0\n" ],
+		[ 'divmod(17, 0, r[])',                          '', math_error('divide by 0'), 1 ],
+		[ 'divmod(1/0, 5, r[])',                         '', math_error('divide by 0'), 1 ],
+		[ 'divmod',                                      '', parse_error('bad token'), 2 ],
+		[ 'divmod()',                                    '', parse_error('empty expression'), 2 ],
+		[ 'divmod(17)',                                  '', parse_error('bad expression'), 2 ],
+		[ 'divmod(17,)',                                 '', parse_error('bad expression'), 2 ],
+		[ 'divmod(17, 5)',                               '', parse_error('bad expression'), 2 ],
+		[ 'divmod(17, 5, )',                             '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r)',                            '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, 1)',                            '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[1])',                         '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[)',                           '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[]',                           '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[], 1)',                       '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, *r[])',                         '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, (r[]))',                        '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[]+1)',                        '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, abs[])',                        '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, ibase[])',                      '', parse_error('bad token'), 2 ],
+		[ "divmod(17, 5,\nr[])",                         '', parse_error('bad token'), 2 ],
+		[ "divmod(17, 5, r[]\n)",                        '', parse_error('bad token'), 2 ],
+		[ 'divmod(17, 5, r[]) = 1',                      '', parse_error($bad_assignment), 2 ],
+		[ 'divmod(17, 5, r[])++',                        '', parse_error($bad_assignment), 2 ],
+		],
+
 	[ 'abs() and the functions with no arguments',
 		[ 'abs(-3.50)',                  "3.50\n" ],
 		[ 'abs(3)',                      "3\n" ],
@@ -490,6 +596,32 @@ my @tables = (
 	);
 
 run_tables( @tables );
+
+# This is a deliberate difference from bc 6.7.6. When scale is 0, a
+# and b are integers, and b is less than 10^9 (one of that bc's
+# internal 9-digit limbs), its divmod(a, b, r[]) loses the signs:
+# divmod(-17, 5, r[]) gives 3 and r[0] = 2. bin/bc-experiment gives
+# the same results as a / b and a % b, -3 and -2.
+subtest 'divmod with negative integers matches / and %' => sub {
+	plan skip_all => 'bc 6.7.6 drops the signs in these cases'
+		if defined $ENV{BC_REFERENCE};
+	my @cases = (
+		[ '-17, 5',          "-3\n-2\n" ],
+		[ '17, -5',          "-3\n2\n" ],
+		[ '-17, -5',         "3\n-2\n" ],
+		[ '-1, 5',           "0\n-1\n" ],
+		[ '-5, 5',           "-1\n0\n" ],
+		[ '-17, 999999999',  "0\n-17\n" ],
+		[ '-1999999999, 999999999', "-2\n-1\n" ],
+		[ '-1000000000000000000000, 7', "-142857142857142857142\n-6\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $numbers, $output ) = @$case;
+		my( $a, $b ) = split /,\s*/, $numbers;
+		check_bc( "$a / $b; $a % $b\n", [], $output );
+		check_bc( "divmod($numbers, r[]); r[0]\n", [], $output );
+		}
+	};
 
 subtest 'functions that report options' => sub {
 	my @cases = (

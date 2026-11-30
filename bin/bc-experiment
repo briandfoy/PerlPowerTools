@@ -703,6 +703,17 @@ sub evaluate {
 		return $value->is_negative ? $value->negate : $value if $node->{name} eq 'abs';
 		return $N->new( $value->scale );
 		}
+	elsif( $type eq 'modexp' ) {
+		my( $base, $exponent, $modulus ) = map { $self->evaluate($_) } @{ $node->{arguments} };
+		return $base->modexp( $exponent, $modulus );
+		}
+	elsif( $type eq 'divmod' ) {
+		# the quotient and remainder are the same as / and % give
+		my( $dividend, $divisor ) = map { $self->evaluate($_) } @{ $node->{arguments} };
+		my $quotient = $dividend->div( $divisor, $self->{scale} );
+		$self->_array( $node->{array} )->{0} = $dividend->mod( $divisor, $self->{scale} );
+		return $quotient;
+		}
 	elsif( $type eq 'truncate' ) {
 		return $self->evaluate( $node->{operand} )->truncate;
 		}
@@ -1394,14 +1405,36 @@ sub _places {
 # hardware integer, which limits it to 64 bits.
 sub _to_integer {
 	my( $self ) = @_;
-	my $divisor = _pow10( $self->{scale} );
-	_math_error('non-integer number')
-		unless $self->{int}->copy->babs->bmod($divisor)->is_zero;
-
-	my $int = _truncated_div( $self->{int}->copy, $divisor );
+	my $int = $self->_whole;
 	_math_error('overflow: number cannot fit')
 		if $int->copy->babs->bcmp( Math::BigInt->new(2)->bpow(64) ) >= 0;
 	return $int;
+	}
+
+# The value as a Math::BigInt, which it has to be able to be: 2.0 is
+# fine, but 2.5 is an error.
+sub _whole {
+	my( $self ) = @_;
+	my $divisor = _pow10( $self->{scale} );
+	_math_error('non-integer number')
+		unless $self->{int}->copy->babs->bmod($divisor)->is_zero;
+	return _truncated_div( $self->{int}->copy, $divisor );
+	}
+
+# modexp(a, b, c) is a^b % c for integers, as bc works it out: the
+# result has the sign of a^b, whatever the sign of c, and is 1 when b
+# is 0, even if c is 1. Like bc, check for c = 0 first, then for a
+# negative b, and then for fractions.
+sub modexp {
+	my( $self, $exponent, $modulus ) = @_;
+	_math_error('divide by 0') if $modulus->is_zero;
+	_math_error('negative number') if $exponent->is_negative;
+	my( $base, $power, $mod ) = map { $_->_whole } $self, $exponent, $modulus;
+
+	return $self->new( 1, 0 ) if $power->is_zero;
+	my $result = $base->copy->babs->bmodpow( $power, $mod->babs );
+	$result->bneg if $base->is_neg and $power->is_odd;
+	return $self->new( $result, 0 );
 	}
 
 # Math::BigInt's bdiv rounds negative quotients differently in
@@ -1653,14 +1686,14 @@ our %KEYWORDS;
 BEGIN {
 	%KEYWORDS = (
 		( map { $_ => 'special' } qw(ibase obase scale last) ),
-		( map { $_ => 'builtin' } qw(sqrt length abs) ),
+		( map { $_ => 'builtin' } qw(sqrt length abs modexp divmod) ),
 		( map { $_ => 'nullary' } qw(
 			global_stacks leading_zero line_length maxibase maxobase maxscale
 			) ),
 		( map { $_ => 'reserved' } qw(
-			asciify auto break continue define divmod else for halt if
-			irand is_number is_string limits maxrand modexp print quit
-			rand read return seed stream while
+			asciify auto break continue define else for halt if irand
+			is_number is_string limits maxrand print quit rand read return
+			seed stream while
 			) ),
 		);
 	}
@@ -2472,35 +2505,65 @@ sub read_expression {
 	$self->_error('bad expression');
 	}
 
-# sqrt(E), length(E), abs(E), and scale(E). length can also take an
-# array, as in length(a[]).
+# sqrt(E), length(E), abs(E), scale(E), modexp(E, E, E), and
+# divmod(E, E, I[]). length can also take an array, as in length(a[]).
 sub _builtin {
 	my( $self, $name ) = @_;
+
+	if( $name eq 'modexp' ) {
+		return { type => 'modexp', arguments => [ $self->_arguments( 3, ')' ) ] };
+		}
+	if( $name eq 'divmod' ) {
+		my @arguments = $self->_arguments( 2, ',' );
+
+		# the array for the remainder has to be just NAME[]
+		my $array = $self->_peek;
+		$self->_error('bad token') unless $self->_is_variable_name($array);
+		$self->_next;
+		foreach my $op ( qw| [ ] ) | ) {
+			$self->_error('bad token') unless $self->_is_op( $self->_peek, $op );
+			$self->_next;
+			}
+		return { type => 'divmod', arguments => \@arguments, array => $array->{text} };
+		}
+
 	my $argument = $self->_parenthesized( array_ok => $name eq 'length' );
 	return { type => 'builtin', name => $name, argument => $argument };
 	}
 
-# The (E) after a built-in, if, or while. A newline inside the
-# parentheses makes bc report the error on the next line.
+# The (E) after a built-in, if, or while.
 sub _parenthesized {
 	my( $self, %args ) = @_;
+	my( $expression ) = $self->_arguments( 1, ')', %args );
+	return $expression;
+	}
+
+# The ( and COUNT expressions separated by commas, and the token END
+# after the last one. A newline inside the parentheses makes bc report
+# the error on the next line.
+sub _arguments {
+	my( $self, $count, $end, %args ) = @_;
 	$self->_error('bad token') unless $self->_is_op( $self->_peek, '(' );
 	$self->_next;
 	$self->{array_ok} = 1 if $args{array_ok};
 
-	my $token = $self->_peek;
-	$self->_error('empty expression') if $self->_is_op( $token, ')' );
-	$self->_error( 'bad expression', 1 ) if $token->{type} eq 'newline';
+	$self->_error('empty expression') if $self->_is_op( $self->_peek, ')' );
 
-	my $expression = $self->_expression;
+	my @expressions;
+	foreach my $i ( 1 .. $count ) {
+		$self->_error( 'bad expression', 1 ) if $self->_peek->{type} eq 'newline';
 
-	$token = $self->_peek;
-	$self->_error( 'bad token', 1 ) if $token->{type} eq 'newline';
-	$self->_error('bad token') if $token->{type} eq 'eof' or $self->_is_op( $token, ';' );
-	$self->_error('bad expression') unless $self->_is_op( $token, ')' );
-	$self->_next;
+		push @expressions, $self->_expression;
 
-	return $expression;
+		my $token = $self->_peek;
+		$self->_error( 'bad token', 1 ) if $token->{type} eq 'newline';
+		$self->_error('bad token') if $token->{type} eq 'eof' or $self->_is_op( $token, ';' );
+		$self->_error('bad expression')
+			unless $self->_is_op( $token, $i == $count ? $end : ',' );
+		$self->_next;
+		}
+
+	return @expressions;
 	}
 
 sub _starts_operand {

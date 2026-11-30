@@ -1,0 +1,14 @@
+/* modexp(a, b, c) is a^b % c, without making a^b first */
+modexp(2, 10, 1000)
+modexp(7, 222, 1000000007)
+modexp(-2, 3, 5)
+
+/* divmod(a, b, r[]) is a / b, and puts a % b in r[0] */
+divmod(17, 5, r[])
+r[0]
+scale = 2
+divmod(10, 3, r[])
+r[0]
+
+/* the numbers for modexp have to be integers */
+modexp(2.5, 3, 5)
