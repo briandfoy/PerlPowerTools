@@ -2,7 +2,6 @@ use strict;
 use warnings;
 
 use File::Basename qw(basename);
-use File::Spec::Functions qw(catfile);
 use Test::More;
 
 require './t/lib/common.pl';
@@ -11,16 +10,21 @@ require './t/lib/common.pl';
 # the expected output. An optional NAME.args file has command-line
 # arguments to put before NAME.bc, one per line, and an optional
 # NAME.env file has KEY=VALUE environment settings, one per line.
+#
+# So that this works on Windows too, the paths use / (which Perl
+# accepts there), because the expected parse errors include the path
+# as bin/bc-experiment got it, and line endings are compared as \n,
+# because Windows Perl prints \r\n.
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 
 my $program = 'bin/bc-experiment';
-my $dir     = catfile( qw(t data bc-experiment) );
+my $dir     = 't/data/bc-experiment';
 
 sanity_test($program);
 
-my @inputs = sort glob( catfile( $dir, '*.bc' ) );
+my @inputs = sort glob( "$dir/*.bc" );
 ok scalar @inputs, "found input files in $dir";
 
 foreach my $input ( @inputs ) {
@@ -31,7 +35,7 @@ foreach my $input ( @inputs ) {
 		foreach my $stream ( qw(stdout stderr) ) {
 			my $file = "$base.$stream.txt";
 			ok -e $file, "$file exists" or return;
-			$expected{$stream} = slurp( $file );
+			$expected{$stream} = newlines( slurp( $file ) );
 			}
 
 		my @args = lines("$base.args");
@@ -39,8 +43,8 @@ foreach my $input ( @inputs ) {
 		local @ENV{ keys %env } = values %env;
 
 		my $r = run_command( $program, [ @args, $input ], '' );
-		is $r->{stdout}, $expected{stdout}, 'stdout matches';
-		is $r->{stderr}, $expected{stderr}, 'stderr matches';
+		is newlines( $r->{stdout} ), $expected{stdout}, 'stdout matches';
+		is newlines( $r->{stderr} ), $expected{stderr}, 'stderr matches';
 		};
 	}
 
@@ -54,6 +58,14 @@ sub lines {
 	open my $fh, '<', $file or die "Could not open <$file>: $!";
 	chomp( my @lines = <$fh> );
 	return @lines;
+	}
+
+# TEXT with \r\n line endings turned into \n.
+sub newlines {
+	my( $text ) = @_;
+	$text = '' unless defined $text;
+	$text =~ s/\r\n/\n/g;
+	return $text;
 	}
 
 sub slurp {
