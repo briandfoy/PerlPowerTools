@@ -220,20 +220,31 @@ sub process_source {
 	$self->debug( "reading $source->{name}" );
 	my $fh = $self->open_source($source);
 
+	# Like bc, read a file all at once, but standard input and -e text a
+	# line at a time. That matters because a statement runs only after
+	# the token after it is read (see feed).
+	if( $source->{type} eq 'file' ) {
+		my $text = do { local $/; <$fh> };
+		my $status = $self->_feed_source( $source,
+			( defined $text ? $text : '' ), 1, 'final' );
+		close $fh;
+		return defined $status ? $status : EX_SUCCESS;
+		}
+
 	# All the -e expressions count as one source, <exprs>, so their
 	# line numbers continue from one expression to the next.
 	my $line_number = $source->{type} eq 'expression' ? $self->{exprs_line} : 0;
 
 	while( defined( my $line = <$fh> ) ) {
 		$line_number++;
-		my $status = $self->_feed_source( $line, $source->{name}, $line_number );
+		my $status = $self->_feed_source( $source, $line, $line_number );
 		return $status if defined $status;
 		}
 
 	# The end of the source finishes anything still waiting, such as
 	# an if that might have had an else. An if does not continue into
 	# the next source.
-	my $status = $self->_feed_source( '', $source->{name}, $line_number + 1, 'final' );
+	my $status = $self->_feed_source( $source, '', $line_number + 1, 'final' );
 	return $status if defined $status;
 
 	$self->{exprs_line} = $line_number if $source->{type} eq 'expression';
@@ -242,18 +253,21 @@ sub process_source {
 	return EX_SUCCESS;
 	}
 
-# Feed TEXT and report any error. Returns the exit status if bc should
-# stop, and undef to keep going.
+# Feed TEXT from SOURCE and report any error. Returns the exit status
+# if bc should stop, and undef to keep going. Like bc, interactive
+# mode recovers only from errors in standard input; an error in a file
+# or -e text still stops bc.
 sub _feed_source {
-	my( $self, $text, $name, $line, $final ) = @_;
-	return if eval { $self->feed( $text, $name, $line, $final ); 1 };
+	my( $self, $source, $text, $line, $final ) = @_;
+	return if eval { $self->feed( $text, $source->{name}, $line, $final ); 1 };
 	my $caught = $@;
 
 	die $caught if ref $caught and eval { $caught->isa('PerlPowerTools::bc::Quit') };
 
 	my $error = $self->_as_error($caught);
 	$self->error( $error->as_string );
-	return $error->status if $error->is_fatal or ! $self->{interactive};
+	return $error->status
+		if $error->is_fatal or ! $self->{interactive} or $source->{type} ne 'stdin';
 	return;
 	}
 
@@ -309,16 +323,30 @@ sub feed {
 			}
 		};
 
+	my $incomplete = sub {
+		my( $error ) = @_;
+		return( ref $error and eval { $error->isa('PerlPowerTools::bc::Parser::Incomplete') } );
+		};
+
+	# Like bc, run a statement only after reading the token after it.
+	# If that token is bad, the statement does not run. If it goes on
+	# into text that has not arrived yet, the statement runs and the
+	# rest waits.
 	my $ok = eval {
 		while( defined( my $statement = $parser->next_statement ) ) {
+			my $looked = eval { $parser->look_ahead; 1 };
+			my $ahead_error = $@;
+			die $ahead_error unless $looked or $incomplete->($ahead_error);
+
 			$print_limits->();
 			$self->execute($statement);
+			die $ahead_error unless $looked;
 			}
 		1;
 		};
 	my $error = $@;
 
-	if( ! $ok and ref $error and eval { $error->isa('PerlPowerTools::bc::Parser::Incomplete') } ) {
+	if( ! $ok and $incomplete->($error) ) {
 		( $self->{buffer}, $self->{buffer_line} ) = $parser->unparsed;
 		return 1;
 		}
@@ -1554,6 +1582,19 @@ sub unparsed {
 	my( $self ) = @_;
 	my( $pos, $line ) = @{ $self->{boundary} };
 	return ( substr( $self->{text}, $pos ), $line );
+	}
+
+# Read the token after the statement just parsed, which is where the
+# next statement starts. A bad token dies with its error, and a token
+# that goes on past the end of the text dies with an Incomplete.
+sub look_ahead {
+	my( $self ) = @_;
+	$self->{in_statement} = 0;
+	$self->{boundary} = @{ $self->{ahead} }
+		? [ $self->{ahead}[0]{start}, $self->{ahead}[0]{line} ]
+		: [ $self->{pos}, $self->{line} ];
+	$self->_peek;
+	return;
 	}
 
 # Returns the next statement, or undef at the end of the text.

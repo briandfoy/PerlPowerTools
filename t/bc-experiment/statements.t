@@ -261,6 +261,34 @@ my @tables = (
 
 run_tables( @tables );
 
+# bc runs a statement only after it reads the token after it. If that
+# token is bad, the statement does not run. A file is read all at
+# once, but standard input and -e text a line at a time, so the next
+# token might be on a line that has not arrived yet; then the
+# statement runs first.
+subtest 'when statements run' => sub {
+	check_bc( "5; _\n",                 [], '',     parse_error(q(bad character '_')), 2 );
+	check_bc( "5\n_\n",                 [], "5\n",  parse_error( q(bad character '_'), 2 ), 2 );
+	check_bc( "5; \"abc\ndef\"\n6\n",   [], "5\nabc\ndef6\n" );
+	check_bc( "5; /* abc\ndef */ 6\n",  [], "5\n6\n" );
+	check_bc( "5; {\n6 }\n",            [], "5\n6\n" );
+
+	check_bc( '', [ '-e', '5; _' ],  '',
+		parse_error( q(bad character '_'), 1, '<exprs>' ), 2 );
+	check_bc( '', [ '-e', "5\n_" ],  "5\n",
+		parse_error( q(bad character '_'), 2, '<exprs>' ), 2 );
+	check_bc( '', [ '-e', '5', '-e', '_' ], "5\n",
+		parse_error( q(bad character '_'), 2, '<exprs>' ), 2 );
+
+	my $lookahead = catfile( $dir, 'error_bad_token_next.bc' );
+	check_bc( '', [ $lookahead ], '',
+		parse_error( q(bad character '_'), 4, $lookahead ), 2 );
+
+	# interactive mode recovers from errors in standard input only
+	my $divide = catfile( $dir, 'error_divide_by_zero.bc' );
+	check_bc( "7\n", [ '-i', $divide ], '', math_error('divide by 0'), 1 );
+	};
+
 subtest 'statements that wait for more input' => sub {
 	check_bc( "if (1) 2\n", [ '-i' ], "2\n" );
 	check_bc( "if (0) 2\nelse 3\n", [ '-i' ], "3\n" );

@@ -184,10 +184,16 @@ subtest 'errors and interactive mode' => sub {
 	my @read = $r->{error} =~ m/^debug: reading (.+)$/mg;
 	is_deeply \@read, [ $junk ], 'stops at the error when not interactive';
 
+	# Like /usr/bin/bc, interactive mode recovers only from errors in
+	# standard input. An error in a file still stops bc.
 	$r = run_bc( '', '-i', $junk, $empty_1 );
-	is $r->{rc}, 0, 'interactive mode returns 0 after a parse error';
+	is $r->{rc}, 2, 'a parse error in a file returns 2 even when interactive';
 	@read = $r->{error} =~ m/^debug: reading (.+)$/mg;
-	is_deeply \@read, [ $junk, $empty_1, '<stdin>' ], 'keeps going when interactive';
+	is_deeply \@read, [ $junk ], 'stops at an error in a file even when interactive';
+
+	$r = run_bc( "1 2\n5\n", '-i' );
+	is $r->{rc}, 0, 'interactive mode returns 0 after a parse error in stdin';
+	is $r->{output}, "5\n", 'keeps going after an error in stdin when interactive';
 	};
 
 subtest 'debug output' => sub {
