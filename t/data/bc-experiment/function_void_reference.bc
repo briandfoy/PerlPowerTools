@@ -1,0 +1,25 @@
+/* a void function returns nothing, so calling it prints nothing */
+define void show(x) {
+	print "value: ", x, "\n"
+}
+show(42)
+
+/* *a[] passes the array itself, so changes stay after the call */
+define void fill(*a[], n) {
+	auto i
+	for (i = 0; i < n; i++) a[i] = i * i
+}
+fill(squares[], 5)
+squares[4]
+length(squares[])
+
+/* a[] passes a copy, so changes go away */
+define double(a[]) {
+	a[1] = a[1] * 2
+	return a[1]
+}
+double(squares[])
+squares[1]
+
+/* a void value can't be part of an expression */
+x = show(1)

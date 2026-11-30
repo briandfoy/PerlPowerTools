@@ -37,6 +37,7 @@ my %message = (
 	for      => 'POSIX requires all 3 parts of a for loop to be non-empty',
 	return   => 'POSIX requires parentheses around return expressions',
 	brace    => 'POSIX requires the left brace be on the same line as the function header',
+	reference => q(POSIX does not allow array references as function parameters),
 	);
 
 sub posix {
@@ -78,6 +79,8 @@ subtest 'standard mode errors' => sub {
 		[ 'for (i=0;;i++) break',                posix('for') ],
 		[ 'define f() { return 1 }',             posix('return') ],
 		[ "define f()\n{ return (1) }",          posix('brace') ],
+		[ q(define f(*a[]) { return (1) }),         posix(q(reference)) ],
+		[ q(define void f() { }),                   posix( name => q(void) ) ],
 		[ "1 # c\n2",                            posix('comment') ],
 		);
 	foreach my $case ( @cases ) {
@@ -111,6 +114,7 @@ subtest 'allowed in standard mode' => sub {
 		[ '1@2',                                 "1.00\n" ],
 		[ '1<<2; 1>>2',                          "100\n.01\n" ],
 		[ 'x<<=2; x>>=2; x@=2; x',               "0\n" ],
+		[ q(length(a[])),                           "1\n" ],
 		);
 	foreach my $case ( @cases ) {
 		my( $input, $output ) = @$case;
@@ -144,6 +148,7 @@ subtest 'warnings' => sub {
 			warning( posix( name => 'ab' ), 1 ) . warning( posix('comment'), 2 )
 			. warning( posix( name => 'ab' ), 3 ) ],
 		[ "define f()\n{ return (1) }\nf()", "1\n", warning( posix('brace'), 1 ) ],
+		[ q(define f(*a[]) { return (1) }), q(), warning( posix(q(reference)) ) ],
 		[ "define ab()\n{ return 1 }",  '',
 			warning( posix( name => 'ab' ), 1 ) . warning( posix('brace'), 1 )
 			. warning( posix('return'), 2 ) ],
@@ -152,6 +157,13 @@ subtest 'warnings' => sub {
 		my( $input, $output, $error ) = @$case;
 		check_bc( "$input\n", [ '-w' ], $output, $error, 0 );
 		}
+	};
+
+# void is special only when extensions are allowed, so -w warns about
+# the long name and then define void f() is a bad definition.
+subtest 'no void functions with -w' => sub {
+	check_bc( "define void f() { }\n", [ '-w' ], '',
+		warning( posix( name => 'void' ) ) . parse_error('bad function definition'), 2 );
 	};
 
 subtest '-s wins over -w, and POSIXLY_CORRECT means -s' => sub {

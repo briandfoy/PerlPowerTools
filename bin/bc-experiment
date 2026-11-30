@@ -28,6 +28,11 @@ use constant EX_PARSE   => 2;
 use constant EX_RUNTIME => 3;
 use constant EX_FATAL   => 4;
 
+# What a call to a void function returns. Only a statement that is
+# nothing but the call, or the first or last part of a for loop, can
+# use it.
+use constant VOID => bless {}, 'PerlPowerTools::bc::Void';
+
 # The values that ibase and obase may have
 our %SPECIAL_RANGE = ( ibase => [ 2, 36 ], obase => [ 0, 1000000000 ] );
 
@@ -431,7 +436,9 @@ sub execute {
 	my $type = $statement->{type};
 
 	if( $type eq 'expression' ) {
-		my $value = $self->evaluate( $statement->{expression} );
+		# a call to a void function prints nothing, and leaves last alone
+		my $value = $self->evaluate( $statement->{expression}, 'void' );
+		return if ref $value eq ref VOID;
 		if( $statement->{print} ) {
 			$self->_print_value( $value, newline => 1 );
 			$self->{last} = $value;
@@ -473,7 +480,7 @@ sub execute {
 		}
 	elsif( $type eq 'for' ) {
 		# continue goes on to the update expression
-		$self->evaluate( $statement->{init} ) if defined $statement->{init};
+		$self->evaluate( $statement->{init}, 'void' ) if defined $statement->{init};
 		while( 1 ) {
 			last if defined $statement->{condition}
 				and $self->evaluate( $statement->{condition} )->is_zero;
@@ -482,7 +489,7 @@ sub execute {
 				last if $signal eq 'break';
 				return $signal;
 				}
-			$self->evaluate( $statement->{update} ) if defined $statement->{update};
+			$self->evaluate( $statement->{update}, 'void' ) if defined $statement->{update};
 			}
 		}
 	elsif( $type eq 'break' or $type eq 'continue' ) {
@@ -557,31 +564,45 @@ sub load_math_library {
 sub _call {
 	my( $self, $node ) = @_;
 	my $name = $node->{name};
+
+	# Like bc, evaluate all of the arguments first, left to right, and
+	# only then look for the function and count its parameters. An
+	# array argument, a[], stays a name until it is bound.
+	my @arguments = map {
+		$_->{type} eq 'array_ref' ? $_ : $self->evaluate( $_, 'void' )
+		} @{ $node->{arguments} };
+
 	my $function = $self->{functions}{$name}
 		or die $self->_error( runtime => "undefined function: $name()" );
 
-	my @arguments = @{ $node->{arguments} };
-	my @params    = @{ $function->{params} };
+	my @params = @{ $function->{params} };
 	die $self->_error( runtime => sprintf 'wrong number of parameters; need %d, have %d',
 		scalar @params, scalar @arguments )
 		unless @params == @arguments;
 
-	# Arguments are evaluated left to right, before any locals exist.
+	# Then check each parameter, from the last to the first, as bc
+	# does. An array parameter gets a copy of the array, and a reference
+	# gets the array itself, which is the caller's at this point,
+	# before any of this call's locals exist.
 	my @values;
-	foreach my $i ( 0 .. $#params ) {
+	foreach my $i ( reverse 0 .. $#params ) {
 		my( $param, $argument ) = ( $params[$i], $arguments[$i] );
-		if( $param->{array} ) {
-			die $self->_error( runtime => 'variable or array element is the wrong type' )
-				unless $argument->{type} eq 'array_ref';
-			push @values, { %{ $self->_array( $argument->{name} ) } };
-			}
-		else {
-			push @values, $self->evaluate($argument);
-			}
+		die $self->_error( runtime => 'cannot use a void value in an expression' )
+			if ref $argument eq ref VOID;
+		my $is_array = ref $argument eq ref {} ? 1 : 0;
+		die $self->_error( runtime => 'variable or array element is the wrong type' )
+			unless $is_array == ( $param->{array} ? 1 : 0 );
+
+		$values[$i] = ! $is_array ? $argument
+			: $param->{reference} ? $self->_array( $argument->{name} )
+			: { %{ $self->_array( $argument->{name} ) } };
 		}
 
+	# bc binds the parameters from the last to the first, so when two
+	# have the same name, as in f(*a[], a[]), the first one wins. The
+	# autos come after them and win over both.
 	my @locals = (
-		( map { [ $params[$_], $values[$_] ] } 0 .. $#params ),
+		( map { [ $params[$_], $values[$_] ] } reverse 0 .. $#params ),
 		( map { [ $_, ( $_->{array} ? {} : PerlPowerTools::bc::Number->new(0) ) ] }
 			@{ $function->{autos} } ),
 		);
@@ -611,6 +632,7 @@ sub _call {
 		}
 
 	die $error if $error;
+	return VOID if $function->{void};
 	return( ( ref $signal eq ref {} ) ? $signal->{return} : PerlPowerTools::bc::Number->new(0) );
 	}
 
@@ -633,8 +655,10 @@ sub _unescape {
 	return $text;
 	}
 
+# The value of the expression NODE. With ALLOW_VOID, a call to a void
+# function gives VOID; otherwise that is an error, after the call.
 sub evaluate {
-	my( $self, $node ) = @_;
+	my( $self, $node, $allow_void ) = @_;
 	my $type = $node->{type};
 	my $N = 'PerlPowerTools::bc::Number';
 
@@ -645,7 +669,10 @@ sub evaluate {
 		return $self->_get( $self->_lvalue($node) );
 		}
 	elsif( $type eq 'call' ) {
-		return $self->_call($node);
+		my $value = $self->_call($node);
+		die $self->_error( runtime => 'cannot use a void value in an expression' )
+			if ref $value eq ref VOID and ! $allow_void;
+		return $value;
 		}
 	elsif( $type eq 'read' ) {
 		return $self->_read;
@@ -664,7 +691,13 @@ sub evaluate {
 		return $self->_binary( $node->{op}, $left, $right );
 		}
 	elsif( $type eq 'builtin' ) {
-		my $value = $self->evaluate( $node->{argument} );
+		# length(a[]) is one more than the largest index used, and at
+		# least 1
+		my $argument = $node->{argument};
+		return $N->new( $self->_array( $argument->{name} )->{length} || 1 )
+			if $node->{name} eq 'length' and $argument->{type} eq 'array_ref';
+
+		my $value = $self->evaluate($argument);
 		return $value->sqrt( $self->{scale} ) if $node->{name} eq 'sqrt';
 		return $N->new( $value->length )       if $node->{name} eq 'length';
 		return $value->is_negative ? $value->negate : $value if $node->{name} eq 'abs';
@@ -747,8 +780,12 @@ sub _lvalue {
 	return { type => $type, name => $node->{name} }
 		if $type eq 'variable' or $type eq 'special';
 
+	# Like bc, using an element, even just to read it, makes the array
+	# long enough to have it, which length(a[]) shows.
 	if( $type eq 'element' ) {
 		my $index = $self->evaluate( $node->{index} )->truncated_integer;
+		my $array = $self->_array( $node->{name} );
+		$array->{length} = $index + 1 if $index >= ( $array->{length} || 1 );
 		return { type => 'element', name => $node->{name}, index => $index };
 		}
 
@@ -1658,7 +1695,7 @@ sub new {
 		ahead         => [],
 		previous      => { type => 'start' },
 		loop_depth    => 0,
-		call_depth    => 0,
+		array_ok      => 0,
 		in_function   => 0,
 		in_condition  => 0,
 		in_statement  => 0,
@@ -1868,6 +1905,18 @@ sub _define {
 	my( $self ) = @_;
 	$self->_next;
 
+	# define void f() makes a function with no value. void is special
+	# only right here, and only when extensions are allowed; otherwise
+	# it's an ordinary name, so define void() defines a function named
+	# void.
+	my $void = 0;
+	my $token = $self->_peek;
+	if( ! $self->{posix} and $self->_is_word( $token, 'void' ) ) {
+		$self->_next;
+		if( $self->_is_op( $self->_peek, '(' ) ) { $self->_unread($token) }
+		else                                      { $void = 1 }
+		}
+
 	my $name = $self->_peek;
 	$self->_error('bad function definition') unless $self->_is_variable_name($name);
 	$self->_next;
@@ -1878,7 +1927,7 @@ sub _define {
 	my @params;
 	unless( $self->_is_op( $self->_peek, ')' ) ) {
 		while( 1 ) {
-			push @params, $self->_declaration( 'bad function definition', \%seen );
+			push @params, $self->_declaration( 'bad function definition', \%seen, 'references' );
 			my $token = $self->_peek;
 			$self->_error('bad function definition') unless $self->_is_op( $token, ')', ',' );
 			$self->_next;
@@ -1920,8 +1969,9 @@ sub _define {
 				or $token->{type} eq 'eof';
 		}
 
-	local $self->{in_function} = 1;
-	local $self->{loop_depth}  = 0;
+	local $self->{in_function}   = 1;
+	local $self->{void_function} = $void ? $name->{text} : undef;
+	local $self->{loop_depth}    = 0;
 
 	my @statements;
 	while( 1 ) {
@@ -1941,6 +1991,7 @@ sub _define {
 	return {
 		type   => 'define',
 		name   => $name->{text},
+		void   => $void,
 		params => \@params,
 		autos  => \@autos,
 		body   => \@statements,
@@ -1948,8 +1999,20 @@ sub _define {
 	}
 
 # A parameter or auto: a name, or a name with [] for an array.
+#
+# With REFERENCES, for parameters, it can also be a reference to an
+# array, as in *a[]. A reference doesn't clash with an array of the
+# same name.
 sub _declaration {
-	my( $self, $message, $seen ) = @_;
+	my( $self, $message, $seen, $references ) = @_;
+
+	my $reference = 0;
+	if( $references and $self->_is_op( $self->_peek, '*' ) ) {
+		$self->_posix( 'POSIX does not allow array references as function parameters',
+			$self->_peek->{line} );
+		$self->_next;
+		$reference = 1;
+		}
 
 	my $token = $self->_peek;
 	$self->_error($message) unless $self->_is_variable_name($token);
@@ -1962,12 +2025,15 @@ sub _declaration {
 		$self->_next;
 		$array = 1;
 		}
+	elsif( $reference ) {
+		$self->_error("var cannot be a reference: $token->{text}");
+		}
 
-	my $key = $token->{text} . ( $array ? '[]' : '' );
+	my $key = ( $reference ? '*' : '' ) . $token->{text} . ( $array ? '[]' : '' );
 	$self->_error( qq(function parameter or auto "$token->{text}" already exists) )
 		if $seen->{$key}++;
 
-	return { name => $token->{text}, array => $array };
+	return { name => $token->{text}, array => $array, reference => $reference };
 	}
 
 # return, return (), return (E), or return E
@@ -1991,9 +2057,12 @@ sub _return {
 			}
 		$self->_unread($token);
 		}
-	else {
-		$self->_posix( 'POSIX requires parentheses around return expressions', $token->{line} );
-		}
+
+	$self->_error("cannot return a value from void function: $self->{void_function}()")
+		if defined $self->{void_function};
+
+	$self->_posix( 'POSIX requires parentheses around return expressions', $token->{line} )
+		unless $self->_is_op( $token, '(' );
 
 	my $value = $self->_expression;
 	$self->_end_statement( 'expression', %context );
@@ -2235,7 +2304,8 @@ sub _postfix {
 			next;
 			}
 
-		$self->_error('bad token') if _before_truncation($previous)->{type} eq 'number';
+		$self->_error('bad token') if _before_truncation($previous)->{type} eq 'number'
+			or $node->{type} eq 'array_ref';
 		$self->_error($BAD_ASSIGNMENT) unless $self->_ends_named($previous);
 		my $op = $self->_next->{text};
 		$node = { type => 'incdec', op => $op, prefix => 0, target => $node };
@@ -2256,6 +2326,7 @@ sub _primary {
 		my $kind = $KEYWORDS{ $token->{text} } || 'variable';
 		return $self->_read_call if $token->{text} eq 'read';
 		$self->_error('bad expression') if $kind eq 'reserved';
+		my $array_ok = $self->{array_ok};
 		$self->_next;
 
 		if( $kind eq 'builtin' or ( $token->{text} eq 'scale' and $self->_is_op( $self->_peek, '(' ) ) ) {
@@ -2270,7 +2341,7 @@ sub _primary {
 			}
 		if( $kind eq 'variable' ) {
 			return $self->_call( $token->{text} ) if $self->_is_op( $self->_peek, '(' );
-			return $self->_element( $token->{text} ) if $self->_is_op( $self->_peek, '[' );
+			return $self->_element( $token->{text}, $array_ok ) if $self->_is_op( $self->_peek, '[' );
 			}
 		return { type => $kind, name => $token->{text} };
 		}
@@ -2293,7 +2364,11 @@ sub _primary {
 		$self->_error('bad token') unless $self->_is_named_token($target);
 		$self->_next;
 
+		# a call, as in ++f() or ++scale(x), can't be incremented
 		my $kind = $KEYWORDS{ $target->{text} } || 'variable';
+		$self->_error('bad token')
+			if ( $kind eq 'variable' or $target->{text} eq 'scale' )
+				and $self->_is_op( $self->_peek, '(' );
 		my $node = ( $kind eq 'variable' and $self->_is_op( $self->_peek, '[' ) )
 			? $self->_element( $target->{text} )
 			: { type => $kind, name => $target->{text} };
@@ -2306,16 +2381,17 @@ sub _primary {
 	$self->_error('bad expression');
 	}
 
-# NAME[E], or NAME[] for a whole array, which is only allowed among the
-# arguments of a function call.
+# NAME[E], or NAME[] for a whole array, which is only allowed at the
+# start of an argument of a function call or of length().
 sub _element {
-	my( $self, $name ) = @_;
+	my( $self, $name, $array_ok ) = @_;
 	$self->_next;
 
+	# a whole array, a[], which ARRAY_OK says can be here
 	my $token = $self->_peek;
 	if( $self->_is_op( $token, ']' ) ) {
-		$self->_error('bad expression') unless $self->{call_depth};
-		$self->_next;
+		$self->_error('bad expression') unless $array_ok;
+		$self->_next->{whole_array} = 1;
 		return { type => 'array_ref', name => $name };
 		}
 	$self->_error( 'bad expression', 1 ) if $token->{type} eq 'newline';
@@ -2336,8 +2412,6 @@ sub _call {
 	my( $self, $name ) = @_;
 	$self->_next;
 
-	local $self->{call_depth} = $self->{call_depth} + 1;
-
 	my @arguments;
 	if( $self->_is_op( $self->_peek, ')' ) ) {
 		$self->_next;
@@ -2345,6 +2419,7 @@ sub _call {
 		}
 
 	while( 1 ) {
+		$self->{array_ok} = 1;
 		push @arguments, $self->_expression;
 
 		my $token = $self->_peek;
@@ -2397,18 +2472,21 @@ sub read_expression {
 	$self->_error('bad expression');
 	}
 
-# sqrt(E), length(E), abs(E), and scale(E).
+# sqrt(E), length(E), abs(E), and scale(E). length can also take an
+# array, as in length(a[]).
 sub _builtin {
 	my( $self, $name ) = @_;
-	return { type => 'builtin', name => $name, argument => $self->_parenthesized };
+	my $argument = $self->_parenthesized( array_ok => $name eq 'length' );
+	return { type => 'builtin', name => $name, argument => $argument };
 	}
 
 # The (E) after a built-in, if, or while. A newline inside the
 # parentheses makes bc report the error on the next line.
 sub _parenthesized {
-	my( $self ) = @_;
+	my( $self, %args ) = @_;
 	$self->_error('bad token') unless $self->_is_op( $self->_peek, '(' );
 	$self->_next;
+	$self->{array_ok} = 1 if $args{array_ok};
 
 	my $token = $self->_peek;
 	$self->_error('empty expression') if $self->_is_op( $token, ')' );
@@ -2472,7 +2550,8 @@ sub _assignable {
 # variable, ibase, obase, scale, or the ] of an array element.
 sub _ends_named {
 	my( $self, $token ) = @_;
-	return( $self->_is_named_token($token) or $self->_is_op( $token, ']' ) );
+	return( $self->_is_named_token($token)
+		or ( $self->_is_op( $token, ']' ) and ! $token->{whole_array} ) );
 	}
 
 sub _is_terminator {
@@ -2529,6 +2608,11 @@ sub _next {
 	my $token = $self->_peek;
 	shift @{ $self->{ahead} };
 	$self->{previous} = $token;
+
+	# a[] has to start a call argument or the argument of length(),
+	# maybe inside more parentheses, so anything else ends the chance
+	$self->{array_ok} = 0 unless $self->_is_op( $token, '(' );
+
 	return $token;
 	}
 
