@@ -3380,10 +3380,33 @@ bc-experiment - an arbitrary precision calculator language
 
 =head1 DESCRIPTION
 
-This is an experimental rewrite of PerlPowerTools' F<bin/bc>, which
-aims to act like the bc that ships with FreeBSD and macOS (Gavin D.
-Howard's bc). So far it only processes its command-line options and
-finds its input; it does not yet understand the bc language.
+This is an experimental rewrite of PerlPowerTools' F<bin/bc>. It aims
+to act like the bc that ships with FreeBSD and macOS, Gavin D.
+Howard's bc 6.7.6, down to its output, its error messages, and its
+exit status, so that bc's manual describes this program too.
+
+It handles all of POSIX bc, and that bc's extensions to the language,
+such as strings as values, void functions, array references, the
+C<$>, C<@>, C<E<lt>E<lt>>, and C<E<gt>E<gt>> operators, scientific and
+engineering notation, and pseudo-random numbers, along with its
+command-line options. C<-l> loads the standard math library, but not
+yet the extended one, and the environment variables other than those
+listed in L</ENVIRONMENT> don't do anything yet. There is no prompt or
+line editing, so C<-P> and C<-R> don't do anything either.
+
+It differs from that bc on purpose in two places:
+
+=over 4
+
+=item * After an error inside a function in interactive mode, it
+removes the function's parameters and autos. bc 6.7.6 leaves them in
+place of the globals.
+
+=item * C<divmod(a, b, r[])> always gives the same results as C<a / b>
+and C<a % b>. bc 6.7.6 drops the signs when C<scale> is 0, C<a> and
+C<b> are integers, and C<b> is less than 10^9.
+
+=back
 
 =head1 ENVIRONMENT
 
