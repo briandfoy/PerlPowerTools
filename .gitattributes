@@ -2,3 +2,6 @@
 *.t linguist-language=Perl
 *.pl linguist-language=Perl
 *.pm linguist-language=Perl
+
+# bc-experiment's expected output is compared byte for byte
+t/data/bc-experiment/** text eol=lf
