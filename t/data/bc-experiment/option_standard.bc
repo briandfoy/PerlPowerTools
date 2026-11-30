@@ -1,0 +1,6 @@
+/* POSIX bc is fine under -s ... */
+x = 3
+x * 2
+
+/* ... but not an extension, such as a long name */
+y = total

@@ -91,6 +91,12 @@ sub _run {
 
 	$self->load_math_library if $options->{mathlib};
 
+	# -s (or POSIXLY_CORRECT) makes extensions to POSIX bc errors, and
+	# -w makes them warnings. -s wins.
+	$self->{posix} = ( $options->{standard} or exists $ENV{POSIXLY_CORRECT} ) ? 'error'
+		: $options->{warn} ? 'warn'
+		: undef;
+
 	foreach my $source ( @$sources ) {
 		my $status = $self->process_source($source);
 		return $status if $status;
@@ -288,12 +294,19 @@ sub feed {
 	return 1 unless length $self->{buffer};
 
 	my $parser = PerlPowerTools::bc::Parser->new(
-		$self->{buffer}, $name, $self->{buffer_line}, $final );
+		$self->{buffer}, $name, $self->{buffer_line}, $final, $self->{posix} );
 
-	# limits prints when bc parses it, which here means as soon as the
-	# statement it is in is parsed, or fails to parse.
+	# limits and -w warnings show when bc parses them, which here means
+	# as soon as the statement they are in is parsed, or fails to parse.
 	my $print_limits = sub {
-		$self->print_limits for 1 .. $parser->take_limits;
+		foreach my $notice ( $parser->take_notices ) {
+			if( $notice->{limits} ) {
+				$self->print_limits;
+				}
+			else {
+				$self->error( "\nWarning: $notice->{warning}\n    $notice->{location}\n\n" );
+				}
+			}
 		};
 
 	my $ok = eval {
@@ -436,7 +449,7 @@ sub _read {
 	my $line = <$fh>;
 	die $self->_error( runtime => 'bad read() expression' ) unless defined $line;
 
-	my $expression = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final' )
+	my $expression = PerlPowerTools::bc::Parser->new( $line, '<stdin>', 1, 'final', $self->{posix} )
 		->read_expression;
 
 	push @{ $self->{calls} }, '(read)';
@@ -1482,31 +1495,58 @@ BEGIN {
 		);
 	}
 
+# Keywords that POSIX bc has. The others are extensions.
+our %POSIX_KEYWORDS;
+BEGIN {
+	%POSIX_KEYWORDS = map { $_ => 1 } qw(
+		auto break define for ibase if length obase quit return scale
+		sqrt while
+		);
+	}
+
+# POSIX is undef, 'warn' for -w, or 'error' for -s, and says what to do
+# about extensions to POSIX bc.
 sub new {
-	my( $class, $text, $name, $line, $final ) = @_;
+	my( $class, $text, $name, $line, $final, $posix ) = @_;
 	return bless {
 		text          => $text,
 		name          => $name,
 		line          => $line,
 		final         => $final,
+		posix         => $posix,
 		pos           => 0,
 		ahead         => [],
 		previous      => { type => 'start' },
 		loop_depth    => 0,
 		call_depth    => 0,
 		in_function   => 0,
+		in_condition  => 0,
 		in_statement  => 0,
+		notices       => [],
 		boundary      => [ 0, $line ],
 		}, $class;
 	}
 
-# How many limits statements the statement being parsed has, which
-# then resets to 0 so they print only once.
-sub take_limits {
+# What the statement being parsed has to show before it runs: { limits
+# => 1 } for each limits statement and { warning => MESSAGE, location
+# => NAME:LINE } for each -w warning, in the order the parser found
+# them. Taking them clears them, so they show only once.
+sub take_notices {
 	my( $self ) = @_;
-	my $count = $self->{limits} || 0;
-	$self->{limits} = 0;
-	return $count;
+	my @notices = @{ $self->{notices} };
+	$self->{notices} = [];
+	return @notices;
+	}
+
+# An extension to POSIX bc at LINE: a parse error with -s, a warning
+# with -w, and nothing otherwise.
+sub _posix {
+	my( $self, $message, $line ) = @_;
+	return unless $self->{posix};
+	$line = $self->{line} unless defined $line;
+	$self->_error_at( $message, $line ) if $self->{posix} eq 'error';
+	push @{ $self->{notices} },
+		{ warning => $message, location => "$self->{name}:$line" };
 	}
 
 # The text after the last complete statement, and its line number.
@@ -1521,7 +1561,6 @@ sub next_statement {
 	my( $self ) = @_;
 
 	$self->{in_statement} = 0;
-	$self->{limits}       = 0;
 	$self->{boundary} = @{ $self->{ahead} }
 		? [ $self->{ahead}[0]{start}, $self->{ahead}[0]{line} ]
 		: [ $self->{pos}, $self->{line} ];
@@ -1587,7 +1626,7 @@ sub _statement {
 		# limits does its work when it is parsed, so it leaves nothing
 		# to run
 		if( $word eq 'limits' ) {
-			$self->{limits}++;
+			push @{ $self->{notices} }, { limits => 1 };
 			$self->_next;
 			$self->_end_statement( 'token', %context );
 			return { type => 'empty' };
@@ -1697,9 +1736,13 @@ sub _define {
 		$self->_next;
 		}
 
-	while( $self->_peek->{type} eq 'newline' ) { $self->_next }
+	my $header_line = $self->{previous}{line};
+	my $newlines = 0;
+	while( $self->_peek->{type} eq 'newline' ) { $self->_next; $newlines++ }
 	return { type => 'empty' } if $self->_peek->{type} eq 'eof';
 	$self->_error('bad token') unless $self->_is_op( $self->_peek, '{' );
+	$self->_posix( 'POSIX requires the left brace be on the same line as the function header',
+		$header_line ) if $newlines;
 	$self->_next;
 
 	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
@@ -1786,6 +1829,9 @@ sub _return {
 			}
 		$self->_unread($token);
 		}
+	else {
+		$self->_posix( 'POSIX requires parentheses around return expressions', $token->{line} );
+		}
 
 	my $value = $self->_expression;
 	$self->_end_statement( 'expression', %context );
@@ -1797,7 +1843,7 @@ sub _return {
 sub _if {
 	my( $self, %context ) = @_;
 	$self->_next;
-	my $condition = $self->_parenthesized;
+	my $condition = $self->_condition;
 	my $then      = $self->_body( %context, in_then => 1 );
 
 	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
@@ -1814,7 +1860,7 @@ sub _if {
 sub _while {
 	my( $self, %context ) = @_;
 	$self->_next;
-	my $condition = $self->_parenthesized;
+	my $condition = $self->_condition;
 
 	$self->{loop_depth}++;
 	my $body = $self->_body(%context);
@@ -1831,7 +1877,7 @@ sub _for {
 	$self->_next;
 
 	my $init      = $self->_for_part(';');
-	my $condition = $self->_for_part(';');
+	my $condition = do { local $self->{in_condition} = 1; $self->_for_part(';') };
 	my $update    = $self->_for_part(')');
 
 	$self->{loop_depth}++;
@@ -1847,11 +1893,19 @@ sub _for {
 		};
 	}
 
+# The (E) of an if or while, where POSIX allows comparison operators.
+sub _condition {
+	my( $self ) = @_;
+	local $self->{in_condition} = 1;
+	return $self->_parenthesized;
+	}
+
 sub _for_part {
 	my( $self, $end ) = @_;
 
 	my $token = $self->_peek;
 	if( $self->_is_op( $token, $end ) ) {
+		$self->_posix( 'POSIX requires all 3 parts of a for loop to be non-empty', $token->{line} );
 		$self->_next;
 		return;
 		}
@@ -1926,6 +1980,8 @@ sub _relational {
 	my( $self ) = @_;
 	my $left = $self->_assignment;
 	while( $self->_is_op( $self->_peek, qw(== != < <= > >=) ) ) {
+		$self->_posix( 'POSIX does not allow comparison operators outside if statements or loops',
+			$self->_peek->{line} ) unless $self->{in_condition};
 		my $op = $self->_next->{text};
 		$left = { type => 'binary', op => $op, left => $left, right => $self->_assignment };
 		}
@@ -2275,7 +2331,10 @@ sub _lex {
 
 	while( 1 ) {
 		next if $$text =~ m/\G[ \t]+/gc;
-		next if $$text =~ m/\G#[^\n]*/gc;
+		if( $$text =~ m/\G#[^\n]*/gc ) {
+			$self->_posix( q(POSIX does not allow '#' script comments) );
+			next;
+			}
 		if( $$text =~ m/\G\\\n/gc ) {
 			$self->{line}++;
 			next;
@@ -2317,14 +2376,26 @@ sub _lex {
 		$token = { type => 'number', text => $digits };
 		}
 	elsif( $$text =~ m/\G([a-z][a-z0-9_]*)/gc ) {
-		$token = { type => 'name', text => $1 };
+		my $word = $1;
+		if( exists $KEYWORDS{$word} ) {
+			$self->_posix( "POSIX does not allow the following keyword: $word", $line )
+				unless $POSIX_KEYWORDS{$word};
+			}
+		elsif( length $word > 1 ) {
+			$self->_posix( "POSIX does not allow names longer than 1 character: $word", $line );
+			}
+		$token = { type => 'name', text => $word };
 		}
 	elsif( $$text =~ m/\G\./gc ) {
 		# a . that does not start a number is another name for last
+		$self->_posix( q(POSIX does not allow a period ('.') as a shortcut for the last result), $line );
 		$token = { type => 'name', text => 'last' };
 		}
 	elsif( $$text =~ m/\G(\+\+|--|[-+*\/%^]=|==|!=|<=|>=|&&|\|\||[-+*\/%^=<>!(),;{}\[\]])/gc ) {
-		$token = { type => 'op', text => $1 };
+		my $op = $1;
+		$self->_posix( "POSIX does not allow the following operator: $op", $line )
+			if $op eq '!' or $op eq '&&' or $op eq '||';
+		$token = { type => 'op', text => $op };
 		}
 	else {
 		$$text =~ m/\G(.)/gcs;
@@ -2380,6 +2451,11 @@ The length of output lines, including the backslash that continues a
 long number on the next line. The default is 70, and C<0> turns off
 the line breaks. Values from 3 to 65535 are allowed; anything else
 means the default.
+
+=item * POSIXLY_CORRECT
+
+If this is set, to anything, bc acts as if C<-s> was given and makes
+every extension to POSIX bc an error.
 
 =back
 
