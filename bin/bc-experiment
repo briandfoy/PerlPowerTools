@@ -2115,8 +2115,10 @@ sub _unread {
 
 # Each token knows the line it starts on and where it starts in the
 # text. A backslash before a newline joins lines, even inside a
-# number. Comments and strings can span lines; if one is not closed
-# by the end of the text, that is an error only if the text is final.
+# number. /* */ comments and strings can span lines; if one is not
+# closed by the end of the text, that is an error only if the text is
+# final. A # comment goes to the end of the line, but not the newline,
+# and a backslash in it does not continue the line.
 sub _lex {
 	my( $self ) = @_;
 	my $text = \ $self->{text};
@@ -2124,6 +2126,7 @@ sub _lex {
 
 	while( 1 ) {
 		next if $$text =~ m/\G[ \t]+/gc;
+		next if $$text =~ m/\G#[^\n]*/gc;
 		if( $$text =~ m/\G\\\n/gc ) {
 			$self->{line}++;
 			next;

@@ -163,6 +163,24 @@ my @tables = (
 		[ '/* unterminated',          '', parse_error('comment end cannot be found'), 2 ],
 		[ "1\n/* abc\ndef",           "1\n", parse_error( 'comment end cannot be found', 2 ), 2 ],
 		],
+
+	[ 'line comments',
+		[ '1 # comment',                  "1\n" ],
+		[ '# only a comment',             '' ],
+		[ '#',                            '' ],
+		[ "1 #c\n2",                      "1\n2\n" ],
+		[ '1;# c',                        "1\n" ],
+		[ "x = 5 # set x\nx",             "5\n" ],
+		[ "{ 1 # c\n2 }",                 "1\n2\n" ],
+		[ "if (0) 1 # c\nelse 2",         "2\n" ],
+		[ "define f() { # c\nreturn 3 }\nf()", "3\n" ],
+		[ '"a # b"',                      'a # b' ],
+		[ 'print "#\n"',                  "#\n" ],
+		[ '1 /* # */ + 2',                "3\n" ],
+		[ "# /* not a block\n3",          "3\n" ],
+		[ "1 + # c\n2",                   '', parse_error('bad expression'), 2 ],
+		[ "1 # c \\\n+ 2",                "1\n", parse_error( 'bad token', 2 ), 2 ],
+		],
 	);
 
 run_tables( @tables );

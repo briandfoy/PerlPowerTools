@@ -1,0 +1,11 @@
+# line comments run to the end of the line
+
+x = 3  # set x
+y = 4  # set y
+
+# the comment stops before the newline, which still ends the statement
+x + y  # 7
+
+{
+	x * y  # 12
+}
