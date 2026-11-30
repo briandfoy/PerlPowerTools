@@ -149,10 +149,7 @@ if (! $pagewidth) {
 # Initialize file and column structures
 #
 my $pageno=$startpageno;
-
-foreach(1..$columns) {
-	push(@COLINFO, &create_col);
-}
+blank_page();
 if (scalar(@ARGV) == 0) {
 	@ARGV = ('-');
 }
@@ -362,8 +359,10 @@ sub printpage {
 		print "\n"x($doublespace+1);
 	}
 	print_footer;
+	blank_page();
+}
 
-	# Re-create blank page.
+sub blank_page {
 	@COLINFO=();
 	foreach(1..$columns) { push(@COLINFO, &create_col); }
 }
