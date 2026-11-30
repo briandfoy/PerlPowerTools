@@ -1,0 +1,4 @@
+
+Parse error: bad expression
+    t/data/bc-experiment/error_unbalanced_paren.bc:1
+
