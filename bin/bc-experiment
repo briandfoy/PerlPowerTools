@@ -307,8 +307,9 @@ sub feed {
 	return 1;
 	}
 
-# Run a statement. Returns 'break' when a break statement runs, so the
-# loop around it can stop.
+# Run a statement. Returns 'break' or 'continue' when one of those
+# statements runs, so the loop around it can stop or start its next
+# time around, and { return => VALUE } for a return statement.
 sub execute {
 	my( $self, $statement ) = @_;
 	return unless defined $statement;
@@ -345,26 +346,27 @@ sub execute {
 	elsif( $type eq 'while' ) {
 		while( ! $self->evaluate( $statement->{condition} )->is_zero ) {
 			my $signal = $self->execute( $statement->{body} );
-			next unless $signal;
+			next if ! $signal or $signal eq 'continue';
 			last if $signal eq 'break';
 			return $signal;
 			}
 		}
 	elsif( $type eq 'for' ) {
+		# continue goes on to the update expression
 		$self->evaluate( $statement->{init} ) if defined $statement->{init};
 		while( 1 ) {
 			last if defined $statement->{condition}
 				and $self->evaluate( $statement->{condition} )->is_zero;
 			my $signal = $self->execute( $statement->{body} );
-			if( $signal ) {
+			if( $signal and $signal ne 'continue' ) {
 				last if $signal eq 'break';
 				return $signal;
 				}
 			$self->evaluate( $statement->{update} ) if defined $statement->{update};
 			}
 		}
-	elsif( $type eq 'break' ) {
-		return 'break';
+	elsif( $type eq 'break' or $type eq 'continue' ) {
+		return $type;
 		}
 	elsif( $type eq 'return' ) {
 		my $value = defined $statement->{value}
@@ -1482,11 +1484,11 @@ sub _statement {
 		# never run, as in if (0) quit
 		die PerlPowerTools::bc::Quit->new if $word eq 'quit';
 
-		if( $word eq 'break' ) {
+		if( $word eq 'break' or $word eq 'continue' ) {
 			$self->_error('bad token') unless $self->{loop_depth};
 			$self->_next;
 			$self->_end_statement( 'token', %context );
-			return { type => 'break' };
+			return { type => $word };
 			}
 		}
 
