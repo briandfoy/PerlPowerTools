@@ -56,6 +56,7 @@ sub new {
 		ibase        => 10,
 		obase        => 10,
 		scale        => 0,
+		last         => PerlPowerTools::bc::Number->new(0),
 		vars         => {},
 		arrays       => {},
 		functions    => {},
@@ -317,7 +318,10 @@ sub execute {
 
 	if( $type eq 'expression' ) {
 		my $value = $self->evaluate( $statement->{expression} );
-		$self->_print_value( $value, newline => 1 ) if $statement->{print};
+		if( $statement->{print} ) {
+			$self->_print_value( $value, newline => 1 );
+			$self->{last} = $value;
+			}
 		}
 	elsif( $type eq 'string' ) {
 		$self->print_text( $statement->{text} );
@@ -328,7 +332,9 @@ sub execute {
 				$self->print_text( _unescape( $item->{text} ) );
 				}
 			else {
-				$self->_print_value( $self->evaluate($item) );
+				my $value = $self->evaluate($item);
+				$self->_print_value($value);
+				$self->{last} = $value;
 				}
 			}
 		}
@@ -599,7 +605,10 @@ sub _get {
 	my $N = 'PerlPowerTools::bc::Number';
 	my $name = $lvalue->{name};
 
-	return $N->new( $self->{$name} ) if $lvalue->{type} eq 'special';
+	if( $lvalue->{type} eq 'special' ) {
+		return $self->{last} if $name eq 'last';
+		return $N->new( $self->{$name} );
+		}
 
 	my $value = $lvalue->{type} eq 'element'
 		? $self->_array($name)->{ $lvalue->{index} }
@@ -617,6 +626,12 @@ sub _set {
 		}
 	if( $lvalue->{type} eq 'variable' ) {
 		( $self->{vars}{$name} ||= [ undef ] )->[-1] = $value;
+		return;
+		}
+
+	# last keeps the whole number; ibase, obase, and scale are integers
+	if( $name eq 'last' ) {
+		$self->{last} = $value;
 		return;
 		}
 
@@ -1391,11 +1406,11 @@ package PerlPowerTools::bc::Parser;
 our %KEYWORDS;
 BEGIN {
 	%KEYWORDS = (
-		( map { $_ => 'special' } qw(ibase obase scale) ),
+		( map { $_ => 'special' } qw(ibase obase scale last) ),
 		( map { $_ => 'builtin' } qw(sqrt length) ),
 		( map { $_ => 'reserved' } qw(
 			abs asciify auto break continue define divmod else for
-			global_stacks halt if irand is_number is_string last
+			global_stacks halt if irand is_number is_string
 			leading_zero limits line_length maxibase maxobase maxrand
 			maxscale modexp print quit rand read return seed stream while
 			) ),
@@ -2181,6 +2196,10 @@ sub _lex {
 		}
 	elsif( $$text =~ m/\G([a-z][a-z0-9_]*)/gc ) {
 		$token = { type => 'name', text => $1 };
+		}
+	elsif( $$text =~ m/\G\./gc ) {
+		# a . that does not start a number is another name for last
+		$token = { type => 'name', text => 'last' };
 		}
 	elsif( $$text =~ m/\G(\+\+|--|[-+*\/%^]=|==|!=|<=|>=|&&|\|\||[-+*\/%^=<>!(),;{}\[\]])/gc ) {
 		$token = { type => 'op', text => $1 };
