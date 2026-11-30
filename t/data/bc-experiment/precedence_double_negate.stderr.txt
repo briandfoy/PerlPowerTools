@@ -1,0 +1,4 @@
+
+Parse error: bad token
+    t/data/bc-experiment/precedence_double_negate.bc:1
+
