@@ -183,7 +183,7 @@ sub process_source {
 	my $fh = $self->open_source($source);
 
 	while( defined( my $line = <$fh> ) ) {
-		next if eval { $self->feed($line); 1 };
+		next if eval { $self->feed( $line, "$source->{name}:$." ); 1 };
 
 		my $error = $self->_as_error($@);
 		$self->error( $error->as_string );
@@ -219,11 +219,11 @@ sub open_file {
 	}
 
 # The parser arrives in step 4 of the plan. Until then, anything but
-# blank input is a parse error.
+# blank input is a parse error, reported at LOCATION (name:line).
 sub feed {
-	my( $self, $line ) = @_;
+	my( $self, $line, $location ) = @_;
 	return 1 unless $line =~ m/\S/;
-	die $self->_error( parse => 'not implemented yet' );
+	die $self->_error( parse => 'bad expression', location => $location );
 	}
 
 sub is_interactive {
@@ -320,7 +320,8 @@ sub as_string {
 	my $label = $self->_kinds->{ $self->kind }[1];
 	return join '',
 		"\n$label error: ", $self->message, "\n",
-		( $self->{stack} ? "    0: (main)\n" : () ),
+		( defined $self->{location} ? "    $self->{location}\n"
+			: $self->{stack} ? "    0: (main)\n" : () ),
 		"\n";
 	}
 
