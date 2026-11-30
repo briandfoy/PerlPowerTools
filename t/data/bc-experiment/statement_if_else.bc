@@ -1,0 +1,4 @@
+if (1) 2
+if (0) 3 else 4
+if (0) 5
+else 6

@@ -1,0 +1,4 @@
+
+Runtime error: undefined function: nope()
+    0: (main)
+
