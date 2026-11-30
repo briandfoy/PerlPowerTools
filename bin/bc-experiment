@@ -670,6 +670,9 @@ sub evaluate {
 		return $value->is_negative ? $value->negate : $value if $node->{name} eq 'abs';
 		return $N->new( $value->scale );
 		}
+	elsif( $type eq 'truncate' ) {
+		return $self->evaluate( $node->{operand} )->truncate;
+		}
 	elsif( $type eq 'nullary' ) {
 		my $name = $node->{name};
 		return $N->new( $SPECIAL_RANGE{ibase}[1] )  if $name eq 'maxibase';
@@ -716,6 +719,9 @@ sub _binary {
 	return $left->div($right, $scale)  if $op eq '/';
 	return $left->mod($right, $scale)  if $op eq '%';
 	return $left->pow($right, $scale)  if $op eq '^';
+	return $left->set_scale($right)    if $op eq '@';
+	return $left->shift_left($right)   if $op eq '<<';
+	return $left->shift_right($right)  if $op eq '>>';
 
 	return $N->new( ( ! $left->is_zero and ! $right->is_zero ) ? 1 : 0 ) if $op eq '&&';
 	return $N->new( ( ! $left->is_zero or  ! $right->is_zero ) ? 1 : 0 ) if $op eq '||';
@@ -815,8 +821,12 @@ sub output {
 	print { $self->output_fh } @_;
 	}
 
+# Like bc, flush standard output first, so that output that came
+# before the error shows up before it when both go to the same place.
 sub error {
 	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
 	print { $self->error_fh } @_;
 	}
 
@@ -1302,6 +1312,47 @@ sub _aligned {
 		);
 	}
 
+# x$: the value with its fraction cut off
+sub truncate {
+	my( $self ) = @_;
+	my $int = _truncated_div( $self->{int}->copy, _pow10( $self->{scale} ) );
+	return $self->new( $int, 0 );
+	}
+
+# x @ n: the value with scale n, cut off or padded with zeros
+sub set_scale {
+	my( $self, $places ) = @_;
+	my $n     = $places->_places;
+	my $scale = $self->{scale};
+	return $self->new( $self->{int}->copy->bmul( _pow10( $n - $scale ) ), $n )
+		if $n >= $scale;
+	return $self->new( _truncated_div( $self->{int}->copy, _pow10( $scale - $n ) ), $n );
+	}
+
+# x << n moves the radix point n places to the right, and x >> n moves
+# it n places to the left.
+sub shift_left {
+	my( $self, $places ) = @_;
+	my $n     = $places->_places;
+	my $scale = $self->{scale};
+	return $self->new( $self->{int}->copy, $scale - $n ) if $n <= $scale;
+	return $self->new( $self->{int}->copy->bmul( _pow10( $n - $scale ) ), 0 );
+	}
+
+sub shift_right {
+	my( $self, $places ) = @_;
+	return $self->new( $self->{int}->copy, $self->{scale} + $places->_places );
+	}
+
+# The right side of @, <<, and >>, which has to be a non-negative
+# integer.
+sub _places {
+	my( $self ) = @_;
+	my $int = $self->_to_integer;
+	_math_error('negative number') if $int->is_neg;
+	return $int->numify;
+	}
+
 # The integer value, for exponents. bc calls this converting to a
 # hardware integer, which limits it to 64 bits.
 sub _to_integer {
@@ -1586,6 +1637,13 @@ BEGIN {
 		);
 	}
 
+our( @ASSIGNMENT_OPS, $BAD_ASSIGNMENT );
+BEGIN {
+	@ASSIGNMENT_OPS = qw(= += -= *= /= %= ^= <<= >>= @=);
+	$BAD_ASSIGNMENT =
+		'bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element';
+	}
+
 # POSIX is undef, 'warn' for -w, or 'error' for -s, and says what to do
 # about extensions to POSIX bc.
 sub new {
@@ -1840,17 +1898,26 @@ sub _define {
 		$header_line ) if $newlines;
 	$self->_next;
 
-	while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+	# Like bc, auto has to come first, with only newlines before it, and
+	# only once. Its names may be separated by commas or just spaces,
+	# and the list ends at a newline, a semicolon, or the }.
+	while( $self->_peek->{type} eq 'newline' ) { $self->_next }
 
 	my @autos;
-	while( $self->_is_word( $self->_peek, 'auto' ) ) {
+	if( $self->_is_word( $self->_peek, 'auto' ) ) {
 		$self->_next;
-		while( 1 ) {
-			push @autos, $self->_declaration( 'bad token', \%seen );
-			last unless $self->_is_op( $self->_peek, ',' );
-			$self->_next;
+		my $comma = 0;
+		while( $self->_is_variable_name( $self->_peek ) ) {
+			push @autos, $self->_declaration( 'bad function definition', \%seen );
+			$comma = $self->_is_op( $self->_peek, ',' );
+			$self->_next if $comma;
 			}
-		while( $self->_is_terminator( $self->_peek ) ) { $self->_next }
+		$self->_error('bad function definition') if $comma;
+		$self->_error('no auto variable found') unless @autos;
+		my $token = $self->_peek;
+		$self->_error('bad token')
+			unless $self->_is_terminator($token) or $self->_is_op( $token, '}' )
+				or $token->{type} eq 'eof';
 		}
 
 	local $self->{in_function} = 1;
@@ -2088,17 +2155,23 @@ sub _relational {
 # variable is checked when the assignment runs.
 sub _assignment {
 	my( $self ) = @_;
-	my $left = $self->_additive;
-	return $left unless $self->_is_op( $self->_peek, qw(= += -= *= /= %= ^=) );
+	my $left = $self->_shift;
+	return $left unless $self->_is_op( $self->_peek, @ASSIGNMENT_OPS );
 
-	# The token before the operator has to end a name or an array
-	# element, or close plain parentheses, as in (x) = 2.
-	my $previous = $self->{previous};
-	$self->_error('bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element')
-		unless $self->_ends_named($previous) or $previous->{closes_group};
+	$self->_error($BAD_ASSIGNMENT) unless $self->_assignable( $self->{previous} );
 
 	my $op = $self->_next->{text};
 	return { type => 'assign', op => $op, target => $left, value => $self->_assignment };
+	}
+
+sub _shift {
+	my( $self ) = @_;
+	my $left = $self->_additive;
+	while( $self->_is_op( $self->_peek, qw(<< >>) ) ) {
+		my $op = $self->_next->{text};
+		$left = { type => 'binary', op => $op, left => $left, right => $self->_additive };
+		}
+	return $left;
 	}
 
 sub _additive {
@@ -2125,10 +2198,20 @@ sub _multiplicative {
 # ^, so -2 ^ 2 is 4.
 sub _power {
 	my( $self ) = @_;
-	my $left = $self->_unary;
+	my $left = $self->_precision;
 	return $left unless $self->_is_op( $self->_peek, '^' );
 	$self->_next;
 	return { type => 'binary', op => '^', left => $left, right => $self->_power };
+	}
+
+# @ is right associative too, and binds tighter than ^ but not as
+# tightly as negation, so 2 @ 1 ^ 2 is 4.0 and !0.5 @ 0 is 0.
+sub _precision {
+	my( $self ) = @_;
+	my $left = $self->_unary;
+	return $left unless $self->_is_op( $self->_peek, '@' );
+	$self->_next;
+	return { type => 'binary', op => '@', left => $left, right => $self->_precision };
 	}
 
 sub _unary {
@@ -2138,15 +2221,22 @@ sub _unary {
 	return { type => 'unary', op => $op, operand => $self->_unary };
 	}
 
+# The postfix operators bind tighter than the prefix ones, so !0.5$
+# is !(0.5$), which is 1.
 sub _postfix {
 	my( $self ) = @_;
 	my $node = $self->_primary;
 
-	while( $self->_is_op( $self->_peek, qw(++ --) ) ) {
+	while( $self->_is_op( $self->_peek, qw(++ -- $) ) ) {
 		my $previous = $self->{previous};
-		$self->_error('bad token') if $previous->{type} eq 'number';
-		$self->_error('bad assignment: left side must be scale, ibase, obase, seed, last, var, or array element')
-			unless $self->_ends_named($previous);
+		if( $self->_is_op( $self->_peek, '$' ) ) {
+			$self->_next->{before} = $previous;
+			$node = { type => 'truncate', operand => $node };
+			next;
+			}
+
+		$self->_error('bad token') if _before_truncation($previous)->{type} eq 'number';
+		$self->_error($BAD_ASSIGNMENT) unless $self->_ends_named($previous);
 		my $op = $self->_next->{text};
 		$node = { type => 'incdec', op => $op, prefix => 0, target => $node };
 		}
@@ -2189,7 +2279,12 @@ sub _primary {
 		$self->_error('empty expression') if $self->_is_op( $self->_peek, ')' );
 		my $node = $self->_expression;
 		$self->_error('bad expression') unless $self->_is_op( $self->_peek, ')' );
-		$self->_next->{closes_group} = 1;
+
+		# Whether (x) = 2 can work depends on what ends the inside
+		my $inside = $self->_assignable( $self->{previous} );
+		my $close  = $self->_next;
+		$close->{closes_group} = 1;
+		$close->{assignable}   = $inside;
 		return $node;
 		}
 	elsif( $self->_is_op( $token, qw(++ --) ) ) {
@@ -2206,6 +2301,8 @@ sub _primary {
 		return { type => 'incdec', op => $token->{text}, prefix => 1, target => $node };
 		}
 
+	# An assignment operator where an operand belongs, as in x + = 2
+	$self->_error($BAD_ASSIGNMENT) if $self->_is_op( $token, @ASSIGNMENT_OPS );
 	$self->_error('bad expression');
 	}
 
@@ -2348,6 +2445,27 @@ sub _is_named_token {
 sub _is_variable_name {
 	my( $self, $token ) = @_;
 	return( $token->{type} eq 'name' and ! exists $KEYWORDS{ $token->{text} } );
+	}
+
+# The token before any $ operators that come after it. _postfix saves
+# that in each $ token.
+sub _before_truncation {
+	my( $token ) = @_;
+	$token = $token->{before} while exists $token->{before};
+	return $token;
+	}
+
+# Whether an expression that ends with TOKEN may be the left side of
+# an assignment, as bc decides when it parses. Like bc, look only at
+# that last token, past any $: it has to end a name or an array
+# element, or close parentheses around something that does, as in
+# (x) = 2. Whether the left side really is a variable is checked when
+# the assignment runs, so x$ = 1 and (1+x) = 2 fail then.
+sub _assignable {
+	my( $self, $token ) = @_;
+	$token = _before_truncation($token);
+	return( $self->_ends_named($token)
+		or ( $token->{closes_group} and $token->{assignable} ) );
 	}
 
 # Whether TOKEN can be the last token of something to assign to: a
@@ -2493,7 +2611,7 @@ sub _lex {
 		$self->_posix( q(POSIX does not allow a period ('.') as a shortcut for the last result), $line );
 		$token = { type => 'name', text => 'last' };
 		}
-	elsif( $$text =~ m/\G(\+\+|--|[-+*\/%^]=|==|!=|<=|>=|&&|\|\||[-+*\/%^=<>!(),;{}\[\]])/gc ) {
+	elsif( $$text =~ m/\G(\+\+|--|<<=|>>=|<<|>>|[-+*\/%^@]=|==|!=|<=|>=|&&|\|\||[-+*\/%^@\$=<>!(),;{}\[\]])/gc ) {
 		my $op = $1;
 		$self->_posix( "POSIX does not allow the following operator: $op", $line )
 			if $op eq '!' or $op eq '&&' or $op eq '||';

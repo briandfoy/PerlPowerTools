@@ -105,6 +105,12 @@ subtest 'allowed in standard mode' => sub {
 		[ 'if (1) { 2 }',                        "2\n" ],
 		[ 'ibase = 16; FF',                      "255\n" ],
 		[ 'quit',                                '' ],
+
+		# bc 6.7.6 does not check these extensions
+		[ '1.5$',                                "1\n" ],
+		[ '1@2',                                 "1.00\n" ],
+		[ '1<<2; 1>>2',                          "100\n.01\n" ],
+		[ 'x<<=2; x>>=2; x@=2; x',               "0\n" ],
 		);
 	foreach my $case ( @cases ) {
 		my( $input, $output ) = @$case;

@@ -291,6 +291,15 @@ subtest 'as a separate process' => sub {
 	$r = run_command( $program, [ '-Z' ], '' );
 	is $r->{exit}, 4, 'bad option exits 4';
 	like $r->{stderr}, qr/bad command-line option/, 'saw error message';
+
+	# Like bc, output that comes before an error shows up before it
+	# when standard output and standard error go to the same place.
+	require IPC::Run3;
+	my( $input, $merged ) = ( "5\n1/0\n", '' );
+	IPC::Run3::run3( [ $^X, $program ], \$input, \$merged, \$merged );
+	$merged =~ s/\r\n/\n/g;
+	is $merged, "5\n\nMath error: divide by 0\n    0: (main)\n\n",
+		'output before an error comes first';
 	};
 
 done_testing();
