@@ -29,7 +29,47 @@ subtest setup => sub {
 	require_ok( $program );
 	};
 
+# What the limits statement prints, the same as bc 6.7.6 on a 64-bit
+# machine
+my $limits = <<'LIMITS';
+BC_LONG_BIT      = 64
+BC_BASE_DIGS     = 9
+BC_BASE_POW      = 1000000000
+BC_OVERFLOW_MAX  = 18446744073709551615
+
+BC_BASE_MAX      = 1000000000
+BC_DIM_MAX       = 18446744073709551614
+BC_SCALE_MAX     = 18446744073709551614
+BC_STRING_MAX    = 18446744073709551614
+BC_NAME_MAX      = 18446744073709551614
+BC_NUM_MAX       = 18446744073709551614
+BC_RAND_MAX      = 18446744073709551615
+MAX Exponent     = 18446744073709551615
+Number of vars   = 18446744073709551614
+LIMITS
+
 my @tables = (
+	# limits prints when it is parsed, once, even where it would never
+	# run, and before the statement it is in runs
+	[ 'limits',
+		[ 'limits',                                $limits ],
+		[ '1; limits; 2',                          "1\n${limits}2\n" ],
+		[ 'if (0) limits',                         $limits ],
+		[ '{ 1; limits }',                         "${limits}1\n" ],
+		[ "{ limits\n1 }",                         "${limits}1\n" ],
+		[ "1\n{ 2; limits\n3 }",                   "1\n${limits}2\n3\n" ],
+		[ 'for (i=0;i<2;i++) limits',              $limits ],
+		[ 'define f() { limits }; f()',            "${limits}0\n" ],
+		[ '5; limits; last',                       "5\n${limits}5\n" ],
+		[ "if (1) 2\nlimits",                      "2\n$limits" ],
+		[ '{ limits; quit }',                      $limits ],
+		[ 'limits; 1/0',                           $limits, math_error('divide by 0'), 1 ],
+		[ '{ 1/0; limits }',                       $limits, math_error('divide by 0'), 1 ],
+		[ 'limits 5',                              $limits, parse_error('bad token'), 2 ],
+		[ '{ limits; 1 + }',                       $limits, parse_error('bad expression'), 2 ],
+		[ 'x = limits',                            '', parse_error('bad expression'), 2 ],
+		],
+
 	[ 'blocks',
 		[ '{ 1; 2 }',             "1\n2\n" ],
 		[ "{ 1\n2 }",             "1\n2\n" ],

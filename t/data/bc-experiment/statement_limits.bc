@@ -1,0 +1,6 @@
+/* limits prints the limits of bc as soon as it is parsed, even in a
+   branch that never runs */
+
+if (0) {
+	limits
+}

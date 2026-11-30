@@ -290,8 +290,15 @@ sub feed {
 	my $parser = PerlPowerTools::bc::Parser->new(
 		$self->{buffer}, $name, $self->{buffer_line}, $final );
 
+	# limits prints when bc parses it, which here means as soon as the
+	# statement it is in is parsed, or fails to parse.
+	my $print_limits = sub {
+		$self->print_limits for 1 .. $parser->take_limits;
+		};
+
 	my $ok = eval {
 		while( defined( my $statement = $parser->next_statement ) ) {
+			$print_limits->();
 			$self->execute($statement);
 			}
 		1;
@@ -304,8 +311,35 @@ sub feed {
 		}
 
 	$self->{buffer} = '';
-	die $error unless $ok;
+	unless( $ok ) {
+		$print_limits->();
+		die $error;
+		}
 	return 1;
+	}
+
+# What the limits statement prints: the limits of bc 6.7.6 on a 64-bit
+# machine, which bin/bc-experiment follows where it has a limit, such
+# as the largest obase and the 64-bit exponents, array indices, and
+# scale.
+sub print_limits {
+	my( $self ) = @_;
+	$self->print_text( <<'LIMITS' );
+BC_LONG_BIT      = 64
+BC_BASE_DIGS     = 9
+BC_BASE_POW      = 1000000000
+BC_OVERFLOW_MAX  = 18446744073709551615
+
+BC_BASE_MAX      = 1000000000
+BC_DIM_MAX       = 18446744073709551614
+BC_SCALE_MAX     = 18446744073709551614
+BC_STRING_MAX    = 18446744073709551614
+BC_NAME_MAX      = 18446744073709551614
+BC_NUM_MAX       = 18446744073709551614
+BC_RAND_MAX      = 18446744073709551615
+MAX Exponent     = 18446744073709551615
+Number of vars   = 18446744073709551614
+LIMITS
 	}
 
 # Run a statement. Returns 'break' or 'continue' when one of those
@@ -1435,6 +1469,15 @@ sub new {
 		}, $class;
 	}
 
+# How many limits statements the statement being parsed has, which
+# then resets to 0 so they print only once.
+sub take_limits {
+	my( $self ) = @_;
+	my $count = $self->{limits} || 0;
+	$self->{limits} = 0;
+	return $count;
+	}
+
 # The text after the last complete statement, and its line number.
 sub unparsed {
 	my( $self ) = @_;
@@ -1447,6 +1490,7 @@ sub next_statement {
 	my( $self ) = @_;
 
 	$self->{in_statement} = 0;
+	$self->{limits}       = 0;
 	$self->{boundary} = @{ $self->{ahead} }
 		? [ $self->{ahead}[0]{start}, $self->{ahead}[0]{line} ]
 		: [ $self->{pos}, $self->{line} ];
@@ -1507,6 +1551,15 @@ sub _statement {
 			$self->_next;
 			$self->_end_statement( 'token', %context );
 			return { type => $word };
+			}
+
+		# limits does its work when it is parsed, so it leaves nothing
+		# to run
+		if( $word eq 'limits' ) {
+			$self->{limits}++;
+			$self->_next;
+			$self->_end_statement( 'token', %context );
+			return { type => 'empty' };
 			}
 
 		# halt, unlike quit, stops bc only if it runs
