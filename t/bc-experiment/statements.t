@@ -121,6 +121,23 @@ my @tables = (
 		[ 'x = quit',                             '', parse_error('bad expression'), 2 ],
 		],
 
+	[ 'halt',
+		[ 'halt',                                                  '' ],
+		[ '1; halt; 2',                                            "1\n" ],
+		[ 'if (0) halt; 5',                                        "5\n" ],
+		[ 'if (1) halt; 5',                                        '' ],
+		[ '{ 1; halt; 2 }',                                        "1\n" ],
+		[ 'for (i = 0; i < 5; i++) { if (i == 2) halt; i }',       "0\n1\n" ],
+		[ 'define f() { 1; halt; 2 }; f(); 3',                     "1\n" ],
+		[ 'define f() { if (0) halt; return 7 }; f()',             "7\n" ],
+		[ 'halt; 1/0',                                             '' ],
+		[ "1\nhalt\n2",                                            "1\n" ],
+		[ 'while (1) halt',                                        '' ],
+		[ 'print "a"; halt',                                       'a' ],
+		[ 'halt 5',                                    '', parse_error('bad token'), 2 ],
+		[ 'x = halt',                                  '', parse_error('bad expression'), 2 ],
+		],
+
 	[ 'continue',
 		[ 'for (i = 0; i < 5; i++) { if (i == 2) continue; i }',        "0\n1\n3\n4\n" ],
 		[ 'i = 0; while (i < 5) { i++; if (i == 2) continue; i }',     "0\n1\n1\n2\n3\n3\n4\n4\n5\n" ],
@@ -217,6 +234,10 @@ subtest 'files' => sub {
 
 	my $quit = catfile( $dir, 'statement_quit.bc' );
 	check_bc( "5\n", [ $quit ], "1\n" );
+
+	# halt stops bc even in interactive mode, so stdin is never read
+	my $halt = catfile( $dir, 'statement_halt.bc' );
+	check_bc( "5\n", [ '-i', $halt ], "8\n" );
 
 	my $no_newline = catfile( $dir, 'statement_no_newline.bc' );
 	check_bc( '', [ $no_newline ], "2\n" );

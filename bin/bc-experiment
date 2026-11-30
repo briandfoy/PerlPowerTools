@@ -368,6 +368,9 @@ sub execute {
 	elsif( $type eq 'break' or $type eq 'continue' ) {
 		return $type;
 		}
+	elsif( $type eq 'halt' ) {
+		die PerlPowerTools::bc::Quit->new;
+		}
 	elsif( $type eq 'return' ) {
 		my $value = defined $statement->{value}
 			? $self->evaluate( $statement->{value} )
@@ -1489,6 +1492,13 @@ sub _statement {
 			$self->_next;
 			$self->_end_statement( 'token', %context );
 			return { type => $word };
+			}
+
+		# halt, unlike quit, stops bc only if it runs
+		if( $word eq 'halt' ) {
+			$self->_next;
+			$self->_end_statement( 'token', %context );
+			return { type => 'halt' };
 			}
 		}
 

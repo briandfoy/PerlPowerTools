@@ -1,0 +1,13 @@
+/* halt stops bc when it runs, not when it is parsed */
+
+if (0) halt   /* never runs, so bc keeps going */
+
+/* the first number whose square is more than 50 */
+for (i = 1; ; i++) {
+	if (i * i > 50) {
+		i
+		halt
+	}
+}
+
+"this never prints\n"
