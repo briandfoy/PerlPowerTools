@@ -266,6 +266,43 @@ run_tables( @tables );
 # once, but standard input and -e text a line at a time, so the next
 # token might be on a line that has not arrived yet; then the
 # statement runs first.
+# With -i, an error makes bc reset: it skips the rest of the code that
+# is waiting to run, even the rest of the line, a block, or a loop, and
+# goes on with the next line. An if waits for a possible else, so the
+# line after it goes too.
+subtest 'reset after an error' => sub {
+	my @cases = (
+		[ "1/0; 5\n6",
+			"6\n",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "x = 1; 1/0; x = 2\nx",
+			"1\n",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "{ 1; 1/0; 2 }\n3",
+			"1\n3\n",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "define f() { 1; 1/0; 2 }\nf(); 4\n5",
+			"1\n5\n",
+			"\nMath error: divide by 0\n    0: f()\n    1: (main)\n\n" ],
+		[ "if (1) { 1/0; 7 }\n8",
+			"",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "for (i = 0; i < 3; i++) { i; if (i == 1) 1/0 }\n9",
+			"0\n1\n9\n",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "while (1) { 1/0 }\n10",
+			"10\n",
+			"\nMath error: divide by 0\n    0: (main)\n\n" ],
+		[ "a = 5; ibase = 1; a\na",
+			"5\n",
+			"\nRuntime error: bad ibase: must be [2, 36]\n    0: (main)\n\n" ],
+		);
+	foreach my $case ( @cases ) {
+		my( $input, $output, $error ) = @$case;
+		check_bc( "$input\n", [ '-i' ], $output, $error, 0 );
+		}
+	};
+
 subtest 'when statements run' => sub {
 	check_bc( "5; _\n",                 [], '',     parse_error(q(bad character '_')), 2 );
 	check_bc( "5\n_\n",                 [], "5\n",  parse_error( q(bad character '_'), 2 ), 2 );
