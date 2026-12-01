@@ -2,7 +2,7 @@
 
 =begin metadata
 
-Name: bc-experiment
+Name: bc
 Description: an arbitrary precision calculator language
 Author: brian d foy
 License: artistic2
@@ -4287,7 +4287,7 @@ __END__
 
 =head1 NAME
 
-bc-experiment - an arbitrary precision calculator language implemented in Perl
+bc - an arbitrary precision calculator language implemented in Perl
 
 =head1 SYNOPSIS
 
