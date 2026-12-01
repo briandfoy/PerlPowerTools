@@ -4302,8 +4302,7 @@ for Linux (WSL):
 	PS C:\Users\brian> wsl
 	brian@gmk:/mnt/c/Users/brian$ bc -v
 	bc 1.07.1
-	Copyright 1991-1994, 1997, 1998, 2000, 2004, 2006, 2008, 2012-2017 Free Software Foundation, Inc.
-
+	Copyright ... Free Software Foundation, Inc.
 
 =head1 DESCRIPTION
 
