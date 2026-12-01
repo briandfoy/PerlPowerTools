@@ -11,14 +11,15 @@ License: artistic2
 
 =cut
 
-package PerlPowerTools::bc;
-
 use strict;
 use warnings;
 
 # bc programs can recurse as deeply as they like, and each bc call is
 # several Perl calls, so Perl's warning at 100 levels means nothing.
 no warnings 'recursion';
+
+{
+package PerlPowerTools::bc;
 
 our $VERSION = '0.001';
 
@@ -1352,7 +1353,9 @@ sub _as_error {
 	chomp $error;
 	return $self->_error( fatal => "internal error: $error" );
 	}
+}
 
+{
 package PerlPowerTools::bc::Error;
 
 sub new {
@@ -1397,7 +1400,9 @@ sub as_string {
 		( map { "    $_\n" } @trace ),
 		"\n";
 	}
+}
 
+{
 # A bc number is an integer and a scale. Its value is the integer
 # divided by 10 to the power of the scale, so 1.50 is (150, 2). The
 # operations follow the scale rules in the Operators section of
@@ -1914,7 +1919,9 @@ sub stream_bytes {
 
 	return $bytes;
 	}
+}
 
+{
 # The pseudo-random number generator behind seed, rand(), and irand(),
 # which works like src/rand.c in Gavin D. Howard's bc 6.7.6, a PCG
 # generator: a 128-bit state and an increment, a 64-bit result, and
@@ -2081,7 +2088,9 @@ sub push_frame {
 	}
 
 sub pop_frame { CORE::pop @{ $_[0]{stack} } }
+}
 
+{
 # A string as a value, which can be printed, assigned, passed, and
 # returned, but can't be used as a number. Any method of a number,
 # such as add, is_zero, or truncated_integer, is an error for a
@@ -2107,7 +2116,9 @@ sub AUTOLOAD {
 		message => 'variable or array element is the wrong type',
 		);
 	}
+}
 
+{
 # The math library that -l loads. Each function follows the bc code of
 # the same function in gen/lib.bc from Gavin D. Howard's bc 6.7.6,
 # step by step, including how it changes scale, so
@@ -2336,7 +2347,9 @@ sub bessel {
 	$a = $a->negate if $o;
 	return $a->mul( $r, $scale )->div( _n(1), $scale );
 	}
+}
 
+{
 # The extended math library that -l also loads, without -s or -w.
 # Each function follows the bc code of the same function in
 # gen/lib2.bc from Gavin D. Howard's bc 6.7.6, statement by statement,
@@ -3095,7 +3108,9 @@ sub bmodn {
 	_scale( $bc, $s );
 	return $x;
 	}
+}
 
+{
 # Parse bc text into statements, one statement at a time. The lexer
 # only reads as far as the parser asks, so a bad character late in
 # the text does not stop the statements before it. When a statement
@@ -4248,14 +4263,21 @@ sub _lex {
 	$self->{pos} = pos($$text);
 	return $token;
 	}
+}
 
+{
 package PerlPowerTools::bc::Parser::Incomplete;
 
 sub new { bless {}, $_[0] }
+}
 
+{
 package PerlPowerTools::bc::Quit;
 
 sub new { bless {}, $_[0] }
+}
+
+1;
 
 __END__
 
