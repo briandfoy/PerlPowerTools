@@ -4287,11 +4287,23 @@ __END__
 
 =head1 NAME
 
-bc-experiment - an arbitrary precision calculator language
+bc-experiment - an arbitrary precision calculator language implemented in Perl
 
 =head1 SYNOPSIS
 
-	bc-experiment [options] [file...]
+Run this self-contained Perl implementation of bc that targets Windows, but
+runs anywhere that runs B<perl>:
+
+	$ bc [options] [file...]
+
+The widely-contributed Gnu version is available through the Windows System
+for Linux (WSL):
+
+	PS C:\Users\brian> wsl
+	brian@gmk:/mnt/c/Users/brian$ bc -v
+	bc 1.07.1
+	Copyright 1991-1994, 1997, 1998, 2000, 2004, 2006, 2008, 2012-2017 Free Software Foundation, Inc.
+
 
 =head1 DESCRIPTION
 
@@ -4300,7 +4312,7 @@ to act like the bc that ships with FreeBSD and macOS, Gavin D.
 Howard's bc 6.7.6, down to its output, its error messages, and its
 exit status, so that bc's manual describes this program too.
 
-It handles all of POSIX bc, and that bc's extensions to the language,
+It handles all of POSIX bc, and bc's extensions to the language,
 such as strings as values, void functions, array references, the
 C<$>, C<@>, C<E<lt>E<lt>>, and C<E<gt>E<gt>> operators, scientific and
 engineering notation, and pseudo-random numbers, along with its
@@ -4389,19 +4401,26 @@ nothing here, since there is no TTY mode.
 
 =over 4
 
-=item * Gavin D. Howard's bc, L<https://github.com/gavinhoward/bc>
-
-=item * That bc doesn't work on Windows,
+=item * Gavin D. Howard's bc, L<https://github.com/gavinhoward/bc> but that bc doesn't work on Windows,
 L<https://github.com/gavinhoward/bc/issues/98>
+
+=item * There's a fork of Gavin D. Howard's version that works on modern Windows:
+L<https://github.com/genabuko/bc>
+
+=item * In the Windows Subsystem for Linux, GNU's bc is available on its Debian system.
+
+=item * A bc might also be available in Cygwin or another Unix
+compatibility system for Windows.
 
 =back
 
 =head1 AUTHOR
 
-brian d foy
+brian d foy, C<< briandfoy@pobox.com >>
 
 I made heavy use of Claude Opus 5.5 to help with planning and with
-translating the behavior of Gavin D. Howard's bc into Perl.
+translating the behavior of some of Gavin D. Howard's bc into Perl to get
+identical results.
 
 =head1 ACKNOWLEDGEMENTS
 
