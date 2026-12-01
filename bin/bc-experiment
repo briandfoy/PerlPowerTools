@@ -4385,6 +4385,17 @@ nothing here, since there is no TTY mode.
 
 =back
 
+=head1 SEE ALSO
+
+=over 4
+
+=item * Gavin D. Howard's bc, L<https://github.com/gavinhoward/bc>
+
+=item * That bc doesn't work on Windows,
+L<https://github.com/gavinhoward/bc/issues/98>
+
+=back
+
 =head1 AUTHOR
 
 brian d foy
