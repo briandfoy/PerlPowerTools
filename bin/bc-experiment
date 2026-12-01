@@ -4389,6 +4389,9 @@ nothing here, since there is no TTY mode.
 
 brian d foy
 
+I made heavy use of Claude Opus 5.5 to help with planning and with
+translating the behavior of Gavin D. Howard's bc into Perl.
+
 =head1 ACKNOWLEDGEMENTS
 
 This program follows the behavior of Gavin D. Howard's bc
