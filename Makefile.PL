@@ -127,6 +127,7 @@ my %WriteMakefile = (
 	'PREREQ_PM'     => {
 		'App::a2p'       => '0',
 		'App::find2perl' => '0',
+		'Math::BigInt'   => '2.003003',
 		},
 
 	'META_MERGE' => {

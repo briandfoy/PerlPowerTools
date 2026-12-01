@@ -1411,7 +1411,17 @@ NUMBER: {
 # printing numbers the way bc does is a separate job.
 package PerlPowerTools::bc::Number;
 
-use Math::BigInt;
+# Older Math::BigInt versions get some answers wrong, such as numify
+# for integers past 2**53 and bmodpow with a zero base.
+BEGIN {
+	my $minimum = '2.003003';
+	unless( eval { require Math::BigInt; Math::BigInt->VERSION($minimum); 1 } ) {
+		my $found = defined $Math::BigInt::VERSION ? $Math::BigInt::VERSION : 'none';
+		die "bc needs Math::BigInt $minimum or later, but found $found.\n"
+			. "Update it with: cpan Math::BigInt\n";
+		}
+	Math::BigInt->import;
+	}
 
 sub new {
 	my( $class, $int, $scale ) = @_;
