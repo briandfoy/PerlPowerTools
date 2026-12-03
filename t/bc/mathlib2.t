@@ -4,16 +4,16 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # The extended math library, which -l loads along with the standard
 # one, except with -s or -w. Like bc's, its functions call each other
 # by name, so a program can redefine them, and errors in them show
 # them in the call stack. The expected results come from /usr/bin/bc
 # (Gavin D. Howard's bc 6.7.6). To check these tables against a real
-# bc instead of bin/bc-experiment, set BC_REFERENCE to that program:
+# bc instead of bin/bc, set BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/mathlib2.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/mathlib2.t
 #
 # Not tested: p(-8, 1/3) and the like, where bc 6.7.6 takes the log of
 # a negative number and then runs out of memory in e().
@@ -22,7 +22,7 @@ delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 delete $ENV{POSIXLY_CORRECT};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 

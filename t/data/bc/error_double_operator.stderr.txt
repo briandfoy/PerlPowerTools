@@ -1,0 +1,4 @@
+
+Parse error: bad expression
+    t/data/bc/error_double_operator.bc:1
+

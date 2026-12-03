@@ -1,4 +1,4 @@
 
 Parse error: POSIX does not allow names longer than 1 character: total
-    t/data/bc-experiment/option_standard.bc:6
+    t/data/bc/option_standard_next.bc:5
 

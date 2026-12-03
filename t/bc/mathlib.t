@@ -4,20 +4,20 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # The math library that -l loads: s, c, a, l, e, and j, with scale 20.
 # The expected results come from /usr/bin/bc (Gavin D. Howard's bc
 # 6.7.6), whose library is bc code in its gen/lib.bc. To check these
-# cases against a real bc instead of bin/bc-experiment, set
+# cases against a real bc instead of bin/bc, set
 # BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/mathlib.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/mathlib.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 

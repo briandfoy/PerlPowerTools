@@ -1,4 +1,0 @@
-
-Parse error: bad expression
-    t/data/bc-experiment/junk.bc:1
-

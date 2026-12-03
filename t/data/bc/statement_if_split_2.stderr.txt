@@ -1,0 +1,4 @@
+
+Parse error: bad token
+    t/data/bc/statement_if_split_2.bc:1
+

@@ -4,21 +4,21 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # seed, rand(), irand(), maxrand(), and -E. bc 6.7.6 uses PCG with a
 # 128-bit state, so the same seed gives the same numbers. The expected
 # results come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6). To check
-# these tables against a real bc instead of bin/bc-experiment, set
+# these tables against a real bc instead of bin/bc, set
 # BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/rand.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/rand.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 delete $ENV{POSIXLY_CORRECT};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 

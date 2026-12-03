@@ -1,4 +1,0 @@
-
-Parse error: bad token
-    t/data/bc-experiment/statement_if_split_2.bc:1
-

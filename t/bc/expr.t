@@ -4,20 +4,20 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # Expressions, variables, ibase/obase/scale, and the errors they make.
 # Each case runs a bc program from standard input. The expected
 # results come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6). To check
-# this table against a real bc instead of bin/bc-experiment, set
+# this table against a real bc instead of bin/bc, set
 # BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/expr.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/expr.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 
@@ -639,7 +639,7 @@ run_tables( @tables );
 # This is a deliberate difference from bc 6.7.6. When scale is 0, a
 # and b are integers, and b is less than 10^9 (one of that bc's
 # internal 9-digit limbs), its divmod(a, b, r[]) loses the signs:
-# divmod(-17, 5, r[]) gives 3 and r[0] = 2. bin/bc-experiment gives
+# divmod(-17, 5, r[]) gives 3 and r[0] = 2. bin/bc gives
 # the same results as a / b and a % b, -3 and -2.
 subtest 'divmod with negative integers matches / and %' => sub {
 	plan skip_all => 'bc 6.7.6 drops the signs in these cases'

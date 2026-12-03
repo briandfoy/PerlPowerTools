@@ -5,13 +5,13 @@ use Test::More;
 
 require './t/lib/common.pl';
 
-# Tests for the decimal number class in bin/bc-experiment. The
+# Tests for the decimal number class in bin/bc. The
 # expected values come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6).
 # Expected values are in the canonical form from as_string: a
 # leading zero before the radix point and exactly scale digits after
 # it, so the string also shows the scale of the result.
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 my $class   = 'PerlPowerTools::bc::Number';
 
 sanity_test($program);

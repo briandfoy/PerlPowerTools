@@ -1,4 +1,0 @@
-
-Parse error: bad character '_'
-    t/data/bc-experiment/error_bad_token_next.bc:4
-

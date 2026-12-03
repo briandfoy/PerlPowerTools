@@ -4,22 +4,22 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # Strings as values: assigning them, passing and returning them,
 # is_number(), is_string(), length(), asciify(), stream, and read()
 # of a string. Each case runs a bc program from standard input. The
 # expected results come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6).
-# To check this table against a real bc instead of bin/bc-experiment,
+# To check this table against a real bc instead of bin/bc,
 # set BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/strings.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/strings.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 delete $ENV{POSIXLY_CORRECT};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 

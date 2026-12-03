@@ -1,0 +1,4 @@
+
+Parse error: bad expression
+    t/data/bc/junk.bc:1
+

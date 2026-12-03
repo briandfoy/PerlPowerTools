@@ -5,22 +5,22 @@ use File::Spec::Functions qw(catfile);
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # Statements: blocks, if and else, while, for, break, quit, strings,
 # print, and comments, including statements that span lines. Each
 # case runs a bc program from standard input. The expected results
 # come from /usr/bin/bc (Gavin D. Howard's bc 6.7.6). To check this
-# table against a real bc instead of bin/bc-experiment, set
+# table against a real bc instead of bin/bc, set
 # BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/statements.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/statements.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 
-my $program = 'bin/bc-experiment';
-my $dir     = catfile( qw(t data bc-experiment) );
+my $program = 'bin/bc';
+my $dir     = catfile( qw(t data bc) );
 
 sanity_test($program);
 

@@ -4,21 +4,21 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 # Arrays and functions: define, auto, return, calls, array parameters,
 # and the errors they make, including the call stack that bc prints
 # for errors inside functions. Each case runs a bc program from
 # standard input. The expected results come from /usr/bin/bc (Gavin
 # D. Howard's bc 6.7.6). To check this table against a real bc
-# instead of bin/bc-experiment, set BC_REFERENCE to that program:
+# instead of bin/bc, set BC_REFERENCE to that program:
 #
-#	BC_REFERENCE=/usr/bin/bc prove t/bc-experiment/functions.t
+#	BC_REFERENCE=/usr/bin/bc prove t/bc/functions.t
 
 delete $ENV{BC_DEBUG};
 delete $ENV{BC_LINE_LENGTH};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 
 sanity_test($program);
 
@@ -404,7 +404,7 @@ run_tables( @tables );
 # This is a deliberate difference from bc 6.7.6: after an error inside
 # a function in interactive mode, that bc leaves the function's
 # parameters and autos in place of the globals (x and y print 3 and 5
-# here), which looks like a bug. bin/bc-experiment removes them.
+# here), which looks like a bug. bin/bc removes them.
 subtest 'an error in a function removes its locals' => sub {
 	plan skip_all => 'bc 6.7.6 leaves the locals in place after the error'
 		if defined $ENV{BC_REFERENCE};

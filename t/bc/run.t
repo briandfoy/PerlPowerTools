@@ -5,14 +5,14 @@ use File::Spec::Functions qw(catfile);
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/bc-experiment/lib/harness.pl';
+require './t/bc/lib/harness.pl';
 
 delete $ENV{BC_DEBUG};
 
-my $program = 'bin/bc-experiment';
+my $program = 'bin/bc';
 my $class   = 'PerlPowerTools::bc';
 
-my $dir    = catfile( qw(t data bc-experiment) );
+my $dir    = catfile( qw(t data bc) );
 my $empty_1 = catfile( $dir, 'empty_1.bc' );
 my $empty_2 = catfile( $dir, 'empty_2.bc' );
 my $junk    = catfile( $dir, 'junk.bc' );
