@@ -1,0 +1,22 @@
+/* $ cuts off the fraction */
+x = 3.789
+x$
+-x$
+
+/* @ sets the scale, cutting off or adding zeros */
+x @ 2
+x @ 5
+x @= 1
+x
+
+/* << and >> move the radix point */
+1.5 << 2
+150 >> 2
+y = 1
+y <<= 3
+y
+y >>= 5
+y
+
+/* the second number has to be a non-negative integer */
+1 << 1.5

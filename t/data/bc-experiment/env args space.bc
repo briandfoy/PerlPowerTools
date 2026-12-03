@@ -1,0 +1,3 @@
+/* a file with a space in its name, for quoting in BC_ENV_ARGS */
+x = 7
+x

@@ -1,0 +1,4 @@
+/* bc runs a statement after it reads the next token, so this 5 never
+   prints: the token after it is a bad character */
+5
+_

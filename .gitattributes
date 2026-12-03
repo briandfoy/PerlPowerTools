@@ -2,3 +2,9 @@
 *.t linguist-language=Perl
 *.pl linguist-language=Perl
 *.pm linguist-language=Perl
+
+# bc-experiment's expected output is compared byte for byte
+t/data/bc-experiment/** text eol=lf
+
+# ar archives are binary; CRLF conversion corrupts the magic and headers
+t/data/ar/** binary

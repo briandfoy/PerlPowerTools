@@ -1,0 +1,16 @@
+/* continue skips the rest of a loop body */
+
+/* the odd numbers below 10 */
+for (i = 0; i < 10; i++) {
+	if (i % 2 == 0) continue
+	i
+}
+
+/* in a while loop, continue goes back to the condition */
+n = 0
+while (n < 6) {
+	n = n + 1
+	if (n == 3) continue
+	print n, " "
+}
+print "\n"

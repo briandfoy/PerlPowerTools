@@ -81,6 +81,7 @@ subtest 'decode_to_other_file' => sub {
 	my $alt_name    = 't/data/alt_uu_out.txt';
 	my $mode        = '444';
 
+	chmod 0644, grep { -e } $output_name, $alt_name; # Windows won't unlink read-only files
 	unlink $output_name, $alt_name;
 	ok( ! -e $output_name, "output file <$output_name> is not there (good)" );
 	ok( ! -e $alt_name,    "output file <$alt_name> is not there yet (good)" );
@@ -105,8 +106,10 @@ subtest 'decode_to_other_file' => sub {
 		}
 
 	my $output = do { local( @ARGV, $/ ) = $alt_name; <> };
+	close ARGV; # windows can't delete the file otherwise
 
 	is( $output, $decoded_text, "standard output is the right message" );
+	chmod 0644, $alt_name; # Windows won't unlink read-only files
 	unlink $alt_name or diag "Unintentionally leaving behind <$alt_name>! $!";
 
 	subtest 'decode_to_alt_stdout' => sub {

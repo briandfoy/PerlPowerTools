@@ -1,0 +1,24 @@
+
+Warning: POSIX does not allow names longer than 1 character: total
+    t/data/bc-experiment/option_warn.bc:2
+
+
+Warning: POSIX does not allow names longer than 1 character: total
+    t/data/bc-experiment/option_warn.bc:3
+
+
+Warning: POSIX does not allow names longer than 1 character: total
+    t/data/bc-experiment/option_warn.bc:4
+
+
+Warning: POSIX does not allow the following keyword: print
+    t/data/bc-experiment/option_warn.bc:4
+
+
+Warning: POSIX does not allow the following keyword: else
+    t/data/bc-experiment/option_warn.bc:4
+
+
+Warning: POSIX does not allow the following keyword: print
+    t/data/bc-experiment/option_warn.bc:4
+

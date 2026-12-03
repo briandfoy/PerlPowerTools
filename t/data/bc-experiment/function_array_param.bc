@@ -1,0 +1,7 @@
+define sum(a[], n) {
+	auto i, t
+	for (i = 0; i < n; i++) t += a[i]
+	return (t)
+}
+b[0] = 1; b[1] = 2; b[2] = 3
+sum(b[], 3)

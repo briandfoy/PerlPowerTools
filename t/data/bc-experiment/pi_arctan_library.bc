@@ -1,0 +1,7 @@
+/* pi as 4 * arctan(1), with a() from the -l math library */
+
+/* work with extra digits, then truncate to 50 */
+scale = 60
+pi = 4 * a(1)
+scale = 50
+pi / 1

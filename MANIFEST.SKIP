@@ -93,6 +93,15 @@ output.txt
 
 bin/perldoc
 bin/perlpowertools
+
+# experimental rewrite of bc, see scratch/BC_PLAN.md
+bin/bc-experiment
+t/bc-experiment
+t/data/bc-experiment
+
+# local working files, not part of the distribution
+^scratch/
+
 packed/
 packer/
 

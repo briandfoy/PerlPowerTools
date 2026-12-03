@@ -39,6 +39,7 @@ MANIFEST*[123456789]
 Changes*[123456789]
 
 /test/
+/scratch/
 output.txt
 .DS_Store
 fatpacker.trace

@@ -1,0 +1,17 @@
+/* the same seed always gives the same numbers */
+seed = 42
+rand()
+rand()
+
+/* roll five dice */
+for (i = 0; i < 5; i++) print 1 + irand(6), " "
+print "\n"
+
+/* start over */
+seed = 42
+rand()
+
+/* seed reads back with the state in the fraction */
+seed = 1.5
+seed
+maxrand()

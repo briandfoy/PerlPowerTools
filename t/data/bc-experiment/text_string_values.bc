@@ -1,0 +1,20 @@
+/* a string can be a value: assigned, passed, and returned */
+greeting = "Hello"
+define void greet(name) {
+	print greeting, ", ", name, "!\n"
+}
+greet("world")
+
+/* a string value prints with print's escapes and a newline */
+two = "one\ntwo"
+two
+is_string(two)
+length(two)
+
+/* asciify makes strings from numbers, and stream prints bytes */
+c[0] = 98; c[1] = 99
+asciify(c[])
+stream 72, 105, 10
+
+/* but a string can't be copied from a variable */
+copy = greeting

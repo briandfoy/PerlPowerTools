@@ -1,0 +1,17 @@
+/* -l loads the extended math library too */
+p(2, 0.5)
+f(20)
+comb(10, 3)
+gcd(84, 36)
+root(1000, 3)
+log(1024, 2)
+pi(30)
+
+/* the output functions */
+hex(255)
+uint16(1000)
+
+/* the library calls its functions by name, so redefining one
+   changes the others */
+define l(x) { return 1 }
+log(1024, 2)

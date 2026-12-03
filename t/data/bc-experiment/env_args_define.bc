@@ -1,0 +1,2 @@
+/* a function to load with BC_ENV_ARGS on every run */
+define f() { return 42 }

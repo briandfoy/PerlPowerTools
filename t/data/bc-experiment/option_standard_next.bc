@@ -1,0 +1,5 @@
+/* POSIX bc is fine under -s, but here the long name is the first
+   token after x * 2, so x * 2 never runs */
+x = 3
+x * 2
+total = x

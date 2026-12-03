@@ -1,0 +1,13 @@
+/* a script written for another bc might use abs and print as names,
+   which -r abs -r print allows */
+define abs(x) {
+	if (x < 0) return -x
+	return x
+}
+abs(-7)
+
+print = 3
+print * 2
+
+/* keywords that are not redefined still work */
+halt

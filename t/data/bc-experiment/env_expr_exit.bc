@@ -1,0 +1,4 @@
+/* with BC_EXPR_EXIT=0, bc goes on to the files and standard input
+   after -e, and BC_ENV_ARGS adds -l before the command line */
+scale
+print "after the expression\n"

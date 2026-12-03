@@ -1,0 +1,6 @@
+
+Math error: divide by 0
+    0: f()
+    1: g()
+    2: (main)
+
