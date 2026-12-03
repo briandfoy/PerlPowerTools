@@ -4,6 +4,10 @@ on:
         types:
             - opened
 
+permissions:
+    contents: read
+    pull-request: write
+
 env:
     GH_TOKEN: ${{ github.token }}
 

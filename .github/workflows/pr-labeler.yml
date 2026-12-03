@@ -4,6 +4,8 @@ on:
         types:
             - opened
 
+permissions:
+    pull-request: write
 
 jobs:
   triage:
