@@ -149,10 +149,18 @@ if (! $pagewidth) {
 # Initialize file and column structures
 #
 my $pageno=$startpageno;
-blank_page();
 if (scalar(@ARGV) == 0) {
 	@ARGV = ('-');
 }
+if ($multimerge) {
+	my $n = scalar @ARGV;
+	if ($n <= 1) {
+		$multimerge = 0;
+	} else {
+		$columns = $n;
+	}
+}
+blank_page();
 foreach my $file (@ARGV) {
 	my $fh;
 	if ($file eq '-') {
@@ -280,6 +288,7 @@ sub fill_column_1 {
 	return if (! $$col{height});
 	my $foo=$$fstruct{handle};  # Couldn't read it directly.  Syntax?
 	my $line=<$foo>;
+	return unless defined $line;
 	chomp $line;
 
 	# BSD Manual LIES.  Formfeeds are treated strangely, but experimentation
