@@ -3,11 +3,11 @@ use warnings;
 
 =head1 NAME
 
-t/bc-experiment/lib/harness.pl - run bin/bc-experiment in-process
+t/bc/lib/harness.pl - run bin/bc-experiment in-process
 
 =head1 SYNOPSIS
 
-	require './t/bc-experiment/lib/harness.pl';
+	require './t/bc/lib/harness.pl';
 
 	my $r = run_bc( $input, @args );   # { rc, output, error }
 
@@ -19,7 +19,7 @@ t/bc-experiment/lib/harness.pl - run bin/bc-experiment in-process
 
 The subclass PerlPowerTools::bc::Test reads and writes in-memory
 filehandles instead of the standard filehandles, so the tests work
-the same on every platform. Load bin/bc-experiment before using
+the same on every platform. Load bin/bc before using
 these.
 
 =cut
