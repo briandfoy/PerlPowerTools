@@ -17,8 +17,6 @@ License: perl
 #
 # Notes and ToDo's:
 #   There are probably bugs in the option processing.
-#   -e and -i are not implemented.  I didn't understand the description,
-#       didn't see the point, and was tired of looking at it.
 #   Some implementations of pr(1) (notably AIX's) have a column-smart folding
 #       built in.  Not implemented here, but would be nice.
 #
@@ -72,11 +70,6 @@ while (@ARGV && $ARGV[0] =~ /^-(.+)/ && (shift, ($_ = $1), 1)) {
     next OPTION unless length;
     last if ($_ eq '-');
 
-    # Lousy options
-    if (s/^[ei]//) {
-	shift;      # Skipped, accepted for comptability
-	redo OPTION;
-    }
     if (s/^s(.)//) {
 	$column_sep=$1;
 	redo OPTION;
@@ -228,9 +221,9 @@ exit EX_SUCCESS;
 sub usage {
 	print STDERR @_, "\n";
 	print STDERR <<USAGE;
-usage: $Program [-columns] [+page] [-adFfrts] [-n[char][count]] [-schar] [-ei] [-w width]
+usage: $Program [-columns] [+page] [-adFfrts] [-n[char][count]] [-schar] [-w width]
 	[-o count] [-l length] [-h text] files
-       $Program -m [+page] [-adFfrts] [-n[char][count]] [-schar] [-ei] [-w width]
+       $Program -m [+page] [-adFfrts] [-n[char][count]] [-schar] [-w width]
 	[-o count] [-l length] [-h text] files
 USAGE
 	exit EX_FAILURE;
@@ -386,10 +379,10 @@ pr - convert text files for printing
 
 =head1 SYNOPSIS
 
-C<pr [-columns] [+page] [-adFfrts] [-n[char][count]] [-schar] [-ei] [-w width]>
+C<pr [-columns] [+page] [-adFfrts] [-n[char][count]] [-schar] [-w width]>
 	C<[-o count] [-l length] [-h text] files>
 
-C<pr -m [+page] [-adFfrts] [-n[char][count]] [-schar] [-ei] [-w width]>
+C<pr -m [+page] [-adFfrts] [-n[char][count]] [-schar] [-w width]>
 	C<[-o count] [-l length] [-h text] files>
 
 =head1 DESCRIPTION
@@ -450,14 +443,6 @@ Note that the columns are no-longer fixed-width with this option.
 Precede each column with a line number.  B<count> is the desired width of
 the line numbering (numbers too large are truncated).  B<char> can be used to
 separate numbers from the output line, tab is used if B<char> is not specified.
-
-=item -e
-
-Not implemented in this version, accepted for comptability.
-
-=item -i
-
-Not implemented in this version, accepted for comptability.
 
 =item -w B<width>
 
