@@ -450,9 +450,12 @@ sub run {
             factor($_);
         }
     } else {
-        while (<>) {
-            chomp;
-            if (/^\s*(\S+)/) {
+        while (1) {
+            print "Enter a number: ";
+            my $line = <>;
+            last unless defined $line;
+            chomp $line;
+            if ($line =~ m/^\s*(\S+)/) {
                 factor($1);
             }
         }
