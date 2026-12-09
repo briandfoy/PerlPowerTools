@@ -51,33 +51,25 @@ usage() if @ARGV;
 
 sub get_number {
   my ($prompt, $value) = @_;
-  my $regmatch = 0;
-  my $inrange = 0;
-
-  until ($regmatch && $inrange) {
+  while (1) {
+    unless (defined $value) {
+      print "$prompt? ";
+      $value = <STDIN>;
+      die "unexpected eof\n" unless defined $value;
+      chomp $value;
+    }
     if ($value =~ m/\A[0-9]+\Z/) {
-      $regmatch = 1;
+      return $value if $value >= 2;
+      print "$prompt too small\n";
     } else {
       print "expected an integer value, got '$value'\n";
     }
-    if ($regmatch) {
-      if ($value >= 2) {
-        $inrange = 1;
-      } else {
-        print "$prompt too small\n";
-      }
-    }
-    if (!$regmatch || !$inrange) {
-      print "$prompt? ";
-      chomp($value = <STDIN>);
-      die "unexpected eof\n" unless defined $value;
-    }
+    undef $value;
   }
-  return $value;
 }
 
-$width  = &get_number('width',  $width);
-$height = &get_number('height', $height);
+$width  = get_number('width',  $width);
+$height = get_number('height', $height);
 
 my $test_width  = $width - 1;
 my $test_height = $height - 1;
