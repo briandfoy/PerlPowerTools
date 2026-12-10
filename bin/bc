@@ -1778,6 +1778,7 @@ sub _exact_mul {
 # A copy at a smaller or larger scale, truncating toward zero.
 sub _truncated {
 	my( $self, $scale ) = @_;
+	return $self->new( $self->{int}->copy, $scale ) if $scale == $self->{scale};
 	my $int = $self->{int}->copy;
 	if( $scale >= $self->{scale} ) {
 		$int->bmul( _pow10( $scale - $self->{scale} ) );
@@ -1877,15 +1878,12 @@ sub modexp {
 	return $self->new( $result, 0 );
 	}
 
-# Math::BigInt's bdiv rounds negative quotients differently in
-# different versions, so divide the absolute values and fix the sign.
+# Integer division that truncates toward zero, as bc does. bdiv
+# floors instead, so use btdiv, which every Math::BigInt version bc
+# accepts has.
 sub _truncated_div {
 	my( $x, $y ) = @_;
-	my $quotient = $x->copy->babs;
-	$quotient->bdiv( $y->copy->babs );
-	$quotient->bneg
-		if ! $quotient->is_zero and ( ( $x->sign eq '-' ) xor ( $y->sign eq '-' ) );
-	return $quotient;
+	return scalar $x->copy->btdiv($y);
 	}
 
 # Powers of ten come up over and over with the same few exponents, so
