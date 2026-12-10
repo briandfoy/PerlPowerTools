@@ -1886,7 +1886,13 @@ sub _truncated_div {
 	return $quotient;
 	}
 
-sub _pow10 { Math::BigInt->new(10)->bpow( $_[0] ) }
+# Powers of ten come up over and over with the same few exponents, so
+# compute each one once. Hand out copies so a caller that changes its
+# value can't change the cached one.
+my %Pow10;
+sub _pow10 {
+	( $Pow10{ $_[0] } ||= Math::BigInt->new(10)->bpow( $_[0] ) )->copy;
+	}
 
 sub _max { my $max = shift; for (@_) { $max = $_ if $_ > $max } $max }
 sub _min { my $min = shift; for (@_) { $min = $_ if $_ < $min } $min }
