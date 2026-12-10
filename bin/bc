@@ -1420,7 +1420,9 @@ BEGIN {
 		die "bc needs Math::BigInt $minimum or later, but found $found.\n"
 			. "Update it with: cpan Math::BigInt\n";
 		}
-	Math::BigInt->import;
+	# Use a faster C backend if one is installed. Without one, this
+	# quietly falls back to the pure Perl Math::BigInt::Calc.
+	Math::BigInt->import( try => 'GMP' );
 	}
 
 sub new {
