@@ -1,4 +1,4 @@
-#!/usr/bin/perl -0777
+#!/usr/bin/perl
 
 =begin metadata
 
@@ -16,12 +16,44 @@ use strict;
 # ppt - reformat input as paper tape
 # mjd@plover.com
 
+my $decode = 0;
+if (@ARGV) {
+    require Getopt::Std;
+    my %opt;
+    Getopt::Std::getopts('d', \%opt)  or usage();
+    $decode = defined $opt{'d'};
+}
+if ($decode) {
+    my $line;
+    while (defined( $line = <> )) {
+        chomp $line;
+        next if ($line =~ m/\A[\-_]+\z/);
+
+        if ($line !~ m/\A\s*\|([\so\.]+)\|\z/) {
+            die "invalid input: <<$line>>\n";
+        }
+        my $c = $1;
+        $c =~ s/\.//;
+        $c =~ tr/ o/01/;
+        my $d = pack 'B8', $c;
+        print $d;
+    }
+    exit 0;
+}
+
+local $/;
 print "----------\n";
 for (split //, <>) {
     $_ = unpack "B8", $_;
     s/.(....)(...)/$1.$2/;
     tr/01/ o/;
-    print "|$_|\n";
+    print "| $_|\n";
+}
+exit 0;
+
+sub usage {
+    warn "usage: ppt [-d] [file ...]\n";
+    exit 1;
 }
 
 print "----------\n";
