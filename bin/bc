@@ -1676,6 +1676,7 @@ sub _digits_value {
 
 sub cmp {
 	my( $self, $other ) = @_;
+	return $self->{int}->bcmp( $other->{int} ) if $self->{scale} == $other->{scale};
 	my( $x, $y ) = $self->_aligned($other);
 	return $x->bcmp($y);
 	}
@@ -1733,6 +1734,12 @@ sub div {
 
 sub mod {
 	my( $self, $other, $scale ) = @_;
+	# For integers at scale 0, a - (a/b)*b is the remainder of a
+	# division truncated toward zero, which btmod gets in one step.
+	if( $scale == 0 and $self->{scale} == 0 and $other->{scale} == 0 ) {
+		_math_error('divide by 0') if $other->is_zero;
+		return $self->new( $self->{int}->copy->btmod( $other->{int} ), 0 );
+		}
 	my $quotient = $self->div( $other, $scale );
 	return $self->sub( $quotient->_exact_mul($other) );
 	}
@@ -1791,6 +1798,8 @@ sub _truncated {
 
 sub _aligned {
 	my( $self, $other ) = @_;
+	return( $self->{int}->copy, $other->{int}->copy, $self->{scale} )
+		if $self->{scale} == $other->{scale};
 	my $scale = _max( $self->{scale}, $other->{scale} );
 	return (
 		$self->_truncated($scale)->{int},
