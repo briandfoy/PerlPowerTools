@@ -146,7 +146,7 @@ sub sunos_arch { shift->solaris_arch(@_) }
 sub usage { $_[0]->error( $_[0]->usage_message ) }
 
 sub usage_message   { "usage: arch [-ks]\n" }
-sub version_message { "arch version $VERSION\n" }
+sub version_message { "arch version $VERSION (PerlPowerTools using Perl $^V)\n" }
 
 sub exit { CORE::exit($_[1]) }
 

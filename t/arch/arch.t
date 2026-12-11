@@ -238,7 +238,7 @@ subtest platforms => sub {
 subtest 'option parsing' => sub {
 	my $setup = { platform => 'solaris', uname => uname_for( SunOS => 'sun4u' ) };
 	my $usage   = "usage: arch [-ks]\n";
-	my $version = "arch version $PerlPowerTools::arch::VERSION\n";
+	my $version = "arch version $PerlPowerTools::arch::VERSION (PerlPowerTools using Perl $^V)\n";
 
 	my @table = (
 		[ '--help',              [ '--help' ],     0, $usage,   '' ],
@@ -330,7 +330,9 @@ subtest 'run as a program' => sub {
 
 	run3( [ $^X, @cover, $Script, '--version' ], \undef, \$stdout, \$stderr );
 	is( $? >> 8, 0, 'exit is 0 for --version' );
-	like( $stdout, qr/\Aarch version [0-9.]+\n\z/, 'stdout is the version' );
+	is( $stdout,
+		"arch version $PerlPowerTools::arch::VERSION (PerlPowerTools using Perl $^V)\n",
+		'stdout is the version' );
 	is( $stderr, '', 'stderr is empty' );
 
 	run3( [ $^X, @cover, $Script, '--help' ], \undef, \$stdout, \$stderr );
