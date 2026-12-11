@@ -22,7 +22,7 @@ use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 
 my $Program = basename($0);
-my $VERSION = '1.2';
+my $VERSION = '1.3';
 
 sub help {
   warn "$Program (Perl Power Tools) $VERSION\n";
@@ -155,9 +155,14 @@ sub get_a_line {
   my $not_eof = defined(my $line = <$fh>);
   if ($not_eof) {
     chomp $line;
-    my $d = $delimiter;
-    $d = ' ' unless defined $d;
-    my @parts = split /\Q$d\E/, $line, -1;
+    my @parts;
+    if (defined $delimiter) {
+      @parts = split /\Q$delimiter\E/, $line, -1;
+    }
+    else {
+      $line =~ s/\A\s+//;
+      @parts = split /\s+/, $line;
+    }
     push @{ $aref }, [ @parts ];
   }
   else { push @$aref, undef }
