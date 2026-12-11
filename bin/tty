@@ -36,8 +36,7 @@ sub run {
 		}
 	else {
 		unless($has_s) {
-			require POSIX;
-			$class->output(POSIX::ttyname(0) . "\n" );
+			$class->output($class->ttyname . "\n" );
 			}
 		$class->exit(EX_IS_A_TTY);
 		}
@@ -49,7 +48,64 @@ sub output { print {shift->output_fh} $_[0] }
 sub error_fh  { \*STDERR }
 sub output_fh { \*STDOUT }
 
-sub is_tty { -t STDIN }
+sub is_tty {
+	my $class = shift;
+	$class->is_windows ? defined $class->win32_ttyname : -t STDIN;
+	}
+
+sub ttyname {
+	my $class = shift;
+	return $class->win32_ttyname if $class->is_windows;
+	require POSIX;
+	POSIX::ttyname(0);
+	}
+
+sub is_windows { $^O eq 'MSWin32' }
+
+sub win32_ttyname {
+	my $class = shift;
+	return 'CON' if $class->win32_is_console;
+
+	# MSYS2, Git Bash, and Cygwin terminals are named pipes such as
+	# \msys-1888ae32e00d56aa-pty0-from-master
+	my $pipe = $class->win32_pipe_name;
+	return unless defined $pipe;
+	return "/dev/pty$1"
+		if $pipe =~ m/\\(?:cygwin|msys)-[0-9a-f]+-pty([0-9]+)-from-master/;
+	return;
+	}
+
+sub win32_is_console {
+	if( eval { require Win32::Console; 1 } ) {
+		my $console = Win32::Console->new( Win32::Console::STD_INPUT_HANDLE() );
+		return defined $console->Mode;
+		}
+	elsif( eval { require Win32API::File; 1 } ) {
+		my $handle = Win32API::File::GetOsFHandle( \*STDIN );
+		return Win32API::File::GetFileType( $handle )
+			== Win32API::File::FILE_TYPE_CHAR();
+		}
+	return -t STDIN;
+	}
+
+sub win32_pipe_name {
+	return unless eval { require Win32::API; require Win32API::File; 1 };
+	my $handle = Win32API::File::GetOsFHandle( \*STDIN ) or return;
+
+	# BOOL GetFileInformationByHandleEx(HANDLE, FILE_INFO_BY_HANDLE_CLASS,
+	#     LPVOID, DWORD), with FileNameInfo (2) filling a FILE_NAME_INFO
+	my $function = Win32::API->new(
+		'kernel32', 'GetFileInformationByHandleEx', 'NNPN', 'N'
+		) or return;
+
+	my $buffer = "\0" x 4096;
+	$function->Call( $handle, 2, $buffer, length $buffer ) or return;
+	my $length = unpack 'L', $buffer;
+
+	require Encode;
+	Encode::decode( 'UTF-16LE', substr( $buffer, 4, $length ) );
+	}
+
 sub usage {
 	$_[0]->error("usage: tty [-s]\n");
 	}
@@ -105,6 +161,16 @@ terminal, it outputs the message "not a tty" to standard output.
 =item -s suppress the name of the tty, or the "not a tty" message
 
 =back
+
+=head2 Windows
+
+Windows has no terminal names, so B<tty> outputs C<CON> when standard
+input is a console. It checks with L<Win32::Console> if that is
+available, and otherwise with L<Win32API::File>.
+
+In MSYS2, Git Bash, and Cygwin terminals, standard input is a named
+pipe. If L<Win32::API> is available, B<tty> reads the pipe's name and
+outputs the pty in that name, such as C</dev/pty0>.
 
 =head1 EXIT STATUS
 
