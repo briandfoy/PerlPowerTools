@@ -26,7 +26,7 @@ sub run {
 	if( @illegal_options ) {
 		$class->error( "tty: illegal option -- " . $illegal_options[0] . "\n" );
 		$class->usage;
-		$class->exit(EX_USAGE);
+		return $class->exit(EX_USAGE);
 		}
 
 	my $has_s = grep { $_ eq '-s' } @_;
