@@ -78,7 +78,7 @@ sub win32_ttyname {
 sub win32_is_console {
 	if( eval { require Win32::Console; 1 } ) {
 		my $console = Win32::Console->new( Win32::Console::STD_INPUT_HANDLE() );
-		return defined $console->Mode;
+		return !! $console->Mode;
 		}
 	elsif( eval { require Win32API::File; 1 } ) {
 		my $handle = Win32API::File::GetOsFHandle( \*STDIN );

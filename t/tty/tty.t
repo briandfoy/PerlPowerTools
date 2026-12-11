@@ -185,7 +185,7 @@ subtest windows => sub {
 			{ modules => ['Win32::Console'], mode => 7 },
 			0, "CON\n" ],
 		[ 'Win32::Console, not a console, no Win32::API',
-			{ modules => ['Win32::Console'], mode => undef },
+			{ modules => ['Win32::Console'], mode => '' },
 			1, "not a tty\n" ],
 		[ 'Win32API::File, character device',
 			{ modules => ['Win32API::File'], type => 2 },
