@@ -4,46 +4,151 @@
 
 Name: arch
 Description: display system machine type
-Author: Theo Van Dinter, felicity@kluge.net
-License:
+Author: brian d foy <briandfoy@pobox.com>
+License: artistic2
 
 =end metadata
 
 =cut
 
+package PerlPowerTools::arch;
+
 use strict;
 
-use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
-use POSIX qw(uname);
+our $VERSION = '2.0';
 
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 
-my $Program = basename($0);
+__PACKAGE__->run(@ARGV) unless caller;
 
-my %opt;
-getopts('k', \%opt) or usage();
-usage() if @ARGV;
+sub run {
+	my $class = shift;
 
-# system ... (uname -s)
-# arch   ... (uname -m)
-my ($system, $arch) = (uname())[0,4];
+	my @args = @_;
+	my %opts;
+	while( @args ) {
+		my $arg = shift @args;
+		last if $arg eq '--';
+		if( $arg eq '--help' ) {
+			$class->output( $class->usage_message );
+			return $class->exit(EX_SUCCESS);
+			}
+		if( $arg eq '--version' ) {
+			$class->output( $class->version_message );
+			return $class->exit(EX_SUCCESS);
+			}
+		unless( $arg =~ m/\A-(.+)/ ) {
+			unshift @args, $arg;
+			last;
+			}
 
-# sun3.* -> sun3, sun4.* -> sun4, etc. SunOS hooey.
-# looks like `uname -m` eq `arch -k` on suns ...
-unless ($opt{'k'}) {
-	$arch =~ s/^(sun\d+).*$/$1/;
-}
+		foreach my $option ( split //, $1 ) {
+			if( $option eq 'k' or $option eq 's' ) {
+				$opts{$option} = 1;
+				next;
+				}
+			$class->error("arch: illegal option -- $option\n");
+			$class->usage;
+			return $class->exit(EX_FAILURE);
+			}
+		}
 
-$arch = "$system.$arch" if ( $system eq "OpenBSD" ); # OpenBSD hooey.
-print "$arch\n";
-exit EX_SUCCESS;
+	if( @args ) {
+		$class->usage;
+		return $class->exit(EX_FAILURE);
+		}
 
-sub usage {
-	warn "usage: $Program [-k]\n";
-	exit EX_FAILURE;
-}
+	$class->output( $class->arch(\%opts) . "\n" );
+	$class->exit(EX_SUCCESS);
+	}
+
+sub error  { print {shift->error_fh}  $_[0] }
+sub output { print {shift->output_fh} $_[0] }
+
+sub error_fh  { \*STDERR }
+sub output_fh { \*STDOUT }
+
+sub platform { $^O }
+
+sub handler {
+	my $class = shift;
+	my $method = lc( $class->platform ) . '_arch';
+	$class->can($method) ? $method : 'unix_arch';
+	}
+
+sub arch {
+	my( $class, $opts ) = @_;
+	my $method = $class->handler;
+	$class->$method( $opts || {} );
+	}
+
+sub uname {
+	require POSIX;
+	POSIX::uname();
+	}
+
+sub unix_arch {
+	my $class = shift;
+	( $class->uname )[4];
+	}
+
+sub darwin_arch {
+	my( $class, $opts ) = @_;
+	return 'arm64' if $opts->{'k'} and $class->darwin_is_translated;
+	$class->unix_arch;
+	}
+
+sub darwin_is_translated {
+	my $translated = `sysctl -n sysctl.proc_translated 2>/dev/null`;
+	return 0 unless defined $translated and $? == 0;
+	chomp $translated;
+	$translated eq '1';
+	}
+
+sub mswin32_arch {
+	my( $class, $opts ) = @_;
+	my $arch = ( $opts->{'k'} && $ENV{'PROCESSOR_ARCHITEW6432'} )
+		|| $ENV{'PROCESSOR_ARCHITECTURE'}
+		|| $class->unix_arch;
+	lc $arch;
+	}
+
+sub openbsd_arch {
+	my( $class, $opts ) = @_;
+	my( $system, $kernel ) = ( $class->uname )[0,4];
+
+	my $arch = $kernel;
+	unless( $opts->{'k'} ) {
+		my $application = $class->application_arch;
+		$arch = $application if defined $application and length $application;
+		}
+
+	$opts->{'s'} ? $arch : "$system.$arch";
+	}
+
+sub application_arch {
+	my $arch = `uname -p 2>/dev/null`;
+	return unless defined $arch and $? == 0;
+	chomp $arch;
+	$arch;
+	}
+
+sub solaris_arch {
+	my( $class, $opts ) = @_;
+	my $arch = $class->unix_arch;
+	$arch =~ s/\A(sun\d+).*\z/$1/ unless $opts->{'k'};
+	$arch;
+	}
+
+sub sunos_arch { shift->solaris_arch(@_) }
+
+sub usage { $_[0]->error( $_[0]->usage_message ) }
+
+sub usage_message   { "usage: arch [-ks]\n" }
+sub version_message { "arch version $VERSION\n" }
+
+sub exit { CORE::exit($_[1]) }
 
 =head1 NAME
 
@@ -51,33 +156,146 @@ arch - display system machine type
 
 =head1 SYNOPSIS
 
-B<arch> [ C<-k> ]
+B<arch> [ C<-ks> ]
+
+B<arch> C<--help>
+
+B<arch> C<--version>
 
 =head1 DESCRIPTION
 
 arch displays the current system architecture type.  It tends to be
-equivilent to C<uname -m> (except on SunOS platforms, see B<NOTES>).
+equivalent to C<uname -m> (except on some platforms, see B<NOTES>).
+
+Some systems distinguish between two architectures:
+
+=over 4
+
+=item * the application architecture, which is what programs run as
+
+=item * the kernel architecture, which is what the operating system
+itself runs on
+
+=back
+
+These are usually the same, but not always. A 32-bit program running
+on 64-bit Windows runs as C<x86> on an C<amd64> system, a program
+running under Rosetta on macOS runs as C<x86_64> on an C<arm64>
+system, and on some
+OpenBSD machines the application architecture is C<powerpc> while the
+kernel architecture is C<macppc>. arch displays the application
+architecture by default, and the kernel architecture with C<-k>.
 
 =head1 OPTIONS
 
-C<-k>	Displays kernel architecture on SunOS platforms.
+=over 4
+
+=item * -k
+
+Displays the kernel architecture instead of the application
+architecture. This makes a difference on SunOS, OpenBSD, macOS, and
+Windows.
+On other platforms, arch displays the same thing either way.
+
+=item * -s
+
+Displays the short form of the architecture, without the system name
+prefix on OpenBSD, such as C<amd64> instead of C<OpenBSD.amd64>. This
+does nothing on other platforms.
+
+=item * --help
+
+Print the usage message to standard output then exit
+
+=item * --version
+
+Print version number then exit
+
+=back
 
 =head1 NOTES
+
+=head2 SunOS and Solaris
 
 SunOS tends to differentiate between kernel and system architecture.  I<uname
 -m> will return kernel architecture.  System architecture is the same
 information except it doesn't include the trailing alpha chars.  I.e.:
 'sun4m' (kernel) = 'sun4' (system), 'sun3x' = 'sun3', etc, etc.
 
+=head2 OpenBSD
+
+On OpenBSD, arch displays the application architecture, as C<uname -p>
+reports it, and C<-k> displays the kernel architecture, as C<uname -m>
+reports it. These are the same on some machines, such as amd64, but
+not on others, such as macppc (C<powerpc> and C<macppc>). Either is
+prefixed with the system name, such as C<OpenBSD.amd64>, unless you
+use C<-s>.
+
+OpenBSD is the only BSD with an B<arch> command. On the others, this
+version displays C<uname -m>, with or without C<-k>.
+
+=head2 Linux
+
+On Linux, arch displays C<uname -m>, with or without C<-k>. That is
+the kernel's architecture, so a 32-bit userland on a 64-bit kernel
+still displays C<x86_64>. C<uname -p> is often C<unknown>, so it can't
+supply an application architecture.
+
+=head2 macOS
+
+On macOS, arch displays the application architecture from C<uname -m>,
+such as C<arm64> or C<x86_64>. A program running under Rosetta sees
+C<x86_64> even on Apple Silicon. With C<-k>, arch checks the
+C<sysctl.proc_translated> sysctl and displays C<arm64> if it is
+running under Rosetta, and otherwise C<uname -m>.
+
+The macOS B<arch> displays C<i386> on Intel Macs, but this version
+displays C<x86_64>, as C<uname -m> does.
+
+The macOS B<arch> also runs programs as a particular architecture, such
+as C<arch -x86_64 command>. This version does not support that.
+
+=head2 Windows
+
+On Windows, arch displays the application architecture from the
+C<PROCESSOR_ARCHITECTURE> environment variable, such as C<amd64>,
+C<arm64>, or C<x86>. With C<-k>, it displays the native architecture
+from C<PROCESSOR_ARCHITEW6432>, which Windows sets only for a 32-bit
+program running on 64-bit Windows, and otherwise from
+C<PROCESSOR_ARCHITECTURE>. A 32-bit perl on 64-bit Windows displays
+C<x86>, and C<amd64> or C<arm64> with C<-k>.
+
+An x64 program emulated on ARM64 Windows may see C<amd64> even with
+C<-k>, since those environment variables may not reveal the native
+architecture.
+
+arch falls back to C<POSIX::uname> if the environment variables are
+not set.
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - success
+
+=item * 1 - improper call
+
+=back
+
 =head1 HISTORY
 
 Perl version rewritten for the Perl Power Tools project from the
 description of the arch program in OpenBSD.
 
+Theo Van Dinter (felicity@kluge.net) wrote an earlier version of
+this program.
+
 =head1 AUTHOR
 
-Theo Van Dinter (felicity@kluge.net)
+brian d foy, C<< <briandfoy@pobox.com> >>
 
 =head1 SEE ALSO
 
 uname(1) uname(2) machine(1)
+
+=cut
