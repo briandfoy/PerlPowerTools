@@ -2284,7 +2284,20 @@ sub cosine {
 	}
 
 # a(x)
+#
+# s() and c() call a(1) every time, and a() works out a(.2) for any x
+# above .2, so the same few values come up over and over. They depend
+# only on the scale, so remember them. Other arguments aren't cached,
+# so a loop over many values doesn't grow memory.
+my %Arctangent;
 sub arctangent {
+	my( $scale, $x ) = @_;
+	my $arg = join ':', $x->{int}, $x->{scale};
+	return _arctangent( $scale, $x ) unless $arg eq '1:0' or $arg eq '2:1';
+	$Arctangent{"$scale:$arg"} ||= _arctangent( $scale, $x );
+	}
+
+sub _arctangent {
 	my( $scale, $x ) = @_;
 
 	my $n = _n(1);
