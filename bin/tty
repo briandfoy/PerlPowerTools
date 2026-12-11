@@ -31,7 +31,7 @@ sub run {
 
 	my $has_s = grep { $_ eq '-s' } @_;
 	if( ! $class->is_tty ) {
-		$class->output('not a tty') unless $has_s;
+		$class->output("not a tty\n") unless $has_s;
 		$class->exit(EX_NOT_A_TTY);
 		}
 	else {
@@ -51,7 +51,7 @@ sub output_fh { \*STDOUT }
 
 sub is_tty { -t STDIN }
 sub usage {
-	$_[0]->error('usage: tty [-s]');
+	$_[0]->error("usage: tty [-s]\n");
 	}
 
 sub exit { CORE::exit($_[1]) }
