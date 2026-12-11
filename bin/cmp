@@ -170,13 +170,11 @@ READ: while (defined ($read_in1 = sysread $fh1, $buffer1, READSZ)) {
     $read_in2 = 0 unless defined $read_in2; # sysread failed
 
     my $checklength = min($read_in1, $read_in2);
-    $checklength-- if $checklength;
-
     if ($checklength != 0 && $buffer1 ne $buffer2) {
         my @bytes1 = unpack 'C*', $buffer1;
         my @bytes2 = unpack 'C*', $buffer2;
 
-        for (0 .. $checklength) {
+        for (0 .. ( $checklength - 1 )) {
             $lines_read++ if ($bytes1[$_] == ord("\n"));
             next if ($bytes1[$_] == $bytes2[$_]);
             my $report_lines = $lines_read + 1;
