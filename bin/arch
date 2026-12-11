@@ -156,11 +156,42 @@ arch - display system machine type
 
 =head1 SYNOPSIS
 
-B<arch> [ C<-ks> ]
+    arch [-ks]
+    arch --help
+    arch --version
 
-B<arch> C<--help>
+On 64-bit Windows with a 64-bit perl:
 
-B<arch> C<--version>
+    C:\> arch
+    amd64
+    C:\> arch -k
+    amd64
+
+On 64-bit Windows with a 32-bit perl:
+
+    C:\> arch
+    x86
+    C:\> arch -k
+    amd64
+
+On OpenBSD on amd64:
+
+    $ arch
+    OpenBSD.amd64
+    $ arch -s
+    amd64
+
+On OpenBSD on macppc, where the application and kernel architectures
+differ:
+
+    $ arch
+    OpenBSD.powerpc
+    $ arch -k
+    OpenBSD.macppc
+    $ arch -s
+    powerpc
+    $ arch -ks
+    macppc
 
 =head1 DESCRIPTION
 
