@@ -4,22 +4,118 @@
 
 Name: tty
 Description: return user's terminal name
-Author:
-License:
+Author: brian d foy <briandfoy@pobox.com>
+License: artistic2
 
 =end metadata
 
 =cut
 
+package PerlPowerTools::tty;
 
-# implementation of tty in perl
-use POSIX ();
-use strict;
-die "not a tty" unless -t;
-print POSIX::ttyname(0), "\n";
+use constant EX_IS_A_TTY  => 0;
+use constant EX_NOT_A_TTY => 1;
+use constant EX_USAGE     => 2;
+
+__PACKAGE__->run(@ARGV) unless caller;
+
+sub run {
+	my $class = shift;
+	my @illegal_options = grep { $_ ne 's' } map { m/^-(.)/ ? $1 : () } @_;
+
+	if( @illegal_options ) {
+		$class->error( "tty: illegal option -- " . $illegal_options[0] . "\n" );
+		$class->usage;
+		$class->exit(EX_USAGE);
+		}
+
+	my $has_s = grep { $_ eq '-s' } @_;
+	if( ! $class->is_tty ) {
+		$class->output('not a tty') unless $has_s;
+		$class->exit(EX_NOT_A_TTY);
+		}
+	else {
+		unless($has_s) {
+			require POSIX;
+			$class->output(POSIX::ttyname(0) . "\n" );
+			}
+		$class->exit(EX_IS_A_TTY);
+		}
+	}
+
+sub error  { print {shift->error_fh}  $_[0] }
+sub output { print {shift->output_fh} $_[0] }
+
+sub error_fh  { \*STDERR }
+sub output_fh { \*STDOUT }
+
+sub is_tty { -t STDIN }
+sub usage {
+	$_[0]->error('usage: tty [-s]');
+	}
+
+sub exit { CORE::exit($_[1]) }
 
 =encoding utf8
 
 =head1 NAME
 
 tty - return user's terminal name
+
+=head1 SYNOPSIS
+
+	$ tty [-s]
+
+Probably a tty:
+
+	$ tty
+	/dev/pts/0
+	$ echo $?
+	0
+
+Not a tty:
+
+	$ tty <<< "hello"
+	not a tty
+	$ echo $?
+	1
+
+Just the exit code:
+
+	$ tty -s
+	$ echo $?
+	0
+
+	$ tty -a <<< "hello"
+	$ echo $?
+	1
+
+The C<-s> is deprecated in favor of B<test>:
+
+	$ test -t 0
+
+=head1 DESCRIPTION
+
+B<tty> outputs to standard output the name of the terminal attached to standard
+input as returned by C<POSIX::ttyname>. If standard input is not attached to a
+terminal, it outputs the message "not a terminal" to standard output.
+
+=over 4
+
+=item -s suppress the name of the tty, or the "not a tty" message
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - standard input is a tty
+
+=item * 1 - standard input is not a tty
+
+=item * 2 - improper call
+
+=back
+
+=cut
