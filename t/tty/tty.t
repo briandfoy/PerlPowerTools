@@ -23,7 +23,8 @@ our( $Output, $Error, $Is_tty, $Exit );
 sub output_fh { open my $fh, '>>', \$Output or die; $fh }
 sub error_fh  { open my $fh, '>>', \$Error  or die; $fh }
 sub is_tty    { $Is_tty }
-sub exit      { $Exit = $_[1] }
+sub ttyname   { '/dev/ttys999' }
+sub exit     { $Exit = $_[1] }
 }
 
 # A subclass that thinks it is on Windows, but otherwise acts like
@@ -70,9 +71,8 @@ subtest constants => sub {
 
 subtest 'is a tty' => sub {
 	my $result = run_tty( 1 );
-	my $name = do { no warnings 'uninitialized'; POSIX::ttyname(0) . "\n" };
 	is( $result->{exit},   0,     'exit is 0' );
-	is( $result->{stdout}, $name, 'stdout is the tty name' );
+	is( $result->{stdout}, "/dev/ttys999\n", 'stdout is the tty name' );
 	is( $result->{stderr}, '',    'stderr is empty' );
 	};
 
@@ -120,8 +120,10 @@ subtest 'base class methods' => sub {
 	is( !! $Class->is_windows, $^O eq 'MSWin32', 'is_windows matches $^O' );
 
 	SKIP: {
-		skip 'is_tty does not use -t on Windows', 1 if $^O eq 'MSWin32';
+		skip 'is_tty and ttyname do not use POSIX on Windows', 2 if $^O eq 'MSWin32';
 		is( !! $Class->is_tty, !! -t STDIN, 'is_tty matches -t STDIN' );
+		require POSIX;
+		is( $Class->ttyname, POSIX::ttyname(0), 'ttyname matches POSIX::ttyname' );
 		}
 	};
 
