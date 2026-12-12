@@ -197,8 +197,7 @@ sort(1)
 
 =head1 AUTHOR
 
-The Perl implementation of I<uniq> was written by Jonathan Feinberg,
-I<jdf@pobox.com>.
+Jonathan Feinberg C<< <jdf@pobox.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

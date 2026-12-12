@@ -80,14 +80,6 @@ my %todo = (
 	order    => [qw(
 	)],
 	author   => [qw(
-		apply arithmetic awk banner basename bc cal cat chgrp ching
-		chmod chown cmp col colrm comm cp cut date du echo env expand
-		expr false find fish fortune from glob hangman head install join
-		ln lock look ls mail maze mkdir moo morse nl od par paste patch
-		pig ping pom ppt pr primes printenv printf pwd rain random rev rm
-		rmdir robots shar sleep spell split tac tail tee touch tr true
-		tsort uname unexpand uniq unpar unshar uuencode wc what which
-		whoami words wump yes
 	)],
 	see_also => [qw(
 		asa awk ching clear colrm deroff find fold install join look

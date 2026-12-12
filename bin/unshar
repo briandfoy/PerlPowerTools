@@ -314,7 +314,7 @@ B<shar>, B<uudecode>
 
 =head1 AUTHOR
 
-Larry Wall | larry@wall.org
+Larry Wall C<< <larry@wall.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -138,7 +138,7 @@ B<what> has no known bugs.
 
 =head1 AUTHOR
 
-This Perl implementation of B<what> was written by Ken Schumack schumacks@att.net
+Ken Schumack C<< <schumacks@att.net> >>
 
 =head1 COPYRIGHT and LICENSE
 

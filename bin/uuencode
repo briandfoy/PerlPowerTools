@@ -107,7 +107,7 @@ encodes each FILE under its own name.
 
 =head1 AUTHOR
 
-Tom Christiansen, tchrist@perl.com
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

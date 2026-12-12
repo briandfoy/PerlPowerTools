@@ -211,7 +211,8 @@ I<which> has no known bugs.
 
 =head1 AUTHOR
 
-The Perl implementation of I<which> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
+
 Portability enhancements by Peter Prymmer.
 
 =head1 COPYRIGHT and LICENSE

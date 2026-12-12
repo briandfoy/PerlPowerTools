@@ -923,9 +923,9 @@ This enables, for example, a conversation between -40C and F.
 
 =head1 AUTHOR
 
-Mark-Jason Dominus, C<< <mjd-perl-units@plover.com> >>
+Mark-Jason Dominus C<< <mjd-perl-units@plover.com> >>
 
-Temperature support by Gary Puckering, C<< <jgpuckering@rogers.com> >>
+Temperature support by Gary Puckering C<< <jgpuckering@rogers.com> >>
 
 Currently maintained in https://github.com/briandfoy/PerlPowerTools
 

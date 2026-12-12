@@ -413,7 +413,7 @@ and published in Creative Computing Magazine in the September/October
 in 1973.  The BASIC code I used may or may not be the text that
 appeared in David Ahl's book "101 BASIC Computer Games".
 
-Ported by Amir Karger karger@post.harvard.edu March, 1999
+Ported by Amir Karger C<< <karger@post.harvard.edu> >>, March 1999
 
 =head1 COPYRIGHT and LICENSE
 
