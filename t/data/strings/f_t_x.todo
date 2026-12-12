@@ -1,1 +1,0 @@
-bin/strings -f puts no space after the colon. bin/strings pads offsets with zeros, but elftoolchain pads them with spaces

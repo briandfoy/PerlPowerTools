@@ -71,7 +71,7 @@ sub _run {
 	unless( @files ) {
 		my $fh = $self->input_fh;
 		binmode $fh;
-		$self->find_strings( $fh, '<stdin>' );
+		$self->find_strings( $fh, '{standard input}' );
 		return EX_SUCCESS;
 		}
 
@@ -371,12 +371,14 @@ sub is_printable {
 	return( $value == 0x09 || ( $value >= 0x20 && $value <= 0x7e ) );
 	}
 
+# What goes before each string: the name and a space with -f, and the
+# offset right-aligned in 7 columns and a space with -o or -t.
 sub format_prefix {
 	my( $self, $name, $offset ) = @_;
 
 	my $prefix = '';
-	$prefix .= "$name:" if $self->{show_filename};
-	$prefix .= sprintf "%07$self->{radix} ", $offset if defined $self->{radix};
+	$prefix .= "$name: " if $self->{show_filename};
+	$prefix .= sprintf "%7$self->{radix} ", $offset if defined $self->{radix};
 	return $prefix;
 	}
 }
