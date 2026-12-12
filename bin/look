@@ -164,8 +164,7 @@ sort(1), grep(1), L<perllocale>
 
 =head1 AUTHOR
 
-The Perl implementation of I<look> was written by Tom Christiansen,
-I<tchrist@perl.com>.
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

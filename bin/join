@@ -429,8 +429,7 @@ L<awk(1)>,  L<comm(1)>,  L<paste(1)>,  L<sort(1)>,  L<uniq(1)>
 
 =head1 AUTHOR
 
-The Perl implementation of I<join> was written by Jonathan Feinberg,
-I<jdf@pobox.com>.
+Jonathan Feinberg C<< <jdf@pobox.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

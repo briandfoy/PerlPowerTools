@@ -781,8 +781,7 @@ filesystem type probing.
 
 =head1 AUTHOR
 
-This Perl implementation of I<ls> was written by Mark Leighton Fisher
-of Thomson Consumer Electronics, I<fisherm@tce.com>.
+Mark Leighton Fisher C<< <fisherm@tce.com> >>, Thomson Consumer Electronics
 
 Portions of Stat::lsmode from Mark Jason Dominus have been inlined
 into this program under the perl license. See L<http://www.plover.com/~mjd/perl/lsMode/>.

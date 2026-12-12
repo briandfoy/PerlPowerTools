@@ -589,8 +589,9 @@ umask(2), chmod(1), mkdir(1), chown(8), chgrp(8), strip(1)
 
 =head1 AUTHOR
 
-The Perl implementation of B<install> was written by Greg Bacon
-E<lt>I<gbacon@itsc.uah.edu>E<gt> as part of the ADaM Project.
+Greg Bacon C<< <gbacon@itsc.uah.edu> >>
+
+Written as part of the ADaM Project.
 
 =head1 COPYRIGHT and LICENSE
 

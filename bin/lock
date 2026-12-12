@@ -236,8 +236,7 @@ lock the terminal.
 
 =head1 AUTHOR
 
-The Perl implementation of B<lock> was written by Aron Atkins,
-I<atkins@gweep.net>.
+Aron Atkins C<< <atkins@gweep.net> >>
 
 =head1 COPYRIGHT and LICENSE
 
