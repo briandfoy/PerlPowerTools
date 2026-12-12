@@ -14,14 +14,14 @@ require './t/lib/common.pl';
 #
 # So that this works on Windows too, the paths use / (which Perl
 # accepts there), because the expected parse errors include the path
-# as bin/bc-experiment got it, and line endings are compared as \n,
+# as bin/bc got it, and line endings are compared as \n,
 # because Windows Perl prints \r\n.
 
 delete $ENV{BC_DEBUG};
 delete @ENV{ qw(BC_LINE_LENGTH BC_ENV_ARGS BC_EXPR_EXIT BC_DIGIT_CLAMP) };
 
-my $program = 'bin/bc-experiment';
-my $dir     = 't/data/bc-experiment';
+my $program = 'bin/bc';
+my $dir     = 't/data/bc';
 
 sanity_test($program);
 
