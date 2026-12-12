@@ -1,0 +1,16 @@
+From: alice@example.com
+To: bob@example.com
+Subject: multipart message with no closing boundary
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="complete.txt"
+
+this part is complete
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="cut-off.txt"
+
+this part never ends

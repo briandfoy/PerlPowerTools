@@ -1,0 +1,16 @@
+From: alice@example.com
+To: bob@example.com
+Subject: RFC 2047 encoded-word file names
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain; name="=?UTF-8?B?ZW5jb2RlZC50eHQ=?="
+
+A base64 encoded-word file name.
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="=?ISO-8859-1?Q?q=5Fword.txt?="
+
+A Q encoded-word file name.
+--b--

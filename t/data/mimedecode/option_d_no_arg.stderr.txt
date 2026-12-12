@@ -1,0 +1,2 @@
+Option d requires an argument
+usage: mimedecode [-d directory] [file ...]

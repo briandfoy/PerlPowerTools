@@ -1,0 +1,22 @@
+From: alice@example.com
+To: bob@example.com
+Subject: parts that suggest the same file name
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="same.txt"
+
+first same
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="same.txt"
+
+second same
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="exists.tar.gz"
+
+not overwritten
+--b--

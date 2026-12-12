@@ -1,0 +1,3 @@
+proposed behavior: MIME-tools reference dies with "MIME::Parser:
+couldn't open ... at .../MIME/Parser.pm line 1197.", exits 2, and
+never reads the second file

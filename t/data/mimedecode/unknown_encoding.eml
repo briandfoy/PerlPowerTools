@@ -1,0 +1,13 @@
+From: alice@example.com
+To: bob@example.com
+Subject: an unknown Content-Transfer-Encoding
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="mystery.dat"
+Content-Transfer-Encoding: x-made-up
+
+kept exactly as it was sent
+--b--

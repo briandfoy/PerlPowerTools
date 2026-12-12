@@ -1,0 +1,4 @@
+a=b is an equation
+this line is long enough that it was wrapped with a soft line break by the sender
+trailing space is encoded 
+café
