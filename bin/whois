@@ -4,87 +4,275 @@
 
 Name: whois
 Description: internet domain name and network number directory service
-Author: Yiorgos Adamopoulos, adamo@ieee.org
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-# Sample whois(1) client for PPT.
-#
-# Yiorgos Adamopoulos, adamo@ieee.org, Mon Mar 22 15:28:05 EET 1999
-#                                      Mon Mar 22 16:24:23 EET 1999
-#
-# The command line switches are taken from the FreeBSD whois(1) page
-# Added a -6 switch for 6BONE (whois.6bone.net)
-# Added a -g switch for .gov (whois.nic.gov)
-
 use strict;
+use warnings;
 
-use Getopt::Std qw(getopts);
-use IO::Socket;
+WHOIS: {
+package PerlPowerTools::whois;
 
-use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;
+our $VERSION = '0.001';
 
-my (%opt, $host);
-getopts('6adprgh:', \%opt) or usage();
-usage() unless @ARGV;
+use constant EX_SUCCESS  => 0;
+use constant EX_USAGE    => 64;
+use constant EX_NOHOST   => 68;
+use constant EX_SOFTWARE => 70;
+use constant EX_OSERR    => 71;
 
-set_host('whois.arin.net')     if $opt{'a'};
-set_host('whois.nic.mil')      if $opt{'d'};
-set_host('whois.apnic.net')    if $opt{'p'};
-set_host('whois.ripe.net')     if $opt{'r'};
-set_host('whois.nic.gov')      if $opt{'g'};
-set_host('whois.6bone.net')    if $opt{'6'};
-set_host($opt{'h'})            if $opt{'h'};
-set_host('whois.internic.net') unless defined $host;
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
-$| = 1;
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
 
-foreach my $domain (@ARGV) {
-    whois($domain);
-}
-exit EX_SUCCESS;
+	my $self = $class->new( %$run_options );
 
-sub whois {
-    my $domain = shift;
-    if (length($domain) == 0 || $domain !~ m/\S/) {
-        warn "empty domain name\n";
-        exit EX_FAILURE;
-    }
-    my $sock = IO::Socket::INET->new(
-        PeerAddr => $host,
-        PeerPort => 43,
-        Proto => 'tcp',
-    );
-    unless ($sock) {
-        warn "$host: $IO::Socket::errstr\n";
-        exit EX_FAILURE;
-    }
-    print {$sock} "$domain\r\n";
-    while (my $line = <$sock>) {
-        print $line;
-    }
-    close $sock;
-}
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $self->_as_error($@);
+	$self->error( 'whois: ', $error->message, "\n" );
+	return $error->status;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless { %args }, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @names ) = @_;
+	return $self->usage unless @names;
+	die $self->_error( EX_SOFTWARE, 'lookups are not implemented yet' );
+	}
+
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
 
 sub usage {
-    warn "usage: whois [-6adprg] [-h host] domain...\n";
-    exit EX_FAILURE;
+	my( $self ) = @_;
+	$self->error( "usage: whois [-aAbfgiIklmPQrRS] [-c country-code | -h hostname] [-p port] name ...\n" );
+	return EX_USAGE;
+	}
+
+sub _error {
+	my( $self, $status, $message ) = @_;
+	return PerlPowerTools::whois::Error->new( status => $status, message => $message );
+	}
+
+# Anything that isn't one of our errors is a bug in this program.
+# Report it rather than let it escape from run.
+sub _as_error {
+	my( $self, $error ) = @_;
+	return $error if ref $error and eval { $error->isa('PerlPowerTools::whois::Error') };
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	return $self->_error( EX_SOFTWARE, "internal error: $error" );
+	}
 }
 
-sub set_host {
-    if (defined $host) {
-        warn "ambiguous host specification\n";
-        exit EX_FAILURE;
-    }
-    $host = shift;
+ERROR: {
+package PerlPowerTools::whois::Error;
+
+sub new {
+	my( $class, %args ) = @_;
+	return bless { %args }, $class;
+	}
+
+sub status  { $_[0]{status} }
+sub message { $_[0]{message} }
 }
+
+1;
+
+__END__
+
+=pod
 
 =encoding utf8
 
 =head1 NAME
 
-whois - Internet domain name and network number directory service
+whois - internet domain name and network number directory service
+
+=head1 SYNOPSIS
+
+	whois [-aAbfgiIklmPQrRS] [-c TLD | -h host] [-p port] [--] name ...
+
+=head1 DESCRIPTION
+
+B<whois> looks up records in the databases that domain registries,
+registrars, and network registries keep, and prints what the server
+says. This program acts like the whois in current FreeBSD.
+
+Without an option that picks a server, it starts with the Internet
+Assigned Numbers Authority (IANA), F<whois.iana.org>, and follows the
+referrals in each answer to the server that has the record. A few
+kinds of names go elsewhere first: names that end in C<-ARIN>,
+C<-NICAT>, C<-NORID>, or C<-RIPE> go to that registry, and names
+that end in F<.ac.uk> or F<.gov.uk> go to F<ac.uk.whois-servers.net>.
+
+=head1 OPTIONS
+
+=over 4
+
+=item * -a
+
+Use the American Registry for Internet Numbers (ARIN), F<whois.arin.net>.
+
+=item * -A
+
+Use the Asia/Pacific Network Information Centre (APNIC), F<whois.apnic.net>.
+
+=item * -b
+
+Use the Network Abuse Clearinghouse, F<whois.abuse.net>.
+
+=item * -c TLD
+
+Use the country-code server for TLD, F<TLD.whois-servers.net>. This
+can't go with any option that picks a server.
+
+=item * -f
+
+Use the African Network Information Centre (AfriNIC), F<whois.afrinic.net>.
+
+=item * -g
+
+Use the US non-military government server, F<whois.nic.gov>.
+
+=item * -h HOST
+
+Use HOST, a hostname or an IP address.
+
+=item * -i
+
+Use the Network Solutions Registry for Internet Numbers, F<whois.internic.net>.
+
+=item * -I
+
+Use the Internet Assigned Numbers Authority (IANA), F<whois.iana.org>.
+
+=item * -k
+
+Use the National Internet Development Agency of Korea (KRNIC), F<whois.krnic.net>.
+
+=item * -l
+
+Use the Latin American and Caribbean IP address Regional Registry
+(LACNIC), F<whois.lacnic.net>.
+
+=item * -m
+
+Use the Route Arbiter Database (RADB), F<whois.ra.net>.
+
+=item * -p PORT
+
+Connect to PORT, a number or a service name, instead of the whois
+port, 43.
+
+=item * -P
+
+Use PeeringDB, F<whois.peeringdb.com>.
+
+=item * -Q
+
+Don't follow referrals.
+
+=item * -r
+
+Use the Réseaux IP Européens (RIPE) server, F<whois.ripe.net>.
+
+=item * -R
+
+Follow referrals, even with an option or environment variable that
+picks a server. This wins over C<-Q>.
+
+=item * -S
+
+Send the query and print the answer as they are. Without this, the
+query changes for a few servers (ARIN, DENIC, DK Hostmaster, and
+Verisign) and the boilerplate at the ends of some answers goes away.
+
+=back
+
+When more than one option picks a server, the last one wins.
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item * WHOIS_SERVER
+
+The server to use when no option picks one. This turns off referrals,
+as C<-h> does, unless C<-R> turns them back on.
+
+=item * RA_SERVER
+
+The server to use when no option and no C<WHOIS_SERVER> picks one.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - every name was looked up, whatever the servers said
+
+=item * 64 - a bad option, no names, or C<-c> with an option that picks a server
+
+=item * 68 - the server's name or the port didn't resolve
+
+=item * 70 - there's no default server for a name, such as the empty name
+
+=item * 71 - couldn't connect to the server
+
+=back
+
+whois stops at the first error.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * FreeBSD's whois(1), L<https://man.freebsd.org/cgi/man.cgi?query=whois>
+
+=item * RFC 3912, WHOIS Protocol Specification
+
+=back
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 ACKNOWLEDGEMENTS
+
+This program follows the behavior of the whois in FreeBSD's
+F<usr.bin/whois/whois.c>.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut
