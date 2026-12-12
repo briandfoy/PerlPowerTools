@@ -62,4 +62,15 @@ let users send arbitrary termcap sequences, with C<cl> as the default.
 
   Term::Cap(3)
 
+=head1 AUTHOR
+
+Jeffrey S. Haemer
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
 =cut

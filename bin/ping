@@ -86,4 +86,11 @@ as numbers.
 
 Nick Ing-Simmons <nick@ni-s.u-net.com>
 
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Nick Ing-Simmons.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
 =cut

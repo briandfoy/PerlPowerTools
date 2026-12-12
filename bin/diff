@@ -783,6 +783,13 @@ Mark-Jason Dominus, C<< <mjd-perl-diff@plover.com> >>.
 
 Visit my diff/LCS web page at L<http://www.plover.com/~mjd/perl/diff/>.
 
+=head1 COPYRIGHT and LICENSE
+
+Copyright 1998 M-J. Dominus.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
 =cut
 
 

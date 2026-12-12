@@ -128,3 +128,14 @@ message line under 70 characters.
    NOTES; COMPATIBILITY, PORTABILITY and RESTRICTIONS after CAVEATS;
    TODO after BUGS; FURTHER READING after SEE ALSO; ACKNOWLEDGEMENTS,
    THANKS, TYPIST and VERSION after HISTORY, before AUTHOR.
+9. A new COPYRIGHT and LICENSE section takes its holder and year from
+   a `# Copyright` comment in the program when there is one; otherwise
+   it says "This program is copyright by <metadata Author>." Then one
+   line of terms: `perl` is "the same terms as Perl itself", `gpl` is
+   "the terms of the GNU General Public License", `artistic2` is "the
+   terms of the Artistic License 2.0", and `public domain` is "This
+   program is in the public domain." with no copyright line.
+10. Not yet: the license sections of `sort`, `fmt` and `fold` (their
+   Pod says Artistic License, their metadata says perl) and of `test`
+   (its comment says "the same terms as PPT itself"). They stay on
+   the TODO list until settled.

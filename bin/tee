@@ -114,3 +114,14 @@ Ignore the SIGINT signal
 =head1 EXIT STATUS
 
 tee exits 0 on success, and >0 to indicate an error
+
+=head1 AUTHOR
+
+Tom Christiansen, tchrist@perl.com
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Tom Christiansen.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.

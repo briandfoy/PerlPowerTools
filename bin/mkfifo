@@ -309,6 +309,13 @@ One or more fifo names to create
 
 Jeffrey S. Haemer and Louis Krupp
 
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer and Louis Krupp.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
 =head1 SEE ALSO
 
   chmod(1) umask(1) mkfifo(2)

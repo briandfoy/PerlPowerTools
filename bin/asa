@@ -125,6 +125,13 @@ Exit status values chosen from MKS toolkit.
 
 Jeffrey S. Haemer
 
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
 =head1 BUGS
 
 Currently, B<asa> just looks at the readability of its input files

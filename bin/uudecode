@@ -137,3 +137,9 @@ Originally by Nick Ing-Simmons but since irrecognizably hacked on
 by Tom Christiansen. brian d foy further packaged, improved, and tested
 it.
 
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Nick Ing-Simmons, Tom Christiansen, and brian d foy.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
