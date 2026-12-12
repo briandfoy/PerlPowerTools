@@ -33,6 +33,13 @@ use constant DEFAULT_PORT_NUMBER => 43;
 # -c TLD picks TLD.whois-servers.net
 use constant QNICHOST_TAIL => '.whois-servers.net';
 
+# Servers that get special treatment
+use constant ANICHOST  => 'whois.arin.net';
+use constant DENICHOST => 'whois.denic.de';
+use constant DKNICHOST => 'whois.dk-hostmaster.dk';
+use constant RNICHOST  => 'whois.ripe.net';
+use constant VNICHOST  => 'whois.verisign-grs.com';
+
 # The option letters that pick a server, and the servers they pick
 our %OPTION_HOST = (
 	a => 'whois.arin.net',      A => 'whois.apnic.net',
@@ -133,8 +140,8 @@ sub choose_server {
 sub whois {
 	my( $self, $query, $host, $port ) = @_;
 
-	my( $fh ) = $self->open_connection( $host, $port );
-	print {$fh} "$query\r\n";
+	my( $fh, $canonical ) = $self->open_connection( $host, $port );
+	print {$fh} $self->query_line( $query, $host, $canonical );
 
 	local $/ = "\n";
 	while( defined( my $line = readline $fh ) ) {
@@ -143,6 +150,36 @@ sub whois {
 	close $fh;
 
 	return;
+	}
+
+# The line to send to HOST for QUERY. Unless -S is on, some servers
+# get more than the query, checked in the same order as whois.c. Most
+# compare HOST, ignoring case, but Verisign is by the canonical name,
+# so com.whois-servers.net gets it too.
+sub query_line {
+	my( $self, $query, $host, $canonical ) = @_;
+	my $line = $query;
+	my $is = sub { lc $host eq lc $_[0] };
+
+	if( $self->{options}{S} ) {
+		}
+	elsif( $is->(DENICHOST) or $is->( 'de' . QNICHOST_TAIL ) ) {
+		my $ace = $query =~ m/[^\x00-\x7f]/ ? '' : ',ace';
+		$line = "-T dn$ace $query";
+		}
+	elsif( $is->(DKNICHOST) or $is->( 'dk' . QNICHOST_TAIL ) ) {
+		$line = "--show-handles $query";
+		}
+	elsif( index( $query, ' ' ) >= 0 ) {
+		}
+	elsif( $is->(ANICHOST) ) {
+		$line = $query =~ m/\AAS([0-9]*)\z/i ? "+ a $1" : "+ $query";
+		}
+	elsif( defined $canonical and lc $canonical eq VNICHOST ) {
+		$line = "domain $query";
+		}
+
+	return "$line\r\n";
 	}
 
 # Resolve HOST and PORT and connect to the first address that takes
