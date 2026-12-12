@@ -6,7 +6,7 @@ use subs qw(core_time);
 
 Name: date
 Description: display or set date and time
-Author: brian d foy, brian.d.foy@gmail.com
+Author: brian d foy, briandfoy@pobox.com
 Author: Joshua Gross
 License: artistic2
 
@@ -351,7 +351,7 @@ that we use for Windows.
 
 =head1 AUTHOR
 
-brian d foy, brian.d.foy@gmail.com
+brian d foy, briandfoy@pobox.com
 
 Joshua Gross
 

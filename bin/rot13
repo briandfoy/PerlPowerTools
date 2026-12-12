@@ -7,7 +7,7 @@ use strict;
 Name: rot13
 Description: Rotate the Latin letters by 13 positions
 Author: Mark Rosetta (@marked on GitHub)
-Contributor: brian d foy, bdfoy@cpan.org
+Contributor: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata

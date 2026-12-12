@@ -4,7 +4,7 @@
 
 Name: cp
 Description: copy files and/or directories
-Author: brian d foy, bdfoy@cpan.org
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -181,7 +181,7 @@ is binary mode.
 
 =head1 AUTHOR
 
-brian d foy, E<lt>schumacks@att.netE<gt>
+brian d foy, E<lt>briandfoy@pobox.comE<gt>
 
 =head1 COPYRIGHT and LICENSE
 
