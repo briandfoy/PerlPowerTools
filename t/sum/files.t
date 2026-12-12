@@ -29,6 +29,12 @@ require './t/lib/common.pl';
 # also assume that FreeBSD's read(2) on a directory fails with EISDIR,
 # which the source of cksum itself doesn't show.
 #
+# The exceptions are -a and the usage message, which has -a in it.
+# FreeBSD's cksum has no -a. PerlPowerTools keeps it from its older
+# cksum, in the style of OpenBSD's cksum -a (bin/md5/md5.c 1.99): an
+# unknown name and the output format follow OpenBSD, and the digests
+# were checked with the macOS md5 command.
+#
 # An optional NAME.program file names the program to run, sum or
 # cksum. Without it, the program is sum. On BSD, sum and cksum are the
 # same binary, and it picks its behavior from the name it was run as.

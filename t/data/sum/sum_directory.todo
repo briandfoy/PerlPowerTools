@@ -1,1 +1,0 @@
-bin/sum checks -d and says "'FILE' is a directory" instead of "FILE: Is a directory"

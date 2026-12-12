@@ -1,1 +1,0 @@
-bin/sum takes options when run as sum, but BSD sum has none and treats every argument as a file, and bin/sum has a -a option that BSD does not have

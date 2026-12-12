@@ -4,538 +4,547 @@
 
 Name: sum
 Description: display file checksums and block counts
-Author: Theo Van Dinter, felicity@kluge.net
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-
-#
-# An implementation of the 'cksum' utility in Perl.  Written for the Perl
-# Power Tools (PPT) project by Theo Van Dinter (felicity@kluge.net).
-
 use strict;
-use integer;
+use warnings;
+
+SUM: {
+package PerlPowerTools::sum;
+
+our $VERSION = '1.000';
 
 use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
 
-use constant BUFLEN => 4096;
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
-use constant MASK32 => 0xffffffff;
-use constant MASK16 => 0xffff;
-use constant MASK8  => 0xff;
+use constant EX_USAGE   => 1;   # FreeBSD's usage() exits 1, not 2
 
-my $Program = basename($0);
+use constant BUFFER_SIZE => 65536;
 
-my %opt;
-help() unless getopts('a:o:', \%opt);
+# The CRC tables, built from their polynomials the first time they
+# are needed.
+my( @POSIX_CRC_TABLE, @CRC32_TABLE );
 
-# crc default for cksum; bsd default for sum
-my $alg;
-if ($Program =~ m/cksum/) {
-	$alg = \&crc32;
-} else {
-	$alg = \&sum1;
-}
-if (defined $opt{'a'}) {
-	help() if defined $opt{'o'};
-	my %codetab = (
-		'blake224' => \&do_blake,
-		'blake256' => \&do_blake,
-		'blake384' => \&do_blake,
-		'blake512' => \&do_blake,
-		'crc'    => \&crc32,
-		'jh224' => \&do_jh,
-		'jh256' => \&do_jh,
-		'jh384' => \&do_jh,
-		'jh512' => \&do_jh,
-		'haval256' => \&do_haval256,
-		'md2'    => \&do_md2,
-		'md4'    => \&do_md4,
-		'md5'    => \&do_md5,
-		'sha1'   => \&sha_all,
-		'sha224' => \&sha_all,
-		'sha256' => \&sha_all,
-		'sha384' => \&sha_all,
-		'sha512' => \&sha_all,
-		'sha3-224' => \&do_sha3,
-		'sha3-256' => \&do_sha3,
-		'sha3-384' => \&do_sha3,
-		'sha3-512' => \&do_sha3,
-		'whirlpool' => \&do_whirlpool,
-	);
-	if (!exists($codetab{$opt{'a'}})) {
-		warn "$Program: invalid algorithm name\n";
-		help();
-	}
-	$alg = $codetab{$opt{'a'}};
-}
-if (defined $opt{'o'}) {
-	if ($opt{'o'} ne '1' && $opt{'o'} ne '2') {
-		warn "$Program: -o expects 1 or 2\n";
-		exit EX_FAILURE;
-	}
-	if ($opt{'o'} eq '1') {
-		$alg = \&sum1;
-	} else {
-		$alg = \&sum2;
-	}
-}
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
-@ARGV = ( "-" ) unless ( @ARGV ); # STDIN if no files specified.
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
 
-my $exitval = EX_SUCCESS;
+	my $self = $class->new( %$run_options );
 
-foreach (@ARGV) {
-	my $fh;
-	if ($_ eq '-') {
-		$fh = *STDIN;
-	} elsif (-d $_) {
-		warn "$Program: '$_' is a directory\n";
-		$exitval = EX_FAILURE;
-		next;
-	} elsif (!open($fh, '<', $_)) {
-		warn "$Program: failed to open '$_': $!\n";
-		$exitval = EX_FAILURE;
-		next;
-	}
-	my ($rval, $crc, $len) = $alg->($fh);
-	unless ( defined($rval) && ($rval == 0) ) {
-		warn "$Program: '$_': $!\n";
-		$exitval = EX_FAILURE;
-		next;
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	# Anything that escapes is a bug in this program.
+	my $error = $@;
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	$self->error( "$self->{program}: internal error: $error\n" );
+	return EX_FAILURE;
 	}
 
-	# Display output information
-	if (defined $len) {
-		printf "%lu %lu", $crc, $len;
-	} else {
-		print $crc, ' '; # for md5
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		program => basename($0),
+		status  => EX_SUCCESS,
+		%args,
+		}, $class;
+	return $self;
 	}
-	if ($_ ne '-') {
-		print " $_";
-		close $fh;
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, @files ) = $self->process_arguments(@args);
+	return EX_USAGE unless defined $options;
+
+	$self->{algorithm} = $self->algorithm( $options->{algorithm} );
+
+	binmode $self->output_fh;
+	if( @files ) { $self->process_file($_) foreach @files }
+	else         { $self->process_file(undef) }
+
+	return $self->{status};
 	}
-	print "\n";
-}
 
-exit $exitval;
+# Like FreeBSD, this is sum when its name is sum, and cksum under any
+# other name. It also allows an extension, such as sum.pl or sum.bat.
+sub is_sum {
+	my( $self ) = @_;
+	return $self->{program} =~ m/\Asum(?:\.[^.]+)?\z/;
+	}
 
-sub sum1 {
-	my($fh) = shift;
-	my($crc) = my($len) = 0;
-	my($buf,$num,$i);
-	my @chars;
+# Returns the options and the files, or nothing after it has printed
+# the usage.
+sub process_arguments {
+	my( $self, @args ) = @_;
 
-	while($num = sysread $fh, $buf, BUFLEN) {
-		$len += $num;
-		@chars = unpack 'C*', $buf;
-		foreach $i (@chars) {
-			if ($crc & 1) {
-				$crc |= 0x10000; # get ready for rotating the 1 below
+	# sum has no options, so every argument is a file, even -- and
+	# anything else that starts with a -.
+	return( { algorithm => '1' }, @args ) if $self->is_sum;
+
+	local @ARGV = @args;
+	my %opts;
+	unless( $self->_getopts( 'a:o:', \%opts ) ) {
+		$self->usage;
+		return;
+		}
+
+	if( defined $opts{a} and defined $opts{o} ) {
+		$self->usage;
+		return;
+		}
+
+	my $algorithm = 'crc';
+	if( defined $opts{a} ) {
+		# -a is not in FreeBSD. It comes from OpenBSD, which also
+		# ignores the case of the name.
+		$algorithm = lc $opts{a};
+		my $digest = $self->digests->{$algorithm};
+		unless( $algorithm eq 'crc' or $digest ) {
+			$self->error( qq($self->{program}: unknown algorithm "$opts{a}"\n) );
+			$self->usage;
+			return;
 			}
-			$crc = ($crc >> 1) + $i;
-			$crc &= MASK16; # keep to 16-bit
+
+		if( $digest ) {
+			my $module = $digest->[0];
+			( my $file = "$module.pm" ) =~ s{::}{/}g;
+			unless( eval { require $file; 1 } ) {
+				$self->error( "$self->{program}: the $algorithm algorithm needs $module, which is not installed\n" );
+				return;
+				}
+			}
 		}
+	elsif( defined $opts{o} ) {
+		unless( grep { $opts{o} eq $_ } qw(1 2 3) ) {
+			$self->error( "$self->{program}: illegal argument to -o option\n" );
+			$self->usage;
+			return;
+			}
+		$algorithm = $opts{o};
+		}
+
+	return( { algorithm => $algorithm }, @ARGV );
 	}
 
-	return $num,$crc,($len+1023)/1024; # round # of blocks up ...
-}
+# Getopt::Std::getopts on @ARGV, but with the messages of FreeBSD's
+# getopt(3). Like getopt, the options stop at the first argument that
+# doesn't start with a - (so a lone - is a file), or after a --.
+#
+# Getopt::Std warns about an unknown option, so a warn handler, local
+# to this one call, catches that and reports the first one. It gives
+# no message when the last option has no argument, but every option
+# here takes one, so that option is the last character of the last
+# argument. Getopt::Std also answers --help and --version itself, but
+# to getopt those are the unknown option -, so stop it there.
+sub _getopts {
+	my( $self, $spec, $opts ) = @_;
+	require Getopt::Std;
 
+	my @args = @ARGV;
+	my @unknown;
+	my $ok = eval {
+		local $SIG{__WARN__} = sub {
+			push @unknown, $1 if $_[0] =~ m/\AUnknown option: (.)/s;
+			};
+		no warnings qw(once redefine);
+		local *Getopt::Std::version_mess = sub { die "Unknown option: -\n" };
+		Getopt::Std::getopts( $spec, $opts );
+		};
+	unless( defined $ok ) {
+		die $@ unless $@ =~ m/\AUnknown option: -/;
+		push @unknown, '-';
+		}
+	return 1 if $ok;
+
+	if( @unknown ) {
+		$self->error( "$self->{program}: illegal option -- $unknown[0]\n" );
+		}
+	else {
+		my( $option ) = $args[-1] =~ m/(.)\z/s;
+		$self->error( "$self->{program}: option requires an argument -- $option\n" );
+		}
+	return 0;
+	}
+
+# The checksum method and the block size for the size column. With no
+# block size, the size is in bytes. A digest from -a has a label
+# instead, and prints in OpenBSD's style.
+sub algorithm {
+	my( $self, $name ) = @_;
+	my %algorithms = (
+		1   => { checksum => 'sum1',      block_size => 1024 },
+		2   => { checksum => 'sum2',      block_size => 512  },
+		3   => { checksum => 'crc32',     block_size => undef },
+		crc => { checksum => 'crc_posix', block_size => undef },
+		);
+	return $algorithms{$name} if exists $algorithms{$name};
+
+	my $digest = $self->digests->{$name} or return;
+	my( $module, @args ) = @$digest;
+	return {
+		checksum => 'digest',
+		label    => uc $name,
+		module   => $module,
+		args     => \@args,
+		};
+	}
+
+# The digests that -a can use, with their modules and the arguments
+# to the module's new(). Only Digest::MD5 comes with Perl 5.8, and
+# Digest::SHA comes with Perl 5.10 and later. The rest come from CPAN.
+sub digests {
+	return {
+		'blake224'  => [ 'Digest::BLAKE', 224 ],
+		'blake256'  => [ 'Digest::BLAKE', 256 ],
+		'blake384'  => [ 'Digest::BLAKE', 384 ],
+		'blake512'  => [ 'Digest::BLAKE', 512 ],
+		'haval256'  => [ 'Digest::Haval256' ],
+		'jh224'     => [ 'Digest::JH', 224 ],
+		'jh256'     => [ 'Digest::JH', 256 ],
+		'jh384'     => [ 'Digest::JH', 384 ],
+		'jh512'     => [ 'Digest::JH', 512 ],
+		'md2'       => [ 'Digest::MD2' ],
+		'md4'       => [ 'Digest::MD4' ],
+		'md5'       => [ 'Digest::MD5' ],
+		'sha1'      => [ 'Digest::SHA', 'sha1' ],
+		'sha224'    => [ 'Digest::SHA', 'sha224' ],
+		'sha256'    => [ 'Digest::SHA', 'sha256' ],
+		'sha384'    => [ 'Digest::SHA', 'sha384' ],
+		'sha512'    => [ 'Digest::SHA', 'sha512' ],
+		'sha3-224'  => [ 'Digest::SHA3', 224 ],
+		'sha3-256'  => [ 'Digest::SHA3', 256 ],
+		'sha3-384'  => [ 'Digest::SHA3', 384 ],
+		'sha3-512'  => [ 'Digest::SHA3', 512 ],
+		'whirlpool' => [ 'Digest::Whirlpool' ],
+		};
+	}
+
+# Print the checksum line for FILE, or for stdin if FILE is undef. A
+# file that can't be opened or read gets a warning, and the exit
+# status becomes EX_FAILURE, but the next file still gets its turn.
+sub process_file {
+	my( $self, $file ) = @_;
+	my $name = defined $file ? $file : 'stdin';
+
+	my $fh;
+	if( defined $file ) {
+		open $fh, '<', $file or return $self->file_error( $name, "$!" );
+		}
+	else {
+		$fh = $self->input_fh;
+		}
+	binmode $fh;
+
+	my $method = $self->{algorithm}{checksum};
+	my( $checksum, $length ) = $self->$method($fh);
+	return $self->file_error( $name, "$!" ) unless defined $checksum;
+	close $fh if defined $file;
+
+	$self->output( $self->format_line( $checksum, $length, $file ) );
+	}
+
+sub file_error {
+	my( $self, $name, $error ) = @_;
+	$self->error( "$self->{program}: $name: $error\n" );
+	$self->{status} = EX_FAILURE;
+	return;
+	}
+
+# The checksum, then the size in blocks (rounded up) or in bytes, then
+# the file name if there is one. The size can be larger than 32 bits,
+# so it prints with %.0f, which is right on 32-bit perls too.
+#
+# A digest from -a is in OpenBSD's style: the label, the file name in
+# parentheses, an =, and the digest, or only the digest for stdin.
+sub format_line {
+	my( $self, $checksum, $length, $file ) = @_;
+
+	my $label = $self->{algorithm}{label};
+	if( defined $label ) {
+		return defined $file ? "$label ($file) = $checksum\n" : "$checksum\n";
+		}
+
+	my $block_size = $self->{algorithm}{block_size};
+	my $size = defined $block_size
+		? int( ( $length + $block_size - 1 ) / $block_size )
+		: $length;
+
+	my $line = sprintf '%s %.0f', $checksum, $size;
+	$line .= " $file" if defined $file;
+	return "$line\n";
+	}
+
+# Call CODE with each chunk read from FH, and return the number of
+# bytes read, or nothing if a read fails. The count is a plain Perl
+# number, which goes past 2**32 even on 32-bit perls.
+sub _each_chunk {
+	my( $self, $fh, $code ) = @_;
+	my $length = 0;
+	while( 1 ) {
+		my $read = sysread $fh, my( $buffer ), BUFFER_SIZE;
+		return unless defined $read;
+		last if $read == 0;
+		$length += $read;
+		$code->($buffer);
+		}
+	return $length;
+	}
+
+# Algorithm 1, the 16-bit BSD sum: rotate the sum right by one bit,
+# then add the byte, keeping 16 bits.
+sub sum1 {
+	my( $self, $fh ) = @_;
+	my $sum = 0;
+	my $length = $self->_each_chunk( $fh, sub {
+		foreach my $byte ( unpack 'C*', $_[0] ) {
+			$sum = ( ( $sum >> 1 ) + ( ( $sum & 1 ) << 15 ) + $byte ) & 0xffff;
+			}
+		} );
+	return unless defined $length;
+	return( $sum, $length );
+	}
+
+# Algorithm 2, the System V sum: add the bytes into 32 bits, then fold
+# the high half into the low half twice. Each chunk's sum is far less
+# than 2**32, so subtracting 2**32 once keeps the total in 32 bits
+# without & on a number that a 32-bit perl can't hold as an integer.
 sub sum2 {
-	my($fh) = shift;
-	my($crc) = my($len) = 0;
-	my($buf,$num);
+	my( $self, $fh ) = @_;
+	my $sum = 0;
+	my $length = $self->_each_chunk( $fh, sub {
+		$sum += unpack '%32C*', $_[0];
+		$sum -= 4294967296 if $sum >= 4294967296;
+		} );
+	return unless defined $length;
 
-	while($num = sysread $fh, $buf, BUFLEN) {
-		$len += $num;
-		$crc += unpack("%32C*", $buf);
+	$sum = ( $sum & 0xffff ) + ( $sum >> 16 );
+	$sum = ( $sum & 0xffff ) + ( $sum >> 16 );
+	return( $sum, $length );
 	}
 
-	# crc = s (total of bytes)
-	$crc = ($crc & MASK16) + ($crc & MASK32) / 0x10000; # r
-	$crc = ($crc & MASK16) + ($crc / 0x10000); # cksum
+# The POSIX CRC (ISO 8802-3): start at 0, run the MSB-first CRC for
+# 0x04C11DB7 over the bytes, then over the length, least significant
+# byte first, then complement it. The length can be larger than 32
+# bits, so its bytes come from % and / rather than >>.
+sub crc_posix {
+	my( $self, $fh ) = @_;
+	my $table = _posix_crc_table();
 
-	return $num,$crc,($len+511)/512; # round # of blocks up ...
-}
+	my $crc = 0;
+	my $length = $self->_each_chunk( $fh, sub {
+		foreach my $byte ( unpack 'C*', $_[0] ) {
+			$crc = ( ( $crc << 8 ) & 0xffffffff ) ^ $table->[ ( $crc >> 24 ) ^ $byte ];
+			}
+		} );
+	return unless defined $length;
 
-sub do_md2 {
-	my $fh = shift;
-
-	eval {
-		require Digest::MD2;
-		1;
-	} or do {
-		die "The md2 algorithm is not available on your system\n";
-	};
-	my $ctx = Digest::MD2->new;
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_md4 {
-	my $fh = shift;
-
-	eval {
-		require Digest::MD4;
-		1;
-	} or do {
-		die "The md4 algorithm is not available on your system\n";
-	};
-	my $ctx = Digest::MD4->new;
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_md5 {
-	my $fh = shift;
-
-	require Digest::MD5;
-	my $ctx = Digest::MD5->new;
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_haval256 {
-	my $fh = shift;
-
-	eval {
-		require Digest::Haval256;
-		1;
-	} or do {
-		die "The haval256 algorithm is not available on your system\n";
-	};
-	my $ctx = Digest::Haval256->new;
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_blake {
-	my $fh = shift;
-
-	eval {
-		require Digest::BLAKE;
-		1;
-	} or do {
-		die "The $opt{a} algorithm is not available on your system\n";
-	};
-	my $sz;
-	if ($opt{'a'} =~ m/\Ablake([0-9]+)\Z/) {
-		$sz = $1;
-	} else {
-		die "Unknown digest size: " . $opt{'a'};
-	}
-	my $ctx = Digest::BLAKE->new($sz);
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_sha3 {
-	my $fh = shift;
-
-	eval {
-		require Digest::SHA3;
-		1;
-	} or do {
-		die "The $opt{a} algorithm is not available on your system\n";
-	};
-	my $sz;
-	if ($opt{'a'} =~ m/\Asha3\-([0-9]+)\Z/) {
-		$sz = $1;
-	} else {
-		die "Unknown digest size: " . $opt{'a'};
-	}
-	my $ctx = Digest::SHA3->new($sz);
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_jh {
-	my $fh = shift;
-
-	eval {
-		require Digest::JH;
-		1;
-	} or do {
-		die "The $opt{a} algorithm is not available on your system\n";
-	};
-	my $sz;
-	if ($opt{'a'} =~ m/\Ajh([0-9]+)\Z/) {
-		$sz = $1;
-	} else {
-		die "Unknown digest size: " . $opt{'a'};
-	}
-	my $ctx = Digest::JH->new($sz);
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub do_whirlpool {
-	my $fh = shift;
-
-	eval {
-		require Digest::Whirlpool;
-		1;
-	} or do {
-		die "The whirlpool algorithm is not available on your system\n";
-	};
-	my $ctx = Digest::Whirlpool->new;
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-sub sha_all {
-	my $fh = shift;
-
-	require Digest::SHA;
-	my $ctx = Digest::SHA->new($opt{'a'});
-	$ctx->addfile($fh);
-	return (0, $ctx->hexdigest, undef);
-}
-
-# does a bunch of ands to keep the answers within 32-bits
-sub crc32 {
-	my($fh) = shift;
-	my($crc) = my($len) = 0;
-	my($buf,$num,$i);
-	my @chars;
-
-	# crctable/crc32 alg converted from openbsd's cksum program ...
-	my(@crctable) = (
-		0x0,
-		0x04c11db7, 0x09823b6e, 0x0d4326d9, 0x130476dc, 0x17c56b6b,
-		0x1a864db2, 0x1e475005, 0x2608edb8, 0x22c9f00f, 0x2f8ad6d6,
-		0x2b4bcb61, 0x350c9b64, 0x31cd86d3, 0x3c8ea00a, 0x384fbdbd,
-		0x4c11db70, 0x48d0c6c7, 0x4593e01e, 0x4152fda9, 0x5f15adac,
-		0x5bd4b01b, 0x569796c2, 0x52568b75, 0x6a1936c8, 0x6ed82b7f,
-		0x639b0da6, 0x675a1011, 0x791d4014, 0x7ddc5da3, 0x709f7b7a,
-		0x745e66cd, 0x9823b6e0, 0x9ce2ab57, 0x91a18d8e, 0x95609039,
-		0x8b27c03c, 0x8fe6dd8b, 0x82a5fb52, 0x8664e6e5, 0xbe2b5b58,
-		0xbaea46ef, 0xb7a96036, 0xb3687d81, 0xad2f2d84, 0xa9ee3033,
-		0xa4ad16ea, 0xa06c0b5d, 0xd4326d90, 0xd0f37027, 0xddb056fe,
-		0xd9714b49, 0xc7361b4c, 0xc3f706fb, 0xceb42022, 0xca753d95,
-		0xf23a8028, 0xf6fb9d9f, 0xfbb8bb46, 0xff79a6f1, 0xe13ef6f4,
-		0xe5ffeb43, 0xe8bccd9a, 0xec7dd02d, 0x34867077, 0x30476dc0,
-		0x3d044b19, 0x39c556ae, 0x278206ab, 0x23431b1c, 0x2e003dc5,
-		0x2ac12072, 0x128e9dcf, 0x164f8078, 0x1b0ca6a1, 0x1fcdbb16,
-		0x018aeb13, 0x054bf6a4, 0x0808d07d, 0x0cc9cdca, 0x7897ab07,
-		0x7c56b6b0, 0x71159069, 0x75d48dde, 0x6b93dddb, 0x6f52c06c,
-		0x6211e6b5, 0x66d0fb02, 0x5e9f46bf, 0x5a5e5b08, 0x571d7dd1,
-		0x53dc6066, 0x4d9b3063, 0x495a2dd4, 0x44190b0d, 0x40d816ba,
-		0xaca5c697, 0xa864db20, 0xa527fdf9, 0xa1e6e04e, 0xbfa1b04b,
-		0xbb60adfc, 0xb6238b25, 0xb2e29692, 0x8aad2b2f, 0x8e6c3698,
-		0x832f1041, 0x87ee0df6, 0x99a95df3, 0x9d684044, 0x902b669d,
-		0x94ea7b2a, 0xe0b41de7, 0xe4750050, 0xe9362689, 0xedf73b3e,
-		0xf3b06b3b, 0xf771768c, 0xfa325055, 0xfef34de2, 0xc6bcf05f,
-		0xc27dede8, 0xcf3ecb31, 0xcbffd686, 0xd5b88683, 0xd1799b34,
-		0xdc3abded, 0xd8fba05a, 0x690ce0ee, 0x6dcdfd59, 0x608edb80,
-		0x644fc637, 0x7a089632, 0x7ec98b85, 0x738aad5c, 0x774bb0eb,
-		0x4f040d56, 0x4bc510e1, 0x46863638, 0x42472b8f, 0x5c007b8a,
-		0x58c1663d, 0x558240e4, 0x51435d53, 0x251d3b9e, 0x21dc2629,
-		0x2c9f00f0, 0x285e1d47, 0x36194d42, 0x32d850f5, 0x3f9b762c,
-		0x3b5a6b9b, 0x0315d626, 0x07d4cb91, 0x0a97ed48, 0x0e56f0ff,
-		0x1011a0fa, 0x14d0bd4d, 0x19939b94, 0x1d528623, 0xf12f560e,
-		0xf5ee4bb9, 0xf8ad6d60, 0xfc6c70d7, 0xe22b20d2, 0xe6ea3d65,
-		0xeba91bbc, 0xef68060b, 0xd727bbb6, 0xd3e6a601, 0xdea580d8,
-		0xda649d6f, 0xc423cd6a, 0xc0e2d0dd, 0xcda1f604, 0xc960ebb3,
-		0xbd3e8d7e, 0xb9ff90c9, 0xb4bcb610, 0xb07daba7, 0xae3afba2,
-		0xaafbe615, 0xa7b8c0cc, 0xa379dd7b, 0x9b3660c6, 0x9ff77d71,
-		0x92b45ba8, 0x9675461f, 0x8832161a, 0x8cf30bad, 0x81b02d74,
-		0x857130c3, 0x5d8a9099, 0x594b8d2e, 0x5408abf7, 0x50c9b640,
-		0x4e8ee645, 0x4a4ffbf2, 0x470cdd2b, 0x43cdc09c, 0x7b827d21,
-		0x7f436096, 0x7200464f, 0x76c15bf8, 0x68860bfd, 0x6c47164a,
-		0x61043093, 0x65c52d24, 0x119b4be9, 0x155a565e, 0x18197087,
-		0x1cd86d30, 0x029f3d35, 0x065e2082, 0x0b1d065b, 0x0fdc1bec,
-		0x3793a651, 0x3352bbe6, 0x3e119d3f, 0x3ad08088, 0x2497d08d,
-		0x2056cd3a, 0x2d15ebe3, 0x29d4f654, 0xc5a92679, 0xc1683bce,
-		0xcc2b1d17, 0xc8ea00a0, 0xd6ad50a5, 0xd26c4d12, 0xdf2f6bcb,
-		0xdbee767c, 0xe3a1cbc1, 0xe760d676, 0xea23f0af, 0xeee2ed18,
-		0xf0a5bd1d, 0xf464a0aa, 0xf9278673, 0xfde69bc4, 0x89b8fd09,
-		0x8d79e0be, 0x803ac667, 0x84fbdbd0, 0x9abc8bd5, 0x9e7d9662,
-		0x933eb0bb, 0x97ffad0c, 0xafb010b1, 0xab710d06, 0xa6322bdf,
-		0xa2f33668, 0xbcb4666d, 0xb8757bda, 0xb5365d03, 0xb1f740b4
-	);
-
-	while($num = sysread $fh, $buf, BUFLEN) {
-		$len = ($len + $num) & MASK32;
-		@chars = unpack 'C*', $buf;
-		foreach $i (@chars) {
-			my $j = $crc >> 24 ^ $i;
-			$crc = $crc << 8 ^ $crctable[$j];
-			$crc &= MASK32;
+	my $n = $length;
+	while( $n > 0 ) {
+		my $byte = $n % 256;
+		$crc = ( ( $crc << 8 ) & 0xffffffff ) ^ $table->[ ( $crc >> 24 ) ^ $byte ];
+		$n = ( $n - $byte ) / 256;
 		}
+
+	return( ~$crc & 0xffffffff, $length );
 	}
 
-	my($rlen) = $len; # for reporting ...
-	for(;$len!=0;$len>>=8) { # MSB first
-		$i = ($crc >> 24) ^ ($len & MASK8);
-		$crc = ($crc << 8) ^ $crctable[$i];
-		$crc &= MASK32;
+sub _posix_crc_table {
+	return \@POSIX_CRC_TABLE if @POSIX_CRC_TABLE;
+	foreach my $i ( 0 .. 255 ) {
+		my $c = $i << 24;
+		foreach ( 1 .. 8 ) {
+			$c = $c & 0x80000000
+				? ( ( $c << 1 ) & 0xffffffff ) ^ 0x04c11db7
+				: ( $c << 1 ) & 0xffffffff;
+			}
+		push @POSIX_CRC_TABLE, $c;
+		}
+	return \@POSIX_CRC_TABLE;
 	}
-	$crc = ~$crc;
-	$crc &= MASK32;
-	return $num, $crc, $rlen;
+
+# Algorithm 3, the CRC-32 that zlib uses: the reflected CRC for
+# 0xEDB88320, starting at all ones and complemented at the end. The
+# length is not part of it.
+sub crc32 {
+	my( $self, $fh ) = @_;
+	my $table = _crc32_table();
+
+	my $crc = 0xffffffff;
+	my $length = $self->_each_chunk( $fh, sub {
+		foreach my $byte ( unpack 'C*', $_[0] ) {
+			$crc = $table->[ ( $crc ^ $byte ) & 0xff ] ^ ( $crc >> 8 );
+			}
+		} );
+	return unless defined $length;
+
+	return( $crc ^ 0xffffffff, $length );
+	}
+
+sub _crc32_table {
+	return \@CRC32_TABLE if @CRC32_TABLE;
+	foreach my $i ( 0 .. 255 ) {
+		my $c = $i;
+		foreach ( 1 .. 8 ) {
+			$c = $c & 1 ? ( $c >> 1 ) ^ 0xedb88320 : $c >> 1;
+			}
+		push @CRC32_TABLE, $c;
+		}
+	return \@CRC32_TABLE;
+	}
+
+# A digest for -a, in hex, from the module that algorithm() names.
+sub digest {
+	my( $self, $fh ) = @_;
+	my $algorithm = $self->{algorithm};
+
+	my $context = $algorithm->{module}->new( @{ $algorithm->{args} } );
+	my $length = $self->_each_chunk( $fh, sub { $context->add( $_[0] ) } );
+	return unless defined $length;
+
+	return( $context->hexdigest, $length );
+	}
+
+sub input_fh  { \*STDIN  }
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
+
+# Like FreeBSD, the usage has both programs, even when run as cksum.
+# Unlike FreeBSD, it has -a too.
+sub usage {
+	my( $self ) = @_;
+	$self->error( <<"USAGE" );
+usage: cksum [-a alg | -o 1 | 2 | 3] [file ...]
+       sum [file ...]
+USAGE
+	return EX_USAGE;
+	}
 }
 
-sub help {
-	print "
-usage: $Program [-a alg] [-o 1|2] [file ...]
-
- -a alg    Select algorithm: crc, md5, sha1, sha224, sha256, sha384, sha512
- -o alg    Select historic algorithm: 1 (BSD), 2 (SYSV)
-
-Optional alorithms: blake224 blake256 blake384 blake512 jh224 jh256
-  jh384 jh512 haval256 md2 md4 sha3-224 sha3-256 sha3-384 sha3-512
-  whirlpool
-";
-	exit EX_FAILURE;
-}
+=encoding utf8
 
 =head1 NAME
 
-sum - display file checksums and block counts
+sum, cksum - display file checksums and block counts
 
 =head1 SYNOPSIS
 
-    sum [-a alg] [-o 1|2] [file ...]
+    cksum [-a alg | -o 1 | 2 | 3] [file ...]
+    sum [file ...]
 
 =head1 DESCRIPTION
 
-sum outputs three space separated values:  file checksum, file size, and
-file name.  The output can be useful for indicating errors in transmitted files.
-You should not use sum for security checks as they are easily fooled.
-If no file names are specified, the standard input will be used.
+This is one program that acts as either C<sum> or C<cksum>, depending
+on the name it runs under. It is C<sum> when its name is F<sum>, or
+F<sum> with an extension, such as F<sum.pl> or F<sum.bat>. Under any
+other name, it is C<cksum>. To get C<cksum>, copy or link this program
+to F<cksum>.
+
+For each file, it prints a checksum, the size of the file, and the
+file name, separated by spaces. With no files, it reads the standard
+input and prints no file name. A file named F<-> is a file, not the
+standard input.
+
+C<sum> uses the historic BSD algorithm (the same as C<cksum -o 1>), and
+gives the size in 1024-byte blocks, rounded up. It has no options, so
+every argument is a file, even ones that start with a C<->.
+
+C<cksum> uses the POSIX CRC (ISO/IEC 8802-3) by default, and gives the
+size in bytes.
+
+These checksums catch accidents, such as errors in transmitted files.
+They are easy to fool on purpose, so don't use them for security.
 
 =head1 OPTIONS
 
+C<sum> has no options. C<cksum> has these:
+
 =over 4
 
-=item -a blake224
+=item -a alg
 
-BLAKE/224 algorithm (requires Digest::BLAKE)
+Print a message digest instead of a checksum. FreeBSD's cksum doesn't
+have this option; it comes from OpenBSD's, and it prints in OpenBSD's
+style:
 
-=item -a blake256
+    MD5 (hello.txt) = b1946ac92492d2347c6235b4d2611184
 
-BLAKE/256 algorithm (requires Digest::BLAKE)
+For the standard input, it prints only the digest. The name of the
+algorithm can be in either case, and is one of:
 
-=item -a blake384
+    crc                                   (the same as no -a)
+    md5                                   (Digest::MD5)
+    sha1 sha224 sha256 sha384 sha512      (Digest::SHA)
+    sha3-224 sha3-256 sha3-384 sha3-512   (Digest::SHA3)
+    blake224 blake256 blake384 blake512   (Digest::BLAKE)
+    jh224 jh256 jh384 jh512               (Digest::JH)
+    haval256                              (Digest::Haval256)
+    md2                                   (Digest::MD2)
+    md4                                   (Digest::MD4)
+    whirlpool                             (Digest::Whirlpool)
 
-BLAKE/384 algorithm (requires Digest::BLAKE)
-
-=item -a blake512
-
-BLAKE/512 algorithm (requires Digest::BLAKE)
-
-=item -a crc
-
-CRC32 algorithm
-
-=item -a jh224
-
-JH/224 algorithm (requires Digest::JH)
-
-=item -a jh256
-
-JH/256 algorithm (requires Digest::JH)
-
-=item -a jh384
-
-JH/384 algorithm (requires Digest::JH)
-
-=item -a jh512
-
-JH/512 algorithm (requires Digest::JH)
-
-=item -a haval256
-
-Haval256 algorithm (requires Digest::Haval256)
-
-=item -a md2
-
-MD2 algorithm (requires Digest::MD2)
-
-=item -a md4
-
-MD4 algorithm (requires Digest::MD4)
-
-=item -a md5
-
-MD5 algorithm
-
-=item -a sha1
-
-SHA-1 algorithm
-
-=item -a sha224
-
-SHA-2/256 algorithm
-
-=item -a sha256
-
-SHA-2/256 algorithm
-
-=item -a sha384
-
-SHA-2/384 algorithm
-
-=item -a sha512
-
-SHA-2/512 algorithm
-
-=item -a sha3-224
-
-SHA-3/224 algorithm (requires Digest::SHA3)
-
-=item -a sha3-256
-
-SHA-3/256 algorithm (requires Digest::SHA3)
-
-=item -a sha3-384
-
-SHA-3/384 algorithm (requires Digest::SHA3)
-
-=item -a sha3-512
-
-SHA-3/512 algorithm (requires Digest::SHA3)
-
-=item -a whirlpool
-
-Whirlpool algorithm (requires Digest::Whirlpool)
+Digest::MD5 comes with Perl, and Digest::SHA comes with Perl 5.10 and
+later. The others come from CPAN, and using one that isn't installed
+is an error. C<-a> can't be used with C<-o>.
 
 =item -o 1
 
-Historic BSD algorithm
+The historic BSD algorithm, with the size in 1024-byte blocks.
 
 =item -o 2
 
-Historic SYSV algorithm
+The historic System V algorithm, with the size in 512-byte blocks.
+
+=item -o 3
+
+The CRC-32 that zlib uses, with the size in bytes.
 
 =back
 
-=head1 NOTES
+With more than one C<-o>, the last one wins. Options stop at the first
+file name or at C<-->.
 
-sum returns 0 on success or 1 if an error occurred.
+=head1 EXIT STATUS
 
-If the program was executed as "cksum" the default algorithm is CRC32,
-otherwise the default algorithm is BSD.
-
-The BSD and SYSV algorithms round up to the next block count for partial blocks.
-
-The CRC32 algorithm was ported directly from OpenBSD cksum C source code.
-
-=head1 HISTORY
-
-Perl version rewritten for the Perl Power Tools project from the
-description of the cksum program in OpenBSD.
-
-=head1 AUTHOR
-
-Theo Van Dinter (felicity@kluge.net)
+The exit status is 0 if every file was read, and 1 if any file could
+not be opened or read, or the options were wrong.
 
 =head1 SEE ALSO
 
-md5sum(1)
+FreeBSD's cksum(1), which this program follows.
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+I made heavy use of Claude Opus 5.5 to help with planning and with
+matching the behavior of FreeBSD's cksum.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut
