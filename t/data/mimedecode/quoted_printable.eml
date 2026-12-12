@@ -1,0 +1,17 @@
+From: alice@example.com
+To: bob@example.com
+Subject: quoted-printable attachment
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="qp-boundary"
+
+--qp-boundary
+Content-Type: text/plain; charset=iso-8859-1; name="qp.txt"
+Content-Disposition: attachment; filename="qp.txt"
+Content-Transfer-Encoding: quoted-printable
+
+a=3Db is an equation
+this line is long enough that it was wrapped with a soft line brea=
+k by the sender
+trailing space is encoded=20
+caf=E9
+--qp-boundary--

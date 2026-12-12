@@ -1,0 +1,19 @@
+From: alice@example.com
+To: bob@example.com
+Subject: RFC 2231 file names
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename*=us-ascii'en'plan%20b.txt
+
+An RFC 2231 encoded file name with a space.
+--b
+Content-Type: text/plain
+Content-Disposition: attachment;
+ filename*0="continued-";
+ filename*1="name.txt"
+
+An RFC 2231 file name split across continuations.
+--b--

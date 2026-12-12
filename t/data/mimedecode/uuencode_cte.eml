@@ -1,0 +1,16 @@
+From: alice@example.com
+To: bob@example.com
+Subject: x-uuencode transfer encoding
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain; name="uu.txt"
+Content-Disposition: attachment; filename="uu.txt"
+Content-Transfer-Encoding: x-uuencode
+
+begin 644 uu.txt
+52&5L;&\@9G)O;2!U=65N8V]D92X*
+`
+end
+--b--

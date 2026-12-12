@@ -1,0 +1,8 @@
+From: alice@example.com
+To: bob@example.com
+Subject: standard input named by a - argument
+MIME-Version: 1.0
+Content-Type: text/plain
+Content-Disposition: attachment; filename="dash.txt"
+
+read through the - file argument

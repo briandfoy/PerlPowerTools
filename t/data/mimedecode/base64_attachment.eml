@@ -1,0 +1,23 @@
+From: alice@example.com
+To: bob@example.com
+Subject: base64 binary attachment
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="XYZ"
+
+This is the preamble.
+
+--XYZ
+Content-Type: text/plain
+
+See the attached binary file.
+
+--XYZ
+Content-Type: application/octet-stream; name="bytes.bin"
+Content-Disposition: attachment; filename="bytes.bin"
+Content-Transfer-Encoding: base64
+
+AAECDQp/gMj+/4lQTkc=
+
+--XYZ--
+
+This is the epilogue.

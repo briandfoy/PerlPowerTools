@@ -1,0 +1,10 @@
+From: alice@example.com
+To: bob@example.com
+Subject: uuencoded data inside a plain text body
+
+Here is a file, the old-fashioned way:
+
+begin 644 inline.txt
+*:6YL:6YE('5U"@``
+`
+end

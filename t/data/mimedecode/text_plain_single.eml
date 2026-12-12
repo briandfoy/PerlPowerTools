@@ -1,0 +1,9 @@
+From: alice@example.com
+To: bob@example.com
+Subject: plain text, no attachment
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+This is a single-part text message.
+It has no suggested file name, so nothing is extracted.

@@ -1,0 +1,2 @@
+proposed behavior: MIME-tools reference warns "Unknown option: x"
+then reads standard input anyway and exits 0
