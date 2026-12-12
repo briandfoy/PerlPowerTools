@@ -70,9 +70,9 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	# These have no COPYRIGHT and LICENSE section yet because their
-	# license hasn't been settled. ppt's metadata license is empty.
+	# license hasn't been settled.
 	required => [qw(
-		fmt fold ppt sort test
+		fmt fold sort test
 	)],
 	allowed  => [qw(
 	)],

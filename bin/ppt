@@ -7,7 +7,7 @@
 Name: ppt
 Description: reformat input as paper tape
 Author: Mark-Jason Dominus, mjd@plover.com
-License:
+License: artistic2
 
 =end metadata
 
@@ -236,5 +236,12 @@ tape with B<-d>
 =head1 AUTHOR
 
 Mark-Jason Dominus C<< <mjd@plover.com> >>
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Mark-Jason Dominus.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the Artistic License 2.0.
 
 =cut
