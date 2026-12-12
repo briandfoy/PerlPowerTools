@@ -1,1 +1,0 @@
-bin/xargs -0 still splits arguments on newlines

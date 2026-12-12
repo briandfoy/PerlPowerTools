@@ -1,1 +1,0 @@
-bin/xargs -s does not count the utility and a NUL byte for each argument, as BSD does

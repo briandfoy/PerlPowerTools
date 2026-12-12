@@ -1,1 +1,0 @@
-bin/xargs -t prints exec 'a', 'b' instead of the arguments separated by spaces, and bin/xargs keeps quote characters in the arguments
