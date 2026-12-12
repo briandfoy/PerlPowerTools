@@ -70,19 +70,14 @@ sanity_test($program);
 my( $user, $uid, $gid ) = @root[0, 2, 3];
 my @groups = grouplist( $user, $gid );
 
-my $order_todo = 'bin/id puts the groups in a hash, so their order is random';
-
 subtest 'default format' => sub {
 	my $prefix = "uid=$uid" . paren( user_name($uid) ) . " gid=$gid" . paren( group_name($gid) );
 	my @entries = map { $_ . paren( group_name($_) ) } @groups;
 
 	foreach my $args ( [ $user ], [ $uid ], [ '--', $user ], [ '-a', $user ], [ $user, 'daemon' ] ) {
-		my $todo = $args->[-1] eq 'daemon' ? 'bin/id does not allow a second user argument' : undef;
-
 		subtest "id @$args" => sub {
 			my $r = run_command( $program, $args );
 
-			local $TODO = $todo;
 			is $r->{exit}, 0, 'exit status is 0';
 			is $r->{stderr}, '', 'nothing on stderr';
 
@@ -98,14 +93,19 @@ subtest 'default format' => sub {
 subtest '-u and -g' => sub {
 	output_is( [ '-u', $user ],             "$uid\n" );
 	output_is( [ '-u', $uid ],              "$uid\n" );
+
+	# who() reads a number with strtol(3), which allows leading
+	# whitespace and a sign. macOS /usr/bin/id agrees.
+	output_is( [ '-u', "+$uid" ],           "$uid\n" );
+	output_is( [ '-u', " $uid" ],           "$uid\n" );
 	output_is( [ '-ur', $user ],            "$uid\n" );
 	output_is( [ '-un', $user ],            "$user\n" );
 	output_is( [ '-unr', $user ],           "$user\n" );
-	output_is( [ '-u', $user, 'daemon' ],   "$uid\n", 'bin/id does not allow a second user argument' );
+	output_is( [ '-u', $user, 'daemon' ],   "$uid\n" );
 
 	# options stop at the first argument, so this -n is an extra
 	# argument that id ignores
-	output_is( [ '-u', $user, '-n' ],       "$uid\n", 'bin/id does not allow a second user argument' );
+	output_is( [ '-u', $user, '-n' ],       "$uid\n" );
 
 	output_is( [ '-g', $user ],             "$gid\n" );
 	output_is( [ '-gr', $user ],            "$gid\n" );
@@ -139,7 +139,6 @@ subtest '-p' => sub {
 		is $r->{stderr}, '', 'nothing on stderr';
 
 		# Without the right first two lines, the rest makes no sense
-		local $TODO = 'bin/id separates the labels with a space and adds an rgid line';
 		my $stdout = newlines( $r->{stdout} );
 		ok $stdout =~ s/\Auid\t\Q$user\E\ngroups\t//, 'starts with the uid line and groups label'
 			or diag( "Got <$stdout>" );
@@ -149,14 +148,14 @@ subtest '-p' => sub {
 	};
 
 subtest '-P' => sub {
-	output_is( [ '-P', $user ], pline(@root), '-P is not supported' );
-	output_is( [ '-P', $uid ],  pline(@root), '-P is not supported' );
+	output_is( [ '-P', $user ], pline(@root) );
+	output_is( [ '-P', $uid ],  pline(@root) );
 	};
 
 subtest '-d and -s' => sub {
-	output_is( [ '-d', $user ],      "$root[7]\n", '-d is not supported' );
-	output_is( [ '-d', $uid ],       "$root[7]\n", '-d is not supported' );
-	output_is( [ '-s', $user ],      "$root[8]\n", '-s is not supported' );
+	output_is( [ '-d', $user ],      "$root[7]\n" );
+	output_is( [ '-d', $uid ],       "$root[7]\n" );
+	output_is( [ '-s', $user ],      "$root[8]\n" );
 	};
 
 subtest 'no such user' => sub {
@@ -172,8 +171,6 @@ subtest 'no such user' => sub {
 			my $r = run_command( $program, $args );
 			is $r->{exit}, 1, 'exit status is 1';
 			is $r->{stdout}, '', 'nothing on stdout';
-
-			local $TODO = 'bin/id says "No such user" instead of "no such user"';
 			is newlines( $r->{stderr} ), "id: $who: no such user\n", 'error message';
 			};
 		}
@@ -182,7 +179,6 @@ subtest 'no such user' => sub {
 		subtest "id $option $name" => sub {
 			my $r = run_command( $program, [ $option, $name ] );
 
-			local $TODO = "$option is not supported";
 			is $r->{exit}, 1, 'exit status is 1';
 			is $r->{stdout}, '', 'nothing on stdout';
 			is newlines( $r->{stderr} ), "id: $name: no such user\n", 'error message';
@@ -198,10 +194,7 @@ sub list_ok {
 	my( $got, $expected ) = @_;
 
 	subtest 'group list' => sub {
-		{
-		local $TODO = $order_todo;
 		is $got->[0], $expected->[0], 'primary group is first';
-		}
 
 		my %seen;
 		my @duplicates = grep { $seen{$_}++ } @$got;

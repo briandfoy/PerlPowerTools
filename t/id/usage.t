@@ -33,8 +33,6 @@ require './t/lib/common.pl';
 # /usr/bin/id (Darwin 24.6.0) agreed on the rest, apart from its own
 # usage text.
 
-our $TODO;
-
 my $program = 'bin/id';
 
 sanity_test($program);
@@ -55,48 +53,43 @@ usage: id [user]
        id -u [-nr] [user]
 USAGE
 
-my $usage_todo   = 'bin/id prints pod2usage text on stdout instead of the usage message on stderr';
-my $alone_todo   = "bin/id allows -n and -r by themselves; $usage_todo";
-my $combo_todo   = "bin/id adds a 'Choose only one' line; $usage_todo";
-my $unknown_todo = "bin/id does not know this option; $usage_todo";
-
 my @cases = (
 	# -n and -r only go with -A, -G, -M, -P, -g, -p, or -u
-	{ args => [ '-n' ],                  todo => $alone_todo },
-	{ args => [ '-r' ],                  todo => $alone_todo },
-	{ args => [ '-nr' ],                 todo => $alone_todo },
-	{ args => [ '-n', 'root' ],          todo => $alone_todo },
-	{ args => [ '-r', 'root' ],          todo => $alone_todo },
-	{ args => [ '-d', '-n' ],            todo => $unknown_todo },
-	{ args => [ '-s', '-r' ],            todo => $unknown_todo },
+	{ args => [ '-n' ] },
+	{ args => [ '-r' ] },
+	{ args => [ '-nr' ] },
+	{ args => [ '-n', 'root' ] },
+	{ args => [ '-r', 'root' ] },
+	{ args => [ '-d', '-n' ] },
+	{ args => [ '-s', '-r' ] },
 
 	# only one of -A, -G, -M, -P, -g, -p, and -u
-	{ args => [ '-ug' ],                 todo => $combo_todo },
-	{ args => [ '-u', '-g' ],            todo => $combo_todo },
-	{ args => [ '-uG' ],                 todo => $combo_todo },
-	{ args => [ '-Gp' ],                 todo => $combo_todo },
-	{ args => [ '-gp', 'root' ],         todo => $combo_todo },
-	{ args => [ '-pP' ],                 todo => $unknown_todo },
-	{ args => [ '-uP' ],                 todo => $unknown_todo },
-	{ args => [ '-GP' ],                 todo => $unknown_todo },
-	{ args => [ '-AG' ],                 todo => $unknown_todo },
-	{ args => [ '-Mu' ],                 todo => $unknown_todo },
+	{ args => [ '-ug' ] },
+	{ args => [ '-u', '-g' ] },
+	{ args => [ '-uG' ] },
+	{ args => [ '-Gp' ] },
+	{ args => [ '-gp', 'root' ] },
+	{ args => [ '-pP' ] },
+	{ args => [ '-uP' ] },
+	{ args => [ '-GP' ] },
+	{ args => [ '-AG' ] },
+	{ args => [ '-Mu' ] },
 
 	# -d and -s count against those too, and against each other
-	{ args => [ '-ds' ],                 todo => $unknown_todo },
-	{ args => [ '-du' ],                 todo => $unknown_todo },
-	{ args => [ '-sG' ],                 todo => $unknown_todo },
-	{ args => [ '-dp', 'root' ],         todo => $unknown_todo },
+	{ args => [ '-ds' ] },
+	{ args => [ '-du' ] },
+	{ args => [ '-sG' ] },
+	{ args => [ '-dp', 'root' ] },
 
 	# -A, -M, and -c only describe the process, not a user
-	{ args => [ '-A', 'root' ],          todo => $unknown_todo },
-	{ args => [ '-M', 'root' ],          todo => $unknown_todo },
-	{ args => [ '-c', 'root' ],          todo => $unknown_todo },
+	{ args => [ '-A', 'root' ] },
+	{ args => [ '-M', 'root' ] },
+	{ args => [ '-c', 'root' ] },
 
 	# the options come before the user lookup
-	{ args => [ '-ug', $no_such_user ],  todo => $combo_todo },
-	{ args => [ '-n', $no_such_user ],   todo => $alone_todo },
-	{ args => [ '-c', $no_such_user ],   todo => $unknown_todo },
+	{ args => [ '-ug', $no_such_user ] },
+	{ args => [ '-n', $no_such_user ] },
+	{ args => [ '-c', $no_such_user ] },
 	);
 
 foreach my $case ( @cases ) {
@@ -105,7 +98,6 @@ foreach my $case ( @cases ) {
 	subtest "id @args" => sub {
 		my $r = run_command( $program, \@args );
 
-		local $TODO = $case->{todo};
 		is $r->{exit}, 1, 'exit status is 1';
 		is $r->{stdout}, '', 'nothing on stdout';
 		is newlines( $r->{stderr} ), $usage, 'usage message on stderr';
@@ -120,10 +112,22 @@ foreach my $option ( qw(x y F) ) {
 		my $r = run_command( $program, [ "-$option" ] );
 
 		is $r->{exit}, 1, 'exit status is 1';
-
-		local $TODO = "Getopt::Std says 'Unknown option'; $usage_todo";
 		is $r->{stdout}, '', 'nothing on stdout';
 		is newlines( $r->{stderr} ), "id: illegal option -- $option\n$usage",
+			'illegal option message and usage on stderr';
+		};
+	}
+
+# getopt has no long options. It reads "--u" as the options "-" and
+# "u", and "-" is not one of id's options, wherever it is in a bundle.
+# macOS /usr/bin/id (Darwin 24.6.0) agrees.
+foreach my $arg ( qw(--u -u- --help) ) {
+	subtest "id $arg" => sub {
+		my $r = run_command( $program, [ $arg ] );
+
+		is $r->{exit}, 1, 'exit status is 1';
+		is $r->{stdout}, '', 'nothing on stdout';
+		is newlines( $r->{stderr} ), "id: illegal option -- -\n$usage",
 			'illegal option message and usage on stderr';
 		};
 	}
