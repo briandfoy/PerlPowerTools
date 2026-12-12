@@ -203,18 +203,6 @@ will be in this range. The default range is B<10>.
 
 The working of B<arithmetic> is not influenced by any environment variables.
 
-=head1 HISTORY
-
-    $Log: arithmetic,v $
-    Revision 1.2  2004/08/05 14:17:43  cwest
-    cleanup, new version number on website
-
-    Revision 1.1  2004/07/23 20:09:59  cwest
-    initial import
-
-    Revision 1.1  1999/03/14 07:44:35  abigail
-    Initial revision
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

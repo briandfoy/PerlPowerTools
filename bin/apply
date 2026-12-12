@@ -202,18 +202,6 @@ C</bin/sh -c> on Unix platforms.
 
 I<apply> does not honor the users C<$SHELL> environment variable.
 
-=head1 HISTORY
-
-    $Log: apply,v $
-    Revision 1.2  2004/08/05 14:17:43  cwest
-    cleanup, new version number on website
-
-    Revision 1.1  2004/07/23 20:09:59  cwest
-    initial import
-
-    Revision 1.1  1999/02/27 03:36:18  abigail
-    Initial revision
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

@@ -596,12 +596,6 @@ for instance CTRL-Pause on Windows.
 
 =back
 
-=head1 HISTORY
-
-A I<tail> command appeared in Version 7 AT&T UNIX.
-
-The original version of I<xtail> was written by Chip Rosenthal.
-
 =head1 AUTHOR
 
 Thierry Bezecourt C<< <thbzcrt@worldnet.fr> >>

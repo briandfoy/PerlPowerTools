@@ -289,24 +289,6 @@ user's home directory is specified using tilde-expansion (e.g., C<~username>)
 but the corresponding username or their home directory cannot be found,
 then the error message "Unknown user: username" is issued.
 
-=head1 HISTORY
-
-=over 4
-
-=item brian f foy E<lt>F<briandfoy@pobox.com>E<gt> - v2.1 February 2025
-
-Reimplement this as a thin layer over L<File::Glob::csh_glob>. This
-program was written before that was a core module, but had several
-edge cases where it would crash.
-
-=item Brad Appleton E<lt>F<bradapp@enteract.com>E<gt> - v1.2 March 1999
-
-Modified to use qr// (and some other minor speedups), to explode
-subexpressions in curly braces (a la csh -- rather than using just
-plain alternation), and made callable as a standalone script.
-
-=back
-
 =head1 AUTHOR
 
 Marc Mengel C<< <mengel@fnal.gov> >>
