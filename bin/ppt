@@ -7,58 +7,176 @@
 Name: ppt
 Description: reformat input as paper tape
 Author: Mark-Jason Dominus, mjd@plover.com
-License:
+Author: brian d foy, briandfoy@pobox.com
+License: artistic2
 
 =end metadata
 
 =cut
 
+package PerlPowerTools::ppt;
+
 use strict;
 
-# ppt - reformat input as paper tape
-# mjd@plover.com
+our $VERSION = '2.0';
 
-my $decode = 0;
-if (@ARGV) {
-    require Getopt::Std;
-    my %opt;
-    Getopt::Std::getopts('d', \%opt)  or usage();
-    $decode = defined $opt{'d'};
-}
-if ($decode) {
-    my $line;
-    while (defined( $line = <> )) {
-        chomp $line;
-        next if ($line =~ m/\A[\-_]+\z/);
+use constant EX_SUCCESS => 0;
+use constant EX_FAILURE => 1;
 
-        if ($line !~ m/\A\s*\|([\so\.]+)\|\z/) {
-            die "invalid input: <<$line>>\n";
-        }
-        my $c = $1;
-        $c =~ s/\.//;
-        $c =~ tr/ o/01/;
-        my $d = pack 'B8', $c;
-        print $d;
-    }
-    exit 0;
-}
+use constant BORDER => "----------\n";
 
-local $/;
-print "----------\n";
-for (split //, join '', <>) {
-    $_ = unpack "B8", $_;
-    s/.(....)(...)/$1.$2/;
-    tr/01/ o/;
-    print "| $_|\n";
-}
-exit 0;
+__PACKAGE__->run(@ARGV) unless caller;
 
-sub usage {
-    warn "usage: ppt [-d] [file ...]\n";
-    exit 1;
-}
+sub run {
+	my $class = shift;
 
-print "----------\n";
+	my @args = @_;
+	my %opts;
+	while( @args ) {
+		my $arg = shift @args;
+		last if $arg eq '--';
+		if( $arg eq '--help' ) {
+			$class->output( $class->usage_message );
+			return $class->exit(EX_SUCCESS);
+			}
+		if( $arg eq '--version' ) {
+			$class->output( $class->version_message );
+			return $class->exit(EX_SUCCESS);
+			}
+		unless( $arg =~ m/\A-(.+)/ ) {
+			unshift @args, $arg;
+			last;
+			}
+
+		foreach my $option ( split //, $1 ) {
+			if( $option eq 'd' ) {
+				$opts{$option} = 1;
+				next;
+				}
+			$class->error("ppt: illegal option -- $option\n");
+			$class->usage;
+			return $class->exit(EX_FAILURE);
+			}
+		}
+
+	binmode $class->output_fh;
+
+	my $method = $opts{'d'} ? 'decode' : 'encode';
+	$class->exit( $class->$method(@args) );
+	}
+
+sub error  { print {shift->error_fh}  $_[0] }
+sub output { print {shift->output_fh} $_[0] }
+
+sub error_fh  { \*STDERR }
+sub output_fh { \*STDOUT }
+sub input_fh  { \*STDIN  }
+
+sub inputs {
+	my( $class, @files ) = @_;
+	@files ? @files : '-';
+	}
+
+sub open_input {
+	my( $class, $file ) = @_;
+
+	if( $file eq '-' ) {
+		my $fh = $class->input_fh;
+		binmode $fh;
+		return $fh;
+		}
+
+	open my $fh, '<:raw', $file or do {
+		$class->error("ppt: can't open $file: $!\n");
+		return;
+		};
+	$fh;
+	}
+
+sub input_name {
+	my( $class, $file ) = @_;
+	$file eq '-' ? 'standard input' : $file;
+	}
+
+sub encode {
+	my( $class, @files ) = @_;
+
+	my $status = EX_SUCCESS;
+	my $warned = 0;
+
+	$class->output( BORDER );
+	foreach my $file ( $class->inputs(@files) ) {
+		my $fh = $class->open_input($file) or do {
+			$status = EX_FAILURE;
+			next;
+			};
+		local $/ = \8192;
+		while( defined( my $chunk = <$fh> ) ) {
+			if( ! $warned and $chunk =~ m/[\x80-\xff]/ ) {
+				$class->error( sprintf "ppt: warning: %s has non-ASCII bytes; only the low 7 bits are punched\n",
+					$class->input_name($file) );
+				$warned = 1;
+				}
+			$class->output( join '', map { $class->encode_byte($_) } split //, $chunk );
+			}
+		}
+	$class->output( BORDER );
+
+	$status;
+	}
+
+sub encode_byte {
+	my( $class, $byte ) = @_;
+	my $bits = unpack 'B8', $byte;
+	$bits =~ s/.(....)(...)/$1.$2/;
+	$bits =~ tr/01/ o/;
+	"| $bits|\n";
+	}
+
+sub decode {
+	my( $class, @files ) = @_;
+
+	my $status = EX_SUCCESS;
+
+	foreach my $file ( $class->inputs(@files) ) {
+		my $fh = $class->open_input($file) or do {
+			$status = EX_FAILURE;
+			next;
+			};
+		while( defined( my $line = <$fh> ) ) {
+			$line =~ s/\r?\n\z//;
+			my $byte = $class->decode_line($line);
+			unless( defined $byte ) {
+				$class->error("invalid input: <<$line>>\n");
+				return EX_FAILURE;
+				}
+			$class->output($byte);
+			}
+		}
+
+	$status;
+	}
+
+# Return the byte a row of tape encodes, the empty string for a border
+# row, or undef if the line isn't a row of tape. A row is a bar, five
+# holes, the sprocket hole, three holes, and a bar. Each hole is an o
+# or a space.
+sub decode_line {
+	my( $class, $line ) = @_;
+	$line =~ s/\r\z//;
+	return '' if $line =~ m/\A[\-_]+\z/;
+	return undef unless $line =~ m/\A[ \t]*\|([ o]{5})\.([ o]{3})\|\z/;
+
+	( my $bits = $1 . $2 ) =~ tr/ o/01/;
+	pack 'B8', $bits;
+	}
+
+sub usage { $_[0]->error( $_[0]->usage_message ) }
+
+sub usage_message   { "usage: ppt [-d] [file ...]\n" }
+sub version_message { "ppt version $VERSION (PerlPowerTools using Perl $^V)\n" }
+
+sub exit { CORE::exit($_[1]) }
 
 =head1 NAME
 
@@ -67,17 +185,67 @@ ppt - reformat input as paper tape
 =head1 SYNOPSIS
 
     ppt [-d] [file ...]
+    ppt --help
+    ppt --version
 
 =head1 DESCRIPTION
 
 B<ppt> reads FILEs, or standard input, and writes each byte as one row
 of punched paper tape: an C<o> for each 1 bit, a space for each 0 bit,
-and a C<.> for the sprocket hole. Only the low seven bits of each byte
-are punched.
+and a C<.> for the sprocket hole. A line of dashes comes before the
+first row and after the last. A FILE of C<-> is standard input.
+
+Only the low seven bits of each byte are punched, so B<ppt> warns once
+if the input has any non-ASCII bytes. The tape is the same either way.
 
 With B<-d>, B<ppt> reads paper tape in that format and writes the bytes
-it encodes.
+it encodes. Each row is a C<|>, five holes, the C<.>, three holes, and
+a C<|>, where each hole is an C<o> or a space. Spaces and tabs before
+the first C<|> are allowed, and so are CRLF line endings. Lines of
+dashes or underscores are skipped as the edges of the tape. Anything
+else is invalid.
+
+=head1 OPTIONS
+
+=over 4
+
+=item * -d
+
+Decode paper tape instead of encoding bytes
+
+=item * --help
+
+Print the usage message to standard output then exit
+
+=item * --version
+
+Print version number then exit
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - success
+
+=item * 1 - improper call, a FILE that can't be opened, or invalid
+tape with B<-d>
+
+=back
 
 =head1 AUTHOR
 
-Mark-Jason Dominus C<< <mjd@plover.com> >>
+brian d foy C<< <briandfoy@pobox.com> >>
+
+The original version of this program was written by Mark-Jason Dominus
+C<< <mjd@plover.com> >>.
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Mark-Jason Dominus and brian d foy.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the Artistic License 2.0.
+
+=cut
