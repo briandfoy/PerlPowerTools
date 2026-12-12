@@ -53,33 +53,20 @@ sub _run {
 
 	return $self->usage unless @args;
 
-	my @signals = getsigs();
-	my %hsignals = map { $_ => 1 } @signals;
-	my $signal = 'TERM';
+	my( $options, @pids ) = $self->process_arguments(@args);
+	@args = @pids;
 
-	if( $args[0] eq '-l' ) {
-		return $self->list_signals( @args[ 1 .. $#args ] );
+	if( $options->{missing} ) {
+		$self->error( "option requires an argument -- $options->{missing}" );
+		return $self->usage;
 		}
-	elsif( $args[0] =~ m/\A-([0-9]+)\z/ ) {
-		$signal = $1;
-		shift @args;
-		if( $signal > $#signals ) {
-			$self->output( "$self->{program}: $signal: Unknown signal; valid signals...\n" );
-			$self->siglist(@signals);
-			return EX_FAILURE;
-			}
-		}
-	elsif( $args[0] =~ m/\A-(.+)\z/ ) {
-		$signal = $1;
-		shift @args;
-		$signal = shift @args if lc $signal eq 's';
-		$signal = uc( defined $signal ? $signal : '' );
-		$signal =~ s/\ASIG//;
-		unless( $hsignals{$signal} ) {
-			$self->output( "$self->{program}: $signal: Unknown signal; valid signals...\n" );
-			$self->siglist(@signals);
-			return EX_FAILURE;
-			}
+
+	return $self->list_signals(@args) if $options->{list};
+
+	my $signal = $self->str2sig('TERM');
+	if( defined $options->{signal} ) {
+		$signal = $self->parse_signal( $options->{signal} );
+		return $self->unknown_signal( $options->{signal} ) unless defined $signal;
 		}
 
 	return $self->usage unless @args;
@@ -99,22 +86,97 @@ sub _run {
 	return $status;
 	}
 
-sub siglist {
-	my( $self, @signals ) = @_;
-	foreach my $i ( 1 .. $#signals ) {
-		$self->output( sprintf "%2d:%-6s%s", $i, $signals[$i],
-			( ( $i % 8 == 0 ) || ( $i == $#signals ) ) ? "\n" : " " );
+# Turn the command line into options and the arguments after them.
+# The options are list (-l), signal (the text after -s, or after the
+# - of -SIGNAL), and missing (the option that needed an argument and
+# didn't get one).
+#
+# Like FreeBSD, only the first argument can be an option, so -l and -s
+# can't be combined, and anything after the option is an argument.
+sub process_arguments {
+	my( $self, @args ) = @_;
+	my %options;
+	return ( \%options ) unless @args;
+
+	# -HUP, -9, and the like aren't options that Getopt can describe.
+	# Like FreeBSD, any first argument that starts with one - and isn't
+	# -l or -s names a signal, even a lone -.
+	if( $args[0] =~ m/\A-(?!-)/ and $args[0] ne '-l' and $args[0] ne '-s' ) {
+		$options{signal} = substr shift(@args), 1;
+		return ( \%options, @args );
 		}
+
+	return ( \%options, @args ) unless $args[0] eq '-l' or $args[0] eq '-s';
+
+	# Each option stops Getopt, so it reads only the first one. With
+	# pass_through, a -s with no argument stays in @ARGV rather than
+	# making Getopt warn, so kill can say what BSD says.
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(no_ignore_case require_order no_auto_abbrev pass_through) ],
+		);
+	{
+	local @ARGV = @args;
+	$parser->getoptions(
+		'l'   => sub { $options{list} = 1; die "!FINISH" },
+		's=s' => sub { $options{signal} = $_[1]; die "!FINISH" },
+		);
+	@args = @ARGV;
 	}
 
-sub getsigs {
-	split ' ', $Config{'sig_name'};
+	if( ! $options{list} and ! defined $options{signal} ) {
+		$options{missing} = 's';
+		shift @args;
+		}
+
+	return ( \%options, @args );
+	}
+
+# The number for the signal argument of -s or -SIGNAL. Like FreeBSD,
+# a literal 0 is signal 0, which checks that a process exists without
+# sending it anything, and str2sig reads anything else.
+sub parse_signal {
+	my( $self, $arg ) = @_;
+	return 0 if $arg eq '0';
+	return $self->str2sig($arg);
+	}
+
+# FreeBSD's str2sig: the number for a signal argument, or nothing if
+# there's no such signal. Drop a leading SIG in any case, then try, in
+# order, RTMIN, RTMAX, RTMIN+n, or RTMAX-n in the realtime range; a
+# whole decimal number from 1 to the largest; and a listed name,
+# ignoring case. Aliases and NUMnn names aren't names.
+sub str2sig {
+	my( $self, $arg ) = @_;
+	my $table = $self->{signals};
+
+	( my $text = $arg ) =~ s/\ASIG//i;
+
+	my( $rtmin, $rtmax ) = @$table{ qw(rtmin rtmax) };
+	if( defined $rtmin and $text =~ m/\ART(MIN|MAX)(.*)\z/is ) {
+		my( $which, $offset ) = ( uc $1, $2 );
+		my $number = $which eq 'MAX' ? $rtmax : $rtmin;
+		return $number unless length $offset;
+		return unless $offset =~ m/\A[+-][0-9]+\z/ and $offset != 0;
+		$number += $offset;
+		return unless $number >= $rtmin and $number <= $rtmax;
+		return $number;
+		}
+
+	if( $text =~ m/\A[0-9]+\z/ and $text >= 1 and $text <= $table->{max} ) {
+		return $text + 0;
+		}
+
+	my $name = uc $text;
+	return $table->{number_of}{$name} if exists $table->{number_of}{$name};
+	return;
 	}
 
 # The system's signals, from what this perl knows about them in
 # %Config, arranged the way FreeBSD's kill and its libc str2sig and
 # sig2str see them. A caller can pass its own SIG_NAME and SIG_NUM
-# strings, in the format of %Config, to try another system's signals.
+# strings, in the format of %Config, and an OS name like $^O, to try
+# another system's signals.
 #
 #   canonical  number => name, for the listed numbers
 #   number_of  uppercase name => number, for the listed names
@@ -131,9 +193,10 @@ sub getsigs {
 # that perl made up for a number without one, and not in the realtime
 # range. That's FreeBSD's sys_signame.
 sub signal_table {
-	my( $class, $sig_name, $sig_num ) = @_;
+	my( $class, $sig_name, $sig_num, $os ) = @_;
 	$sig_name = $Config{sig_name} unless defined $sig_name;
 	$sig_num  = $Config{sig_num}  unless defined $sig_num;
+	$os       = $^O               unless defined $os;
 
 	my @names = split ' ', $sig_name;
 	my @nums  = split ' ', $sig_num;
@@ -159,6 +222,12 @@ sub signal_table {
 
 	my %canonical = map { $_ => $first_name{$_} } @listed;
 	my %number_of = map { uc $first_name{$_} => $_ } @listed;
+
+	# On Windows, %Config makes QUIT the name for 21 and BREAK an alias,
+	# but Perl's kill turns 21 into a console Ctrl-Break event, so take
+	# BREAK as a name there too. It isn't listed.
+	$number_of{BREAK} = $first_number{BREAK}
+		if $os eq 'MSWin32' and defined $first_number{BREAK};
 
 	return {
 		canonical => \%canonical,

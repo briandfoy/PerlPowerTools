@@ -256,11 +256,12 @@ Follow bin/bc:
 
 ### Option processing
 
-Parse by hand, the way kill.c does, rather than with Getopt::Long or
-Getopt::Std. This departs from PROGRAMMING_STYLE.md on purpose. `-HUP`
-and `-9` aren't options getopt can describe, so Getopt would bundle or
-reject them. BSD kill doesn't use getopt either, and the BSD rules
-(look only at the first argument, skip one `--`) are a dozen lines.
+**Decided:** use Getopt::Long, as PROGRAMMING_STYLE.md says. `-HUP`
+and `-9` aren't options getopt can describe, so special-case code
+handles any first argument that starts with one `-` and isn't `-l` or
+`-s`. Getopt gets a first `-l` or `-s`, and each option's handler stops
+it with `die "!FINISH"`, so it reads only one option, as kill.c does.
+The FreeBSD messages and exit statuses stay the same.
 
 ### Subroutines
 
@@ -438,6 +439,9 @@ passing. The rest stay TODO until their step.
 2. **Windows names.** `%Config` makes QUIT the name for 21 and BREAK an
    alias, so `-BREAK` would be an unknown signal. Should Windows accept
    BREAK anyway?
+   **Decided:** yes, on MSWin32 only. There BREAK is a name for 21,
+   which Perl's kill turns into a console Ctrl-Break event. `-l`
+   doesn't list it. Everywhere else the FreeBSD rule holds.
 3. **Windows errors.** Every failure is EINVAL. `Win32::GetLastError`
    is core since 5.8.4. After a failed `kill`, it may hold
    `OpenProcess`'s error (87 for no such process, 5 for access denied),
