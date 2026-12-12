@@ -1,0 +1,5 @@
+FreeBSD www566.pair.com 14.4-RELEASE-p14 FreeBSD 14.4-RELEASE-p14 releng/14.4-n273847-e827cf55582a GENERIC amd64
+freebsd-version: 14.4-RELEASE-p14
+factor: /usr/bin/factor
+libcrypto: yes
+generated: 2026-12-12T01:16:49Z

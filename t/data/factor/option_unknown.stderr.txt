@@ -1,0 +1,2 @@
+factor: illegal option -- x
+usage: factor [-h] [value ...]
