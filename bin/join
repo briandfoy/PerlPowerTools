@@ -115,8 +115,11 @@ while (@buf1 && @buf2) {
   } until $eof2 || ($buf1[0]->[$j1] cmp $buf2[-1]->[$j2]);
 
   if ($print_pairables) {
-    for (my $left = 0; $left < @buf1 - 1; $left++) {
-      for (my $right = 0; $right < @buf2 - 1; $right++) {
+    # When EOF, include all elements; otherwise exclude last (different key)
+    my $end1 = $eof1 ? @buf1 : @buf1 - 1;
+    my $end2 = $eof2 ? @buf2 : @buf2 - 1;
+    for (my $left = 0; $left < $end1; $left++) {
+      for (my $right = 0; $right < $end2; $right++) {
 	print_joined_lines($buf1[$left], $buf2[$right]);
       }
     }
@@ -165,7 +168,6 @@ sub get_a_line {
     }
     push @{ $aref }, [ @parts ];
   }
-  else { push @$aref, undef }
   return $not_eof;
 }
 
