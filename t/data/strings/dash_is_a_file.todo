@@ -1,0 +1,1 @@
+bin/strings stops at the first file it cannot open instead of going on to the rest, and its message differs

@@ -1,0 +1,1 @@
+bin/strings rejects a -t value longer than one character, but elftoolchain uses only the first character

@@ -1,0 +1,4 @@
+-t
+x
+-o
+t/data/strings/input/mixed.bin

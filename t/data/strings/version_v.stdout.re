@@ -1,0 +1,1 @@
+\Astrings \(.+\)\n\z

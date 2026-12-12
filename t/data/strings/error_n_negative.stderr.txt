@@ -1,0 +1,1 @@
+strings: option -n should specify a positive decimal integer.

@@ -1,0 +1,1 @@
+bin/strings -f puts no space after the colon, and it calls standard input <stdin>, not {standard input}

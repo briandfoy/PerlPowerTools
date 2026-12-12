@@ -1,0 +1,1 @@
+bin/strings has its own message for a bad -n value and exits 1, but elftoolchain exits 64
