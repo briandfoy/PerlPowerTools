@@ -293,10 +293,183 @@ sub handle_file {
 		}
 	binmode $fh;
 
-	$self->find_strings( $fh, $name );
+	my $status = $self->handle_elf( $fh, $name );
 	close $fh;
 
+	return $status;
+	}
+
+# Like strings.c's handle_elf: without -a, scan only the sections of
+# an ELF file that take up memory at run time and have bytes in the
+# file. Scan anything else, including an ELF core file with no
+# sections, whole. strings.c scans a whole file up to its size, which
+# for a regular file is the same as scanning to the end.
+sub handle_elf {
+	my( $self, $fh, $name ) = @_;
+
+	return $self->find_strings( $fh, $name, 0, 0 ) if $self->{scan_all};
+
+	my( $kind, @sections ) = $self->elf_sections($fh);
+
+	if( $kind eq 'binary' ) {
+		return $self->find_strings( $fh, $name, 0, 0 );
+		}
+	elsif( $kind eq 'error' ) {
+		$self->warnx( "$name: ELF file could not be processed" );
+		return EX_FAILURE;
+		}
+
+	foreach my $section ( @sections ) {
+		$self->find_strings( $fh, $name, @$section );
+		}
+
 	return EX_SUCCESS;
+	}
+
+use constant EI_NIDENT     => 16;
+use constant ELFCLASS32    => 1;
+use constant ELFCLASS64    => 2;
+use constant ELFDATA2LSB   => 1;
+use constant ELFDATA2MSB   => 2;
+use constant EV_CURRENT    => 1;
+use constant ET_CORE       => 4;
+use constant SHT_NULL      => 0;
+use constant SHT_NOBITS    => 8;
+use constant SHF_ALLOC     => 2;
+use constant SHN_LORESERVE => 0xff00;
+use constant SHN_XINDEX    => 0xffff;
+use constant PN_XNUM       => 0xffff;
+
+# Decide what strings.c would do with the file, with the checks that
+# elftoolchain's libelf makes in elf_begin, gelf_getehdr, and
+# elf_nextscn. Returns 'binary' to scan the whole file, 'error' if
+# it's an ELF file that libelf can't read the header of, or
+# 'sections' and the offset and size of each section to scan. If
+# libelf can't load the section headers, there are no sections, and
+# strings prints nothing for the file.
+sub elf_sections {
+	my( $self, $fh ) = @_;
+
+	# libelf reads the whole file. That's possible here only for a
+	# plain file, so anything else is scanned whole.
+	my $raw_size = -s $fh;
+	return 'binary' unless -f _ and $raw_size and $raw_size > EI_NIDENT;
+
+	my $ident = _read_at( $fh, 0, EI_NIDENT );
+	return 'binary' unless defined $ident and substr( $ident, 0, 4 ) eq "\x7fELF";
+
+	my( $class, $data, $version ) = unpack 'x4 C C C', $ident;
+	return 'binary' if $version > EV_CURRENT;
+	return 'binary' unless $class == ELFCLASS32 or $class == ELFCLASS64;
+	return 'binary' unless $data == ELFDATA2LSB or $data == ELFDATA2MSB;
+
+	# It's ELF now, so problems with the header are errors.
+	return 'error' unless $version == EV_CURRENT;
+
+	my $is_64      = $class == ELFCLASS64;
+	my $big_endian = $data == ELFDATA2MSB;
+	my $word       = $is_64 ? 8 : 4;
+	my $ehdr_size  = $is_64 ? 64 : 52;
+	my $shdr_size  = $is_64 ? 64 : 40;
+
+	return 'error' if $raw_size < $ehdr_size;
+	my $ehdr = _read_at( $fh, EI_NIDENT, $ehdr_size - EI_NIDENT );
+	return 'error' unless defined $ehdr and length $ehdr == $ehdr_size - EI_NIDENT;
+
+	my( $type, $machine, $e_version, $entry, $phoff, $shoff, $flags,
+		$ehsize, $phentsize, $phnum, $shentsize, $shnum, $shstrndx )
+		= _unpack_fields( $big_endian, $ehdr, 2, 2, 4, $word, $word, $word, 4, 2, 2, 2, 2, 2, 2 );
+
+	return 'error' if $shnum >= SHN_LORESERVE;
+	return 'error' if $shoff == 0
+		and ( $shnum != 0 or $phnum == PN_XNUM or $shstrndx == SHN_XINDEX );
+
+	# Extended numbering puts the number of sections in section 0.
+	my $section_count = $shnum;
+	if( ( $shnum == 0 and $shoff != 0 ) or $phnum == PN_XNUM or $shstrndx == SHN_XINDEX ) {
+		return 'error' if $raw_size < $shoff + $shdr_size;
+		my( $sh_type, $sh_size ) = _section_header( $fh, $big_endian, $is_64, $shoff );
+		return 'error' unless defined $sh_type and $sh_type == SHT_NULL;
+		$section_count = $sh_size;
+		}
+
+	return 'binary' if $shnum == 0 and $type == ET_CORE;
+
+	return 'sections' if $shoff > $raw_size
+		or $shentsize != $shdr_size
+		or $shdr_size * $section_count > $raw_size - $shoff;
+
+	# Like elf_nextscn, start after section 0.
+	my @sections;
+	foreach my $index ( 1 .. $section_count - 1 ) {
+		my( $sh_type, $sh_size, $sh_offset, $sh_alloc )
+			= _section_header( $fh, $big_endian, $is_64, $shoff + $index * $shdr_size );
+		next unless defined $sh_type;
+		push @sections, [ $sh_offset, $sh_size ]
+			if $sh_type != SHT_NOBITS and $sh_alloc;
+		}
+
+	return( 'sections', @sections );
+	}
+
+# The type, size, offset, and whether SHF_ALLOC is set, for the
+# section header at OFFSET. Only the low word of a 64-bit sh_flags
+# matters, so look at it alone, even on a Perl without 64-bit
+# integers.
+sub _section_header {
+	my( $fh, $big_endian, $is_64, $offset ) = @_;
+
+	my $bytes = _read_at( $fh, $offset, $is_64 ? 64 : 40 );
+	return unless defined $bytes;
+
+	my( $sh_type, $sh_flags, $sh_offset, $sh_size );
+	if( $is_64 ) {
+		my( $flags_first, $flags_second );
+		( undef, $sh_type, $flags_first, $flags_second, undef, $sh_offset, $sh_size )
+			= _unpack_fields( $big_endian, $bytes, 4, 4, 4, 4, 8, 8, 8 );
+		$sh_flags = $big_endian ? $flags_second : $flags_first;
+		}
+	else {
+		( undef, $sh_type, $sh_flags, undef, $sh_offset, $sh_size )
+			= _unpack_fields( $big_endian, $bytes, 4, 4, 4, 4, 4, 4 );
+		}
+
+	return( $sh_type, $sh_size, $sh_offset, ( $sh_flags & SHF_ALLOC ) ? 1 : 0 );
+	}
+
+# Unsigned integers of the given sizes in bytes, in either byte
+# order. Perl v5.8 has no < and > modifiers for unpack, and might not
+# have 64-bit integers, so an 8-byte field is two 4-byte halves.
+sub _unpack_fields {
+	my( $big_endian, $bytes, @sizes ) = @_;
+
+	my %letter = $big_endian
+		? ( 2 => 'n', 4 => 'N', 8 => 'N N' )
+		: ( 2 => 'v', 4 => 'V', 8 => 'V V' );
+	my @raw = unpack join( ' ', map { $letter{$_} } @sizes ), $bytes;
+
+	my @values;
+	foreach my $size ( @sizes ) {
+		if( $size == 8 ) {
+			my( $first, $second ) = splice @raw, 0, 2;
+			my( $high, $low ) = $big_endian ? ( $first, $second ) : ( $second, $first );
+			push @values, $high * 4294967296 + $low;
+			}
+		else {
+			push @values, shift @raw;
+			}
+		}
+
+	return @values;
+	}
+
+# LENGTH bytes at OFFSET, or undef if they aren't all there.
+sub _read_at {
+	my( $fh, $offset, $length ) = @_;
+	seek $fh, $offset, 0 or return;
+	my $read = read $fh, my( $bytes ), $length;
+	return unless defined $read and $read == $length;
+	return $bytes;
 	}
 
 # The scanner from elftoolchain's strings.c. It reads min_length
@@ -305,8 +478,18 @@ sub handle_file {
 # candidate prints, along with every printable unit after it, and
 # then a newline. The unit that ends a string is used up but not
 # printed. Input that ends before a candidate is full prints nothing.
+#
+# A SIZE that isn't 0 is a section from OFFSET. Like strings.c, a
+# candidate may read past the section's end but prints only if it
+# fits in the section, and a string stops at the section's end.
 sub find_strings {
-	my( $self, $fh, $name ) = @_;
+	my( $self, $fh, $name, $section_offset, $section_size ) = @_;
+	$section_offset = 0 unless defined $section_offset;
+	$section_size   = 0 unless defined $section_size;
+
+	# Standard input might not seek, and that's fine at offset 0.
+	seek $fh, $section_offset, 0;
+	my $end = $section_offset + $section_size;
 
 	my $size = $self->{unit_size};
 
@@ -324,9 +507,10 @@ sub find_strings {
 		template => $template,
 		};
 
-	my $offset = 0;
+	my $offset = $section_offset;
 
 	CANDIDATE: while( 1 ) {
+		last if $end and $offset >= $end;
 		my $start = $offset;
 		my $candidate = '';
 
@@ -337,9 +521,11 @@ sub find_strings {
 			next CANDIDATE unless $unit->[1];
 			$candidate .= $unit->[0];
 			}
+		next CANDIDATE if $end and $offset > $end;
 
 		my $string = $candidate;
 		while( 1 ) {
+			last if $end and $offset >= $end;
 			my $unit = $self->next_unit($reader);
 			last unless defined $unit;
 			$offset += $size;

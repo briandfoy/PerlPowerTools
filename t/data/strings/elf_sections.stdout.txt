@@ -1,0 +1,3 @@
+text in alloc
+cut off he
+z rodata
