@@ -61,6 +61,15 @@ foreach my $args_file ( @cases ) {
 
 		my $root = tempdir( CLEANUP => 1 );
 		my $tree = make_tree( catdir( $root, 'tree' ) );
+
+		# A symlink's own mode depends on the system: macOS, where the
+		# expected output came from, makes it 0755, and Linux 0777. tar
+		# archives whatever lstat says, so expect that.
+		if( my @link_stat = lstat catfile( $tree, 'link' ) ) {
+			my $link_mode = sprintf '%04o', $link_stat[2] & 07777;
+			s/( type=2 mode=)\d+/$1$link_mode/ foreach @archive_dump;
+			}
+
 		my %placeholders = ( ROOT => $root );
 		my @args = map { expand( $_, \%placeholders ) } lines($args_file);
 
