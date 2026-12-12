@@ -93,6 +93,8 @@ sub _run {
 #
 # Like FreeBSD, only the first argument can be an option, so -l and -s
 # can't be combined, and anything after the option is an argument.
+# After any signal option, one argument that starts with -- is skipped,
+# which is how to give a negative process group ID.
 sub process_arguments {
 	my( $self, @args ) = @_;
 	my %options;
@@ -103,31 +105,35 @@ sub process_arguments {
 	# -l or -s names a signal, even a lone -.
 	if( $args[0] =~ m/\A-(?!-)/ and $args[0] ne '-l' and $args[0] ne '-s' ) {
 		$options{signal} = substr shift(@args), 1;
-		return ( \%options, @args );
+		}
+	elsif( $args[0] eq '-l' or $args[0] eq '-s' ) {
+		# Each option stops Getopt, so it reads only the first one. With
+		# pass_through, a -s with no argument stays in @ARGV rather than
+		# making Getopt warn, so kill can say what BSD says.
+		require Getopt::Long;
+		my $parser = Getopt::Long::Parser->new(
+			config => [ qw(no_ignore_case require_order no_auto_abbrev pass_through) ],
+			);
+		{
+		local @ARGV = @args;
+		$parser->getoptions(
+			'l'   => sub { $options{list} = 1; die "!FINISH" },
+			's=s' => sub { $options{signal} = $_[1]; die "!FINISH" },
+			);
+		@args = @ARGV;
 		}
 
-	return ( \%options, @args ) unless $args[0] eq '-l' or $args[0] eq '-s';
-
-	# Each option stops Getopt, so it reads only the first one. With
-	# pass_through, a -s with no argument stays in @ARGV rather than
-	# making Getopt warn, so kill can say what BSD says.
-	require Getopt::Long;
-	my $parser = Getopt::Long::Parser->new(
-		config => [ qw(no_ignore_case require_order no_auto_abbrev pass_through) ],
-		);
-	{
-	local @ARGV = @args;
-	$parser->getoptions(
-		'l'   => sub { $options{list} = 1; die "!FINISH" },
-		's=s' => sub { $options{signal} = $_[1]; die "!FINISH" },
-		);
-	@args = @ARGV;
-	}
-
-	if( ! $options{list} and ! defined $options{signal} ) {
-		$options{missing} = 's';
-		shift @args;
+		if( ! $options{list} and ! defined $options{signal} ) {
+			$options{missing} = 's';
+			shift @args;
+			}
 		}
+
+	return ( \%options, @args ) if $options{list} or $options{missing};
+
+	# kill.c compares only the first two characters, so --foo is
+	# skipped too.
+	shift @args if @args and $args[0] =~ m/\A--/;
 
 	return ( \%options, @args );
 	}
