@@ -1,1 +1,0 @@
-no process ID dies with "No PIDs specified." and exit 255 instead of usage and exit 2
