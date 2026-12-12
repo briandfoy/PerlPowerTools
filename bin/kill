@@ -26,6 +26,11 @@ use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 use constant EX_USAGE   => 2;
 
+# The range of a pid_t, which is 32 bits on FreeBSD, macOS, Linux, and
+# Windows. %Config doesn't say.
+use constant PID_MIN => -2147483648;
+use constant PID_MAX =>  2147483647;
+
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
 sub run {
@@ -71,19 +76,7 @@ sub _run {
 
 	return $self->usage unless @args;
 
-	my $status = EX_SUCCESS;
-	foreach my $arg ( @args ) {
-		unless( $arg =~ m/\A-?[0-9]+\z/ ) {
-			$self->error( "failed to parse argument '$arg'" );
-			return EX_FAILURE;
-			}
-		unless( kill $signal, $arg ) {
-			$self->error( "$arg: $!" );
-			$status = EX_FAILURE;
-			}
-		}
-
-	return $status;
+	return $self->send_signals( $signal, @args );
 	}
 
 # Turn the command line into options and the arguments after them.
@@ -287,6 +280,43 @@ sub list_signals {
 	return $self->unknown_signal($arg) unless defined $text;
 	$self->output( "$text\n" );
 	return EX_SUCCESS;
+	}
+
+# Send SIGNAL, a number, to each process ID. Like FreeBSD, an illegal
+# process ID stops kill right away, after the ones before it got the
+# signal, but a failed kill(2) doesn't, so the status is 1 if any
+# failed. Perl's kill gets the number and never a name, so Perl's own
+# name parsing doesn't matter, and a negative signal, which would make
+# Perl signal a process group (or a process tree on Windows), never
+# comes up.
+sub send_signals {
+	my( $self, $signal, @args ) = @_;
+
+	my $status = EX_SUCCESS;
+	foreach my $arg ( @args ) {
+		my $pid = $self->parse_pid($arg);
+		unless( defined $pid ) {
+			$self->error( "illegal process id: $arg" );
+			return EX_USAGE;
+			}
+		next if kill $signal, $pid;
+		$self->error( "$arg: $!" );
+		$status = EX_FAILURE;
+		}
+
+	return $status;
+	}
+
+# The process ID in ARG, read the way kill.c reads it with strtol(3),
+# or nothing if it's illegal. Leading white space and a sign are fine,
+# but there must be digits, nothing may follow them, and the number
+# must fit in a pid_t.
+sub parse_pid {
+	my( $self, $arg ) = @_;
+	return unless $arg =~ m/\A[ \t\n\x0B\f\r]*([+-]?[0-9]+)\z/;
+	my $pid = $1 + 0;
+	return unless $pid >= PID_MIN and $pid <= PID_MAX;
+	return int $pid;
 	}
 
 # FreeBSD's sig2str: the text for signal NUMBER, or nothing if there
