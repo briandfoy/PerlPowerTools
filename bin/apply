@@ -216,7 +216,7 @@ I<apply> does not honor the users C<$SHELL> environment variable.
 
 =head1 AUTHOR
 
-The Perl implementation of I<apply> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

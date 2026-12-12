@@ -185,7 +185,7 @@ I<chgrp> uses C<File::Find> to recurse.
 
 =head1 AUTHOR
 
-The Perl implementation of I<chgrp> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

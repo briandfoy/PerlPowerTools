@@ -373,8 +373,7 @@ This implementation of B<col> has no known bugs.
 
 =head1 AUTHOR
 
-This implementation of B<col> in Perl was written by Ronald J Kimball,
-I<rjk-perl@tamias.net>
+Ronald J Kimball C<< <rjk-perl@tamias.net> >>
 
 =head1 COPYRIGHT and LICENSE
 

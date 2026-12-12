@@ -178,8 +178,9 @@ http://cm.bell-labs.com/cm/cs/awkbook/index.html page.
 
 =head1 AUTHOR
 
-This front-end written by Tom Christiansen, I<tchrist@perl.com>.
-The I<a2p> translator was written by Larry Wall, I<larry@wall.org>,
+Tom Christiansen C<< <tchrist@perl.com> >>
+
+The I<a2p> translator was written by Larry Wall C<< <larry@wall.org> >>,
 author of Perl.
 
 =head1 COPYRIGHT and LICENSE
