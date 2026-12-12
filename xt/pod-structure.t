@@ -23,9 +23,19 @@ For each program in F<bin/>, this checks that:
 
 =item * the C<=head1> sections follow the template order
 
+=item * the AUTHOR section has at least one paragraph, has no
+indented (verbatim) paragraphs, and writes every email address as
+C<< CE<lt>E<lt> E<lt>addressE<gt> E<gt>E<gt> >>
+
+=item * a SEE ALSO section, if there is one, is a single C<=over>
+bullet list
+
 =back
 
-The template is in F<docs/plans/2026-12-11-consistent-pod.md>.
+The template is C<@template> below: the required sections are
+C<@required>, and any other section must be in C<@template> and
+appear in that order.
+
 Programs in C<@excluded> are skipped completely. Programs in C<%todo>
 don't pass a check yet; their failures are TODO tests until they are
 fixed and removed from the list.
@@ -44,7 +54,7 @@ my @template = (
 	'DIAGNOSTICS', 'STANDARDS', 'NOTES', 'NOTES FOR PATCH SENDERS',
 	'CAVEATS', 'COMPATIBILITY', 'PORTABILITY', 'RESTRICTIONS',
 	'BUGS', 'TODO', 'SEE ALSO', 'FURTHER READING', 'HISTORY',
-	'ACKNOWLEDGEMENTS', 'THANKS', 'TYPIST', 'VERSION',
+	'ACKNOWLEDGEMENTS', 'THANKS', 'TYPIST',
 	'AUTHOR', 'COPYRIGHT and LICENSE',
 	);
 my %position = map { $template[$_] => $_ } 0 .. $#template;
@@ -53,21 +63,36 @@ my @excluded = qw(
 	arch dc id kill mimedecode strings sum tar tty whois xargs
 	factor
 	perldoc perlpowertools
-	ar.bak
 	);
 my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
-	# These wait on license decisions; see the plan's decision 10.
-	# ppt's metadata license is empty.
+	# These have no COPYRIGHT and LICENSE section yet because their
+	# license hasn't been settled. ppt's metadata license is empty.
 	required => [qw(
 		fmt fold ppt sort test
 	)],
 	allowed  => [qw(
+		sort
 	)],
 	name     => [qw(
 	)],
 	order    => [qw(
+	)],
+	author   => [qw(
+		apply arithmetic awk banner basename bc cal cat chgrp ching
+		chmod chown cmp col colrm comm cp cut date du echo env expand
+		expr false find fish fortune from glob hangman head install join
+		ln lock look ls mail maze mkdir moo morse nl od par paste patch
+		pig ping pom ppt pr primes printenv printf pwd rain random rev rm
+		rmdir robots shar sleep spell split tac tail tee touch tr true
+		tsort uname unexpand uniq unpar unshar uuencode wc what which
+		whoami words wump yes
+	)],
+	see_also => [qw(
+		asa awk ching clear colrm deroff find fold install join look
+		mkfifo od par patch pom printf shar sort spell split tail test
+		tsort uname uniq unpar unshar wc whoami
 	)],
 	);
 my %is_todo = map {
@@ -78,6 +103,7 @@ my %is_todo = map {
 foreach my $file ( sort glob 'bin/*' ) {
 	my $program = basename( $file );
 	next if $excluded{$program};
+	next if $program =~ m/\.bak\z/;  # stray local backups, not programs
 	subtest $program => sub { check_program( $file, $program ) };
 	}
 
@@ -86,7 +112,7 @@ done_testing();
 sub check_program {
 	my( $file, $program ) = @_;
 
-	my( $headings, $name ) = read_pod( $file );
+	my( $headings, $name, $sections ) = read_pod( $file );
 
 	{
 	local $TODO = todo_for( required => $program );
@@ -115,6 +141,48 @@ sub check_program {
 	is_deeply( \@known, \@sorted,
 		"$program: =head1 sections follow the template order" );
 	}
+
+	{
+	local $TODO = todo_for( author => $program );
+	my @problems = author_problems( $sections->{'AUTHOR'} );
+	is_deeply( \@problems, [],
+		"$program: AUTHOR is formatted as Name C<< <EMAIL> >>" );
+	}
+
+	if( exists $sections->{'SEE ALSO'} ) {
+		local $TODO = todo_for( see_also => $program );
+		my @types = map { $_->[0] } @{ $sections->{'SEE ALSO'} };
+		is_deeply( \@types, ['over-bullet'],
+			"$program: SEE ALSO is a single bullet list" );
+		}
+	}
+
+# Return a list of problems with an AUTHOR section's nodes, or the empty
+# list if there are none.
+sub author_problems {
+	my( $nodes ) = @_;
+	return 'no AUTHOR section' unless defined $nodes;
+	return 'AUTHOR has no paragraphs' unless @$nodes;
+
+	my @problems;
+	foreach my $node ( @$nodes ) {
+		push @problems, 'AUTHOR has an indented paragraph'
+			if $node->[0] eq 'Verbatim';
+		my $text = without_formatted_addresses( $node );
+		push @problems, "unformatted address <$1>"
+			while $text =~ m/([\w.+-]+\@[\w-]+(?:\.[\w-]+)+)/g;
+		}
+
+	return @problems;
+	}
+
+# Flatten a node to text, leaving out every C<< <address> >>.
+sub without_formatted_addresses {
+	my( $node ) = @_;
+	return $node unless ref $node;
+	return '' if $node->[0] eq 'C'
+		and flatten( $node ) =~ m/\A<[^<>\s]+\@[^<>\s]+>\z/;
+	join '', map { without_formatted_addresses( $_ ) } @$node[ 2 .. $#$node ];
 	}
 
 sub todo_for {
@@ -128,17 +196,21 @@ sub read_pod {
 	my $root  = Pod::Simple::SimpleTree->new->parse_file( $file )->root;
 	my @nodes = @$root[ 2 .. $#$root ];
 
-	my( @headings, $name );
+	my( @headings, $name, %sections, $current );
 	foreach my $i ( 0 .. $#nodes ) {
-		next unless $nodes[$i][0] eq 'head1';
+		unless( $nodes[$i][0] eq 'head1' ) {
+			push @$current, $nodes[$i] if defined $current;
+			next;
+			}
 		my $heading = flatten( $nodes[$i] );
 		push @headings, $heading;
+		$current = exists $sections{$heading} ? undef : ( $sections{$heading} = [] );
 		if( $heading eq 'NAME' and ! defined $name and $i < $#nodes ) {
 			$name = flatten( $nodes[$i + 1] );
 			}
 		}
 
-	return ( \@headings, $name );
+	return ( \@headings, $name, \%sections );
 	}
 
 sub flatten {
