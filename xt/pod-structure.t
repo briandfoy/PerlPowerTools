@@ -59,7 +59,7 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	required => [qw(
-		comm fmt fold from glob ppt rot13 sort test uuencode wump
+		fmt fold glob ppt rot13 sort test wump
 	)],
 	allowed  => [qw(
 	)],

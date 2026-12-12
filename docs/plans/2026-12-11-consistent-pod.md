@@ -139,3 +139,5 @@ message line under 70 characters.
    Pod says Artistic License, their metadata says perl) and of `test`
    (its comment says "the same terms as PPT itself"). They stay on
    the TODO list until settled.
+11. Task 4 also adds a short DESCRIPTION, written from the code, to
+   `from`, `comm` and `uuencode`, which had only NAME.

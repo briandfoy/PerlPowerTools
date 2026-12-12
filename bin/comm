@@ -103,6 +103,17 @@ __END__
 
 comm - select or reject lines common to two files
 
+=head1 SYNOPSIS
+
+    comm [-123] file1 file2
+
+=head1 DESCRIPTION
+
+B<comm> reads two sorted files and prints three columns: lines only in
+FILE1, lines only in FILE2, and lines in both. Either file, but not
+both, may be C<-> for standard input. B<-1>, B<-2> and B<-3> suppress
+the matching column.
+
 =head1 AUTHOR
 
 Mark-Jason Dominus, mjd-perl-comm@plover.comm

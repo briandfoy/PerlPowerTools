@@ -93,6 +93,18 @@ sub encode {
 
 uuencode - encode a binary file
 
+=head1 SYNOPSIS
+
+    uuencode [file] name
+    uuencode -p file ...
+
+=head1 DESCRIPTION
+
+B<uuencode> writes FILE, or standard input if there is no FILE, to
+standard output as printable text, with a C<begin> line giving the
+file's mode and the NAME to use when it is decoded. With B<-p>, it
+encodes each FILE under its own name.
+
 =head1 AUTHOR
 
 Tom Christiansen, tchrist@perl.com
