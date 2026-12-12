@@ -25,6 +25,14 @@ use constant EX_NOHOST   => 68;
 use constant EX_SOFTWARE => 70;
 use constant EX_OSERR    => 71;
 
+# FreeBSD connects to the "whois" service. If the services file
+# doesn't have it, use its port.
+use constant DEFAULT_PORT        => 'whois';
+use constant DEFAULT_PORT_NUMBER => 43;
+
+# -c TLD picks TLD.whois-servers.net
+use constant QNICHOST_TAIL => '.whois-servers.net';
+
 # The option letters that pick a server, and the servers they pick
 our %OPTION_HOST = (
 	a => 'whois.arin.net',      A => 'whois.apnic.net',
@@ -64,7 +72,135 @@ sub _run {
 	return $self->usage unless $options and @names;
 	$self->{options} = $options;
 
-	die $self->_error( EX_SOFTWARE, 'lookups are not implemented yet' );
+	# print the server's CRLF as it is, even on Windows
+	binmode $self->output_fh;
+
+	my $port = defined $options->{port} ? $options->{port} : DEFAULT_PORT;
+
+	# whois stops at the first error, so a failed name stops the rest
+	foreach my $name ( @names ) {
+		my $host = $self->server_for($name);
+		die $self->_error( EX_SOFTWARE, 'no default whois server' )
+			unless defined $host;
+		$self->whois( $name, $host, $port );
+		}
+
+	return EX_SUCCESS;
+	}
+
+# The server for NAME: -c, then an option that picks a server.
+sub server_for {
+	my( $self, $name ) = @_;
+	my $options = $self->{options};
+
+	return $options->{country} . QNICHOST_TAIL if defined $options->{country};
+	return $options->{host} if defined $options->{host};
+	return;
+	}
+
+# One lookup: send QUERY to HOST and print the answer.
+sub whois {
+	my( $self, $query, $host, $port ) = @_;
+
+	my( $fh ) = $self->open_connection( $host, $port );
+	print {$fh} "$query\r\n";
+
+	local $/ = "\n";
+	while( defined( my $line = readline $fh ) ) {
+		$self->output($line);
+		}
+	close $fh;
+
+	return;
+	}
+
+# Resolve HOST and PORT and connect to the first address that takes
+# the connection. This returns the socket and HOST's canonical name.
+# Like FreeBSD, a name that doesn't resolve is EX_NOHOST, with the
+# text of FreeBSD's gai_strerror, and a failed connection is always
+# EX_OSERR with ETIMEDOUT, even when it was refused.
+sub open_connection {
+	my( $self, $host, $port ) = @_;
+
+	my $number = $self->port_number($port);
+	die $self->_error( EX_NOHOST, "$host: Service was not recognized for socket type" )
+		unless defined $number;
+
+	my( $socket, $canonical ) = $self->_has_ip
+		? $self->_connect_ip( $host, $number )
+		: $self->_connect_inet( $host, $number );
+
+	unless( $socket ) {
+		require Errno;
+		my $text = do { local $! = Errno::ETIMEDOUT(); "$!" };
+		die $self->_error( EX_OSERR, "connect(): $text" );
+		}
+
+	binmode $socket;
+	return( $socket, $canonical );
+	}
+
+# IO::Socket::IP, which can use IPv6, is core since v5.20. Older
+# perls use IO::Socket::INET, which is IPv4 only.
+sub _has_ip {
+	return eval {
+		require IO::Socket::IP;
+		require Socket;
+		Socket->can('getaddrinfo');
+		} ? 1 : 0;
+	}
+
+sub _connect_ip {
+	my( $self, $host, $number ) = @_;
+
+	my( $error, @addresses ) = Socket::getaddrinfo( $host, $number, {
+		socktype => Socket::SOCK_STREAM(),
+		flags    => Socket::AI_CANONNAME(),
+		} );
+	die $self->_error( EX_NOHOST, "$host: Name does not resolve" )
+		if $error or ! @addresses;
+
+	# some getaddrinfos have no canonical name for a numeric host,
+	# but FreeBSD's uses the numeric string
+	my $canonical = defined $addresses[0]{canonname} ? $addresses[0]{canonname} : $host;
+
+	my $socket = IO::Socket::IP->new( PeerAddrInfo => \@addresses );
+	return( $socket, $canonical );
+	}
+
+sub _connect_inet {
+	my( $self, $host, $number ) = @_;
+	require IO::Socket::INET;
+
+	my( $name, undef, undef, undef, @addresses ) = gethostbyname $host;
+	die $self->_error( EX_NOHOST, "$host: Name does not resolve" )
+		unless @addresses;
+
+	foreach my $address ( @addresses ) {
+		my $socket = IO::Socket::INET->new(
+			PeerAddr => Socket::inet_ntoa($address),
+			PeerPort => $number,
+			Proto    => 'tcp',
+			) or next;
+		return( $socket, defined $name ? $name : $host );
+		}
+
+	return;
+	}
+
+# PORT is a number or a service name. This returns the number, or
+# nothing if it isn't a port.
+sub port_number {
+	my( $self, $port ) = @_;
+
+	if( $port =~ m/\A[0-9]+\z/ ) {
+		return( ( length $port <= 5 and $port <= 65535 ) ? $port + 0 : () );
+		}
+
+	my $number = getservbyname( $port, 'tcp' );
+	return $number if defined $number;
+	return DEFAULT_PORT_NUMBER if $port eq DEFAULT_PORT;
+	return;
 	}
 
 # Getopt::Std stops at the first argument that isn't an option, as
