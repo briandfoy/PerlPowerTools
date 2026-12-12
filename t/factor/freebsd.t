@@ -8,6 +8,9 @@ require './t/lib/common.pl';
 
 skip_without_test_data();
 
+require './bin/factor';
+require './t/factor/lib/run_status.pl';
+
 # Each NAME.args file in t/data/factor has the command-line arguments
 # for one case, one per line, and an optional NAME.stdin file has its
 # standard input. NAME.stdout.txt, NAME.stderr.txt, and NAME.exit have
@@ -42,7 +45,8 @@ foreach my $args_file ( @cases ) {
 
 		is newlines( $r->{stdout} ), slurp( "$base.stdout.txt" ), 'stdout matches';
 		is newlines( $r->{stderr} ), slurp( "$base.stderr.txt" ), 'stderr matches';
-		is $r->{exit}, ( lines( "$base.exit" ) )[0], 'exit status matches';
+		is $r->{exit}, 0, 'exits 0';
+		is run_status( \@args, $stdin ), ( lines( "$base.exit" ) )[0], "run returns FreeBSD's status";
 		};
 	}
 
