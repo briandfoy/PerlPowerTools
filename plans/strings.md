@@ -214,21 +214,30 @@ Follow `bin/bc`:
 
     exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
-| Subroutine                                   | Job                                                                      |
-| -------------------------------------------- | ------------------------------------------------------------------------ |
-| `run( [\%opts], @args )`                     | Make the object, call `_run` in `eval`, turn errors into a status.       |
-| `new( %args )`                               | Defaults: `min_length => 0`, encoding `s`, unit size 1, output handles.  |
-| `_run( @args )`                              | Process arguments, then each file or stdin. Return the worst status.     |
-| `process_arguments( @args )`                 | A getopt_long work-alike: bundling, permuting, long prefixes, messages.  |
-| `set_option( $char, $value )`                | One `case` of strings.c's switch, including the digit accumulation.      |
-| `usage()`                                    | Print the usage text, return `EX_FAILURE`.                               |
-| `version()`                                  | Print `strings (VERSION)`, return `EX_SUCCESS`.                          |
-| `warnx( $message )`                          | Print `strings: MESSAGE` to the error handle.                            |
-| `handle_file( $name )`                       | Open with `binmode`, report failures, choose ELF or whole-file scanning. |
-| `elf_sections( $fh )`                        | (Later step) the offset and size of each section to scan, or nothing.    |
-| `find_strings( $fh, $name, $offset, $size )` | The two-loop scanner from strings.c, reading in blocks.                  |
-| `next_unit( ... )`                           | One character in the current encoding, with whether it's printable.      |
-| `format_offset( $offset )`                   | `%7d `, `%7o `, or `%7x `.                                               |
+| Subroutine                                             | Job                                                                                 |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `run( [\%opts], @args )`                               | Make the object, call `_run` in `eval`, turn errors into a status.                  |
+| `new( %args )`                                         | Defaults: `min_length => 0`, encoding `s`, unit size 1, no radix.                   |
+| `_run( @args )`                                        | Process arguments, then each file or stdin. Return the worst status.                |
+| `process_arguments( @args )`                           | Getopt::Long set up like getopt_long. Return a status, or the files.                |
+| `_getopt_long_message( $warning, $posixly_correct )`   | Turn a Getopt::Long warning into getopt_long's message.                             |
+| `set_option( $char, $value )`                          | One `case` of strings.c's switch, including the digit accumulation.                 |
+| `_strtoimax( $value )`                                 | The leading integer of a `-n` value, as C's `strtoimax` reads it.                   |
+| `usage()`                                              | Print the usage text on stderr, return `EX_FAILURE`.                                |
+| `version()`                                            | Print `strings VERSION (PerlPowerTools on Perl PERL_VERSION)`, return `EX_SUCCESS`. |
+| `warnx( $message )`                                    | Print `strings: MESSAGE` to the error handle.                                       |
+| `input_fh()`, `output_fh()`, `error_fh()`              | A handle from `new`'s arguments, or `STDIN`, `STDOUT`, or `STDERR`.                 |
+| `output( @text )`, `error( @text )`                    | Print to the output or error handle. `error` flushes output first.                  |
+| `handle_file( $name )`                                 | Skip a directory, open with `binmode`, report a failure, call `handle_elf`.         |
+| `handle_elf( $fh, $name )`                             | Scan the whole file, or each ELF section to scan, or report an error.               |
+| `elf_sections( $fh )`                                  | libelf's checks: `binary`, `error`, or `sections` with offsets and sizes.           |
+| `_section_header( $fh, $big_endian, $is_64, $offset )` | The type, size, offset, and `SHF_ALLOC` bit of one section header.                  |
+| `_unpack_fields( $big_endian, $bytes, @sizes )`        | Unsigned 2, 4, or 8 byte fields in either byte order, without Perl 5.10.            |
+| `_read_at( $fh, $offset, $length )`                    | Exactly LENGTH bytes at OFFSET, or undef.                                           |
+| `find_strings( $fh, $name, $offset, $size )`           | The two-loop scanner from strings.c, reading in blocks, within a section.           |
+| `next_unit( $reader )`                                 | One unit in the current encoding, with whether it's printable.                      |
+| `is_printable( $value )`                               | Tab or 0x20 to 0x7E, and also bytes over 127 with `-e S`.                           |
+| `format_prefix( $name, $offset )`                      | `NAME: ` with `-f`, then `%7d `, `%7o `, or `%7x ` with `-o` or `-t`.               |
 
 `process_arguments` uses Getopt::Long (answered question 5). With
 `bundling`, callbacks for `-0` to `-9` accumulate digits in order. Its
