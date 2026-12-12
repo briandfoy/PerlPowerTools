@@ -184,6 +184,10 @@ t/factor/factor.t
 t/false/false.t
 t/find/find.t
 t/glob/glob.t
+t/id/modulino.t
+t/id/process.t
+t/id/usage.t
+t/id/user.t
 t/lib/common.pl
 t/lib/utils.pm
 t/ls/ls.t

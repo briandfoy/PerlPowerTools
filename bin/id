@@ -4,176 +4,561 @@
 
 Name: id
 Description: show user information
-Author: Theo Van Dinter, felicity@kluge.net
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-
-#
-# An implementation of the 'id' utility in Perl.  Written for the Perl Power
-# Tools (PPT) project by Theo Van Dinter (felicity@kluge.net).
-#
-# $Id: id,v 1.2 2004/08/05 14:17:43 cwest Exp $
-#
-
 use strict;
+use warnings;
 
-use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
+ID: {
+package PerlPowerTools::id;
+
+our $VERSION = '0.001';
 
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 
-use vars qw($opt_G $opt_n $opt_u $opt_g $opt_r $opt_a $opt_p);
+# FreeBSD's id exits with 1 for a usage error too
+use constant EX_USAGE   => 1;
 
-my $Program = basename($0);
+# FreeBSD's getopt string for id
+use constant OPTIONS => 'AGMPacdgnprsu';
 
-getopts('Gnugrap') or help();
-if ( ($opt_G + $opt_g + $opt_p + $opt_u) > 1 ) {
-	warn "$Program: Choose only one of -G, -g, -p, or -u\n";
-	help();
-}
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
-my($user,$pw,$uid,$gid,$tp);
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
 
-if ( @ARGV ) { # user specified
-	help() if scalar(@ARGV) > 1;
-	($user,$pw,$uid,$gid) = getpwnam $ARGV[0];
-	if (!defined($uid) && $ARGV[0] =~ m/\A[0-9]+\Z/) {
-		($user,$pw,$uid,$gid) = getpwuid $ARGV[0];
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $@;
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	$self->error( "$self->{program}: $error\n" );
+	return EX_FAILURE;
 	}
-	unless (defined $uid) {
-		warn "$Program: $ARGV[0]: No such user\n";
-		exit EX_FAILURE;
-	}
-}
 
-if ( $opt_u ) { # print uid
-	$tp = defined $uid ? $uid : $opt_r ? $< : $>;
-	$tp = scalar getpwuid $tp || $tp if ( $opt_n );
-}
-elsif ( $opt_g ) { # print gid
-	$tp = defined $gid ? $gid : (split(/\s+/,($opt_r)?$(:$)))[0];
-	$tp = scalar getgrgid $tp || $tp if ( $opt_n );
-}
-elsif ( $opt_p ) { # human-readable form (names when possible, etc.)
-	my($rgid,@rgids);
-	if ( $user ) {
-		$tp.="uid $user\n";
-		$tp.="rgid $gid\n";
-		@rgids=($gid);
-		while ( my($name,$pw,$gid,$members) = getgrent ) {
-			push(@rgids,$gid) if ( grep($_ eq $user,split(/\s+/,$members)) );
+# Any of these arguments replace what id would get from the system:
+#
+#	program         the name in error messages, instead of basename($0)
+#	os              instead of $^O, to act as on Windows with MSWin32
+#	real_uid        instead of $<
+#	effective_uid   instead of $>
+#	real_gid        instead of the first number in $(
+#	effective_gid   instead of the first number in $)
+#	process_groups  an array reference, instead of the rest of $(
+#	login           instead of getlogin()
+#	users           an array reference of passwd hashes (see _passwd),
+#	                instead of the passwd database
+#	groups          an array reference of hashes with name, gid, and
+#	                members (an array reference of user names), instead
+#	                of the group database
+sub new {
+	my( $class, %args ) = @_;
+	require File::Basename;
+	my $self = bless {
+		program => File::Basename::basename($0),
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, @users ) = $self->process_arguments(@args);
+	return $self->usage unless $options;
+	return $self->usage if $self->check_options( $options, @users );
+
+	return $self->windows( $options, @users ) if $self->is_windows;
+
+	# Like FreeBSD, use only the first argument and ignore the rest
+	my $pw = @users ? $self->who( $users[0] ) : undef;
+
+	# Like FreeBSD's main(), the first of these options wins
+	return $self->unsupported('A')            if $options->{A};
+	return $self->unsupported('c')            if $options->{c};
+	return $self->group_id( $pw, $options )   if $options->{g};
+	return $self->user_id( $pw, $options )    if $options->{u};
+	return $self->dir($pw)                    if $options->{d};
+	return $self->group( $pw, $options->{n} ) if $options->{G};
+	return $self->unsupported('M')            if $options->{M};
+	return $self->pline($pw)                  if $options->{P};
+	return $self->pretty($pw)                 if $options->{p};
+	return $self->shell($pw)                  if $options->{s};
+	return $self->id_print($pw);
+	}
+
+# Like getopt(3), options come in bundles that start with "-", and
+# stop at "--", at "-" by itself, and at the first argument that does
+# not start with "-". The first character that is not an option is an
+# error. Getopt::Long can't do this, since it lets a "-" inside a
+# bundle, as in "-u-", go by.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	my %options;
+	while( @args and $args[0] =~ m/\A-./s ) {
+		my $arg = shift @args;
+		last if $arg eq '--';
+
+		foreach my $char ( split //, substr( $arg, 1 ) ) {
+			if( index( OPTIONS, $char ) == -1 ) {
+				$self->error( "$self->{program}: illegal option -- $char\n" );
+				return;
+				}
+			$options{$char} = 1;
+			}
 		}
+
+	return( \%options, @args );
 	}
+
+# FreeBSD's rules for the options, which come before it looks at the
+# user. Returns true if the options are a usage error.
+sub check_options {
+	my( $self, $options, @users ) = @_;
+
+	# These only describe the process
+	return 1 if @users and grep { $options->{$_} } qw(A M c);
+
+	my $combo = grep { $options->{$_} } qw(A G M P g p u);
+	my $count = $combo + grep { $options->{$_} } qw(d s);
+	return 1 if $count > 1;
+
+	# -n and -r only go with one of those
+	return 1 if $combo == 0 and ( $options->{n} or $options->{r} );
+
+	return 0;
+	}
+
+# Like FreeBSD's who(): the user by name, or else by uid if the whole
+# argument is a number as strtol(3) reads it, with optional leading
+# whitespace and a sign.
+sub who {
+	my( $self, $user ) = @_;
+
+	my $pw = $self->user_by_name($user);
+	return $pw if $pw;
+
+	if( $user =~ m/\A[ \t\n\x0B\f\r]*([+-]?[0-9]+)\z/ ) {
+		$pw = $self->user_by_uid( $1 + 0 );
+		return $pw if $pw;
+		}
+
+	die "$user: no such user\n";
+	}
+
+# The default format. Only the process shows euid and egid, and only
+# when they differ from the real ones.
+sub id_print {
+	my( $self, $pw ) = @_;
+
+	my( $uid, $gid, $name, @groups );
+	if( $pw ) {
+		( $uid, $gid, $name ) = @{ $pw }{ qw(uid gid name) };
+		@groups = $self->user_groups($pw);
+		}
 	else {
-		my $login = getlogin;
-		unless ($login) {
-			warn "$Program: getlogin failed\n";
-			exit EX_FAILURE;
+		$uid    = $self->real_uid;
+		$gid    = $self->real_gid;
+		$name   = $self->user_name($uid);
+		@groups = $self->process_groups;
 		}
-		$tp.="login $login\n" if ( $login ne scalar getpwuid $< );
 
-		my($uid) = scalar getpwuid $< || $<;
-		$tp.="uid $uid\n";
+	my $line = "uid=$uid" . _paren($name) . " gid=$gid" . _paren( $self->group_name($gid) );
 
-		my($euid) = scalar getpwuid $> || $>;
-		$tp.="euid $euid\n" if ( $< != $> );
+	unless( $pw ) {
+		my $euid = $self->effective_uid;
+		$line .= " euid=$euid" . _paren( $self->user_name($euid) ) if $euid != $uid;
 
-		($rgid,@rgids)=split(/\s+/,$();
-		my($egid)=split(/\s+/,$));
-		my($nrgid) = scalar getgrgid $rgid || $rgid;
-		my($negid) = scalar getgrgid $egid || $egid;
-		$tp.="rgid $nrgid\n";
-		$tp.="egid $negid\n" if ( $rgid != $egid );
+		my $egid = $self->effective_gid;
+		$line .= " egid=$egid" . _paren( $self->group_name($egid) ) if $egid != $gid;
+		}
+
+	my @unique = _adjacent_unique(@groups);
+	$line .= ' groups=' . join ',', map { $_ . _paren( $self->group_name($_) ) } @unique
+		if @unique;
+
+	$self->output( "$line\n" );
+	return EX_SUCCESS;
 	}
-	my(%done);
-	foreach ( @rgids ) {
-		$done{$_} = scalar getgrgid $_ || $_;
+
+# -G, with names instead of numbers for -n
+sub group {
+	my( $self, $pw, $names ) = @_;
+
+	my @groups = _adjacent_unique( $pw ? $self->user_groups($pw) : $self->process_groups );
+	@groups = map { _name_or_number( $self->group_name($_), $_ ) } @groups if $names;
+
+	$self->output( join( ' ', @groups ) . "\n" );
+	return EX_SUCCESS;
 	}
-	$tp.=join(" ","groups",values %done);
+
+# -u, and -g in group_id. With a user, -r means nothing.
+sub user_id {
+	my( $self, $pw, $options ) = @_;
+
+	my $uid = $pw ? $pw->{uid} : $options->{r} ? $self->real_uid : $self->effective_uid;
+	my $name = $options->{n} ? $self->user_name($uid) : undef;
+
+	$self->output( _name_or_number( $name, $uid ) . "\n" );
+	return EX_SUCCESS;
+	}
+
+sub group_id {
+	my( $self, $pw, $options ) = @_;
+
+	my $gid = $pw ? $pw->{gid} : $options->{r} ? $self->real_gid : $self->effective_gid;
+	my $name = $options->{n} ? $self->group_name($gid) : undef;
+
+	$self->output( _name_or_number( $name, $gid ) . "\n" );
+	return EX_SUCCESS;
+	}
+
+# -d and -s, in shell
+sub dir {
+	my( $self, $pw ) = @_;
+	$pw = $self->_user_or_real($pw);
+	$self->output( _string( $pw->{dir} ) . "\n" );
+	return EX_SUCCESS;
+	}
+
+sub shell {
+	my( $self, $pw ) = @_;
+	$pw = $self->_user_or_real($pw);
+	$self->output( _string( $pw->{shell} ) . "\n" );
+	return EX_SUCCESS;
+	}
+
+# -P prints the passwd line as FreeBSD's pline() does, with %d for the
+# uid and gid, so a large one comes out negative, as in -2 for 2**32-2.
+sub pline {
+	my( $self, $pw ) = @_;
+	$pw = $self->_user_or_real($pw);
+
+	my $line = join ':',
+		_string( $pw->{name} ), _string( $pw->{passwd} ),
+		_signed( $pw->{uid} ), _signed( $pw->{gid} ),
+		_string( $pw->{class} ), ( $pw->{change} || 0 ), ( $pw->{expire} || 0 ),
+		_string( $pw->{gecos} ), _string( $pw->{dir} ), _string( $pw->{shell} );
+
+	$self->output( "$line\n" );
+	return EX_SUCCESS;
+	}
+
+# -p. With a user, only the uid and groups lines. For the process, the
+# login line only when it differs from the real uid's name, the euid
+# line only when it differs from the real uid, the rgid line only
+# when the real and effective gids differ, and never an egid line.
+sub pretty {
+	my( $self, $pw ) = @_;
+
+	if( $pw ) {
+		$self->output( "uid\t$pw->{name}\n", "groups\t" );
+		return $self->group( $pw, 1 );
+		}
+
+	my $login = $self->login;
+	die "getlogin: " . _errno_text() . "\n" unless defined $login;
+
+	my $output = '';
+
+	my $ruid = $self->real_uid;
+	my $name = $self->user_name($ruid);
+	$output .= "login\t$login\n" unless defined $name and $name eq $login;
+	$output .= "uid\t" . _name_or_number( $name, $ruid ) . "\n";
+
+	my $euid = $self->effective_uid;
+	$output .= "euid\t" . _name_or_number( $self->user_name($euid), $euid ) . "\n"
+		if $euid != $ruid;
+
+	my $rgid = $self->real_gid;
+	$output .= "rgid\t" . _name_or_number( $self->group_name($rgid), $rgid ) . "\n"
+		if $rgid != $self->effective_gid;
+
+	$self->output( $output, "groups\t" );
+	return $self->group( undef, 1 );
+	}
+
+# -A, -M, and -c report audit, MAC, and login class information that
+# core Perl can't get. Fail the way FreeBSD does when the first call
+# for each one fails, with the label it uses, as if the call wasn't
+# implemented.
+sub unsupported {
+	my( $self, $option ) = @_;
+
+	my %label = (
+		A => 'getaudit',
+		M => 'mac_prepare_type',
+		c => 'loginclass',
+		);
+
+	$self->not_implemented( $label{$option} );
+	}
+
+# Fail as err(3) would after the call LABEL fails with ENOSYS
+sub not_implemented {
+	my( $self, $label ) = @_;
+	require POSIX;
+	local $! = POSIX::ENOSYS();
+	die "$label: $!\n";
+	}
+
+# Windows has no uids, gids, groups, or passwd entries that core Perl
+# can see ($< and $( are always 0), only the login name. Answer what
+# that and the environment can: the name alone in the default format,
+# the name for -un and -p, %USERPROFILE% for -d, and %COMSPEC% for -s.
+# Everything else fails as if the call it needs wasn't implemented.
+sub windows {
+	my( $self, $options, @users ) = @_;
+
+	return $self->unsupported('A') if $options->{A};
+	return $self->unsupported('c') if $options->{c};
+	return $self->not_implemented('getpwnam') if @users;
+
+	return $self->not_implemented('getgid') if $options->{g};
+
+	if( $options->{u} ) {
+		return $self->not_implemented('getuid') unless $options->{n};
+		$self->output( $self->_windows_name . "\n" );
+		return EX_SUCCESS;
+		}
+
+	return $self->_windows_env( 'USERPROFILE' ) if $options->{d};
+	return $self->not_implemented('getgroups') if $options->{G};
+	return $self->unsupported('M') if $options->{M};
+	return $self->not_implemented('getpwuid') if $options->{P};
+
+	if( $options->{p} ) {
+		$self->output( "uid\t" . $self->_windows_name . "\n" );
+		return EX_SUCCESS;
+		}
+
+	return $self->_windows_env( 'COMSPEC' ) if $options->{s};
+
+	$self->output( 'uid=(' . $self->_windows_name . ")\n" );
+	return EX_SUCCESS;
+	}
+
+sub _windows_name {
+	my( $self ) = @_;
+	my $name = $self->login;
+	$self->not_implemented('getlogin') unless defined $name and length $name;
+	return $name;
+	}
+
+# -d and -s on Windows, from the environment instead of a passwd entry
+sub _windows_env {
+	my( $self, $variable ) = @_;
+	my $value = $ENV{$variable};
+	$self->not_implemented('getpwuid') unless defined $value and length $value;
+	$self->output( "$value\n" );
+	return EX_SUCCESS;
+	}
+
+sub is_windows {
+	my( $self ) = @_;
+	my $os = exists $self->{os} ? $self->{os} : $^O;
+	return $os eq 'MSWin32';
+	}
+
+# The user, or else the real uid's passwd entry, for -P, -d, and -s
+sub _user_or_real {
+	my( $self, $pw ) = @_;
+	return $pw if $pw;
+
+	local $! = 0;
+	$pw = $self->user_by_uid( $self->real_uid );
+	return $pw if $pw;
+
+	die "getpwuid: " . _errno_text() . "\n";
+	}
+
+# What err(3) would print for errno, using FreeBSD's text for 0
+sub _errno_text { $! + 0 ? "$!" : 'No error: 0' }
+
+# What getgrouplist(3) gives: the user's primary group, then each group
+# that lists the user as a member, without duplicates. Core Perl has no
+# getgrouplist, so this goes through the group database, which misses
+# groups that a directory service won't list.
+sub user_groups {
+	my( $self, $pw ) = @_;
+
+	my @groups = ( $pw->{gid} );
+	my %seen   = ( $pw->{gid} => 1 );
+
+	foreach my $group ( $self->all_groups ) {
+		next unless grep { $_ eq $pw->{name} } @{ $group->{members} };
+		push @groups, $group->{gid} unless $seen{ $group->{gid} }++;
+		}
+
+	return @groups;
+	}
+
+sub all_groups {
+	my( $self ) = @_;
+	return @{ $self->{groups} } if exists $self->{groups};
+
+	my @groups;
+	setgrent();
+	while( my( $name, undef, $gid, $members ) = getgrent() ) {
+		push @groups, {
+			name    => $name,
+			gid     => $gid,
+			members => [ split ' ', defined $members ? $members : '' ],
+			};
+		}
+	endgrent();
+
+	return @groups;
+	}
+
+# The getgroups(2) list, which Perl puts after the real gid in $(
+sub process_groups {
+	my( $self ) = @_;
+	return @{ $self->{process_groups} } if exists $self->{process_groups};
+	my( undef, @groups ) = split ' ', $(;
+	return @groups;
+	}
+
+sub real_uid      { exists $_[0]{real_uid}      ? $_[0]{real_uid}      : $< }
+sub effective_uid { exists $_[0]{effective_uid} ? $_[0]{effective_uid} : $> }
+sub real_gid      { exists $_[0]{real_gid}      ? $_[0]{real_gid}      : ( split ' ', $( )[0] }
+sub effective_gid { exists $_[0]{effective_gid} ? $_[0]{effective_gid} : ( split ' ', $) )[0] }
+
+# Win32::LoginName is built into Windows Perl
+sub login {
+	my( $self ) = @_;
+	return $self->{login} if exists $self->{login};
+	return getlogin() unless $self->is_windows;
+
+	my $name = eval { Win32::LoginName() };
+	return defined $name ? $name : getlogin();
+	}
+
+sub user_by_name {
+	my( $self, $name ) = @_;
+	return( grep { $_->{name} eq $name } @{ $self->{users} } )[0] if exists $self->{users};
+	return _passwd( getpwnam($name) );
+	}
+
+sub user_by_uid {
+	my( $self, $uid ) = @_;
+	return( grep { $_->{uid} == $uid } @{ $self->{users} } )[0] if exists $self->{users};
+	return _passwd( getpwuid($uid) );
+	}
+
+sub user_name {
+	my( $self, $uid ) = @_;
+	my $pw = $self->user_by_uid($uid);
+	return $pw ? $pw->{name} : undef;
+	}
+
+sub group_name {
+	my( $self, $gid ) = @_;
+	if( exists $self->{groups} ) {
+		my( $group ) = grep { $_->{gid} == $gid } @{ $self->{groups} };
+		return $group ? $group->{name} : undef;
+		}
+	my $name = getgrgid($gid);
+	return $name;
+	}
+
+# A passwd entry from getpwnam or getpwuid as a hash. Perl returns
+# pw_change in $quota, pw_class in $comment, and pw_expire in $expire
+# where the system has them, as Config says.
+sub _passwd {
+	return unless @_;
+	my( $name, $passwd, $uid, $gid, $quota, $comment, $gecos, $dir, $shell, $expire ) = @_;
+
+	require Config;
+	return {
+		name   => $name,
+		passwd => $passwd,
+		uid    => $uid,
+		gid    => $gid,
+		class  => $Config::Config{d_pwclass}  ? $comment : '',
+		change => $Config::Config{d_pwchange} ? $quota   : 0,
+		expire => $Config::Config{d_pwexpire} ? $expire  : 0,
+		gecos  => $gecos,
+		dir    => $dir,
+		shell  => $shell,
+		};
+	}
+
+# Like FreeBSD's lastgid loop, skip a group that is the same as the
+# one before it
+sub _adjacent_unique {
+	my @unique;
+	foreach my $id ( @_ ) {
+		push @unique, $id unless @unique and $unique[-1] == $id;
+		}
+	return @unique;
+	}
+
+sub _paren          { defined $_[0] ? "($_[0])" : '' }
+sub _name_or_number { defined $_[0] ? $_[0] : $_[1] }
+sub _string         { defined $_[0] ? $_[0] : '' }
+
+# printf's %d for a 32-bit id
+sub _signed {
+	my( $id ) = @_;
+	return 0 unless defined $id;
+	return $id >= 2**31 && $id < 2**32 ? $id - 2**32 : $id;
+	}
+
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->error( <<'USAGE' );
+usage: id [user]
+       id -A
+       id -G [-n] [user]
+       id -M
+       id -P [user]
+       id -c
+       id -d [user]
+       id -g [-nr] [user]
+       id -p [user]
+       id -s [user]
+       id -u [-nr] [user]
+USAGE
+	return EX_USAGE;
+	}
 }
-elsif ( $opt_G ) { # print full group info
-	my(%done);
-	my(@rgids);
 
-	if ( $user ) {
-		@rgids=($gid);
-		while ( my($name,$pw,$gid,$members) = getgrent ) {
-			push(@rgids,$gid) if ( grep($_ eq $user,split(/\s+/,$members)) );
-		}
-	}
-	else {
-		@rgids = split(/\s+/, $();
-	}
-	foreach ( @rgids ) {
-		if ( $opt_n ) {
-			$done{$_} = scalar getgrgid $_ || $_;
-		}
-		else {
-			$done{$_} = $_;
-		}
-	}
-	$tp=join(" ",values %done);
-}
-else { # uid=#(name) gid=#(name) euid=#(name) egid=#(name) groups=#(name) ...
-	my($rgid,@rgids,$egid,$nruid,$neuid,$nrgid,$negid);
+1;
 
-	if ( $user ) {
-		$egid = $rgid = $gid;
-		@rgids=($gid);
-		while ( my($name,$pw,$gid,$members) = getgrent ) {
-			push(@rgids,$gid) if ( grep($_ eq $user,split(/\s+/,$members)) );
-		}
-		$nruid = $user;
-		$nrgid = scalar getgrgid $gid;
-	}
-	else {
-		($rgid,@rgids)=split(/\s+/,$();
-		$egid = (split(/\s+/,$)))[0];
-		$nruid = scalar getpwuid $<;
-		$neuid = scalar getpwuid $>;
-		$nrgid = scalar getgrgid $rgid;
-		$negid = scalar getgrgid $egid;
-	}
+__END__
 
-	$tp=join("=","uid",($user)?$uid:$<);
-	$tp.=($nruid)?"($nruid) ":" ";
+=pod
 
-	if ( !($user) && ($< != $>) ) {
-		$tp.="euid=$>";
-		$tp.=($neuid)?"($neuid) ":" ";
-	}
-
-	$tp.=join("=","gid",($user)?$gid:$rgid);
-	$tp.=($nrgid)?"($nrgid) ":" ";
-
-	if ( $rgid != $egid ) {
-		$tp.="egid=$egid";
-		$tp.=($negid)?"($negid) ":" ";
-	}
-
-	my(%done);
-	$tp.="groups=";
-	foreach ( @rgids ) {
-		my($i) = scalar getgrgid $_;
-		my($i2) = "$_";
-		$i2 .= "($i)" if ( $i );
-		$done{$_} = "$i2";
-	}
-	$tp.=join(",",values %done);
-}
-
-print "$tp\n";
-exit EX_SUCCESS;
-
-sub help {
-	require Pod::Usage;
-	Pod::Usage::pod2usage({ -exitval => EX_FAILURE, -verbose => 0 });
-}
+=encoding utf8
 
 =head1 NAME
 
@@ -182,68 +567,173 @@ id - show user information
 =head1 SYNOPSIS
 
 	id [user]
+	id -A
 	id -G [-n] [user]
+	id -M
+	id -P [user]
+	id -c
+	id -d [user]
 	id -g [-nr] [user]
-	id -u [-nr] [user]
 	id -p [user]
+	id -s [user]
+	id -u [-nr] [user]
 
 =head1 DESCRIPTION
 
-id displays the user and group names and numeric IDs of the calling
-process.  If the real and effective IDs are different, both are displayed,
-otherwise only the real ID is displayed.
+This is a rewrite of PerlPowerTools' F<bin/id> that aims to act like
+FreeBSD's F<id>, down to its output, its error messages, and its exit
+status.
 
-If a user (username or user ID) is specified, the information about that user
-is displayed instead of the information from the calling process.
+With no user, F<id> shows the user and group names and numeric IDs of
+the process that runs it. The effective user and group IDs show up
+only when they differ from the real ones.
 
-=head1 OPTIONS AND ARGUMENTS
+With a user name, or a user ID when no user has that name, F<id> shows
+that user's information from the user and group databases instead.
+Only the first argument counts; F<id> ignores any others.
+
+=head1 OPTIONS
 
 =over 4
 
-=item I<-G>
-Display all of the group IDs (effective, real, etc) separated by a space.
-The IDs are not in a given order.
+=item * -A
 
-=item I<-a>
-Nothing.  The option is included for compatibility with some versions of id.
+Show the process's audit information. Perl can't get this, so F<id>
+fails with C<id: getaudit: Function not implemented>. See L</TODO>.
 
-=item I<-g>
-Display the effective group ID.
+=item * -a
 
-=item I<-n>
-Force the options C<-G>, C<-g> and C<-u> to display the matching name
-instead of the number for the user and group IDs.  If any of the ID
-numbers do not have a matching name, the number will be displayed
-as usual.
+Ignored, for compatibility with other versions of F<id>.
 
-=item I<-p>
-Display the user/group information on separate lines.  If the username
-returned by getlogin is different than the username associated with
-the calling program's user ID, it is displayed preceded by the phrase
-"login".  The real ID, effective user ID (if different), real group ID,
-and effective group ID (if different) are displayed preceded by "uid",
-"euid", "rgid", and "egid" respectively.  Finally, group membership
-is displayed with each group separated by a space.  All information is
-displayed as names unless there is no name matching the ID.  Then the
-ID is shown as usual.
+=item * -c
 
-=item I<-r>
-Force the options C<-g> and <-u> to display the information associated
-with the real user/group IDs instead of the effective ID information.
+Show the process's login class. Perl can't get this, so F<id> fails
+with C<id: loginclass: Function not implemented>. See L</TODO>.
 
-=item I<-u>
-Display the effective user ID.
+=item * -d
+
+Show the home directory of the real user ID, or of the user.
+
+=item * -G
+
+Show the group IDs on one line, separated by spaces.
+
+=item * -g
+
+Show the effective group ID, or the user's group ID.
+
+=item * -M
+
+Show the process's MAC label. Perl can't get this, so F<id> fails
+with C<id: mac_prepare_type: Function not implemented>. See L</TODO>.
+
+=item * -n
+
+Show names instead of numbers for C<-G>, C<-g>, and C<-u>. An ID with
+no name shows up as its number.
+
+=item * -P
+
+Show the user's passwd entry, or the real user ID's, as
+
+	name:passwd:uid:gid:class:change:expire:gecos:dir:shell
+
+Where the system has no login class, change time, or expiration
+time, they are empty, C<0>, and C<0>.
+
+=item * -p
+
+Show the information in a human-readable form, one C<label TAB value>
+per line. For the process, a C<login> line appears when the login
+name differs from the real user ID's name, an C<euid> line when the
+effective user ID differs from the real one, and an C<rgid> line when
+the real group ID differs from the effective one.
+
+=item * -r
+
+Show the real ID instead of the effective one for C<-g> and C<-u>.
+
+=item * -s
+
+Show the shell of the real user ID, or of the user.
+
+=item * -u
+
+Show the effective user ID, or the user's ID.
+
+=back
+
+C<-A>, C<-G>, C<-M>, C<-P>, C<-g>, C<-p>, and C<-u> can't go together,
+and neither can any of them with C<-d> or C<-s>. C<-n> and C<-r> need
+one of the first group. C<-A>, C<-M>, and C<-c> don't take a user.
+
+=head1 DIFFERENCES
+
+Core Perl has no C<getgrouplist(3)>, so a user's groups come from the
+group database: the user's primary group, and then each group that
+lists the user as a member. That misses groups that a directory
+service won't list. The process's own groups come from
+C<getgroups(2)>, as in FreeBSD.
+
+=head1 WINDOWS
+
+Windows has no user and group IDs, groups, or passwd entries that
+core Perl can see, so F<id> gives a partial answer from the login
+name (from C<Win32::LoginName>) and the environment:
+
+=over 4
+
+=item * C<id> shows the name alone, as C<uid=(NAME)>
+
+=item * C<id -un> and C<id -unr> show the name
+
+=item * C<id -p> shows only the C<uid> line, with the name
+
+=item * C<id -d> shows C<%USERPROFILE%>
+
+=item * C<id -s> shows C<%COMSPEC%>
+
+=back
+
+Everything else, including any user argument, fails as if the call it
+needs wasn't implemented, as in C<id: getuid: Function not
+implemented>. The usage errors are the same as everywhere else.
+
+=head1 TODO
+
+=over 4
+
+=item * C<-A>, C<-M>, and C<-c> always fail, since core Perl has no
+way to make the system calls behind them. They fail the way FreeBSD
+does when its first call fails, with the error text for C<ENOSYS>,
+which may differ from system to system. On FreeBSD, Perl's
+C<syscall> could call C<getloginclass(2)> for C<-c>, and
+C<getaudit(2)> or C<getaudit_addr(2)> for C<-A>, with the system call
+numbers written into the program. C<-M> needs the MAC framework's
+library functions, such as C<mac_get_proc(3)>.
 
 =back
 
 =head1 EXIT STATUS
 
-id exits with status 0 on success, or 1 if an error occurred.
+=over 4
 
-=head1 AUTHOR
+=item * 0 - success
 
-Theo Van Dinter (felicity@kluge.net)
+=item * 1 - a usage error, an unknown user, or another error
+
+=back
 
 =head1 SEE ALSO
 
-who(1)
+FreeBSD's F<id(1)>, L<https://man.freebsd.org/cgi/man.cgi?query=id>
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut
