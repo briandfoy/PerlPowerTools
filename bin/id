@@ -287,10 +287,21 @@ sub pretty {
 	}
 
 # -A, -M, and -c report audit, MAC, and login class information that
-# Perl can't get.
+# core Perl can't get. Fail the way FreeBSD does when the first call
+# for each one fails, with the label it uses, as if the call wasn't
+# implemented.
 sub unsupported {
 	my( $self, $option ) = @_;
-	die "-$option is not supported\n";
+
+	my %label = (
+		A => 'getaudit',
+		M => 'mac_prepare_type',
+		c => 'loginclass',
+		);
+
+	require POSIX;
+	local $! = POSIX::ENOSYS();
+	die "$label{$option}: $!\n";
 	}
 
 # The user, or else the real uid's passwd entry, for -P, -d, and -s
@@ -513,7 +524,7 @@ Only the first argument counts; F<id> ignores any others.
 =item * -A
 
 Show the process's audit information. Perl can't get this, so F<id>
-fails.
+fails with C<id: getaudit: Function not implemented>. See L</TODO>.
 
 =item * -a
 
@@ -521,7 +532,8 @@ Ignored, for compatibility with other versions of F<id>.
 
 =item * -c
 
-Show the process's login class. Perl can't get this, so F<id> fails.
+Show the process's login class. Perl can't get this, so F<id> fails
+with C<id: loginclass: Function not implemented>. See L</TODO>.
 
 =item * -d
 
@@ -537,7 +549,8 @@ Show the effective group ID, or the user's group ID.
 
 =item * -M
 
-Show the process's MAC label. Perl can't get this, so F<id> fails.
+Show the process's MAC label. Perl can't get this, so F<id> fails
+with C<id: mac_prepare_type: Function not implemented>. See L</TODO>.
 
 =item * -n
 
@@ -586,6 +599,21 @@ group database: the user's primary group, and then each group that
 lists the user as a member. That misses groups that a directory
 service won't list. The process's own groups come from
 C<getgroups(2)>, as in FreeBSD.
+
+=head1 TODO
+
+=over 4
+
+=item * C<-A>, C<-M>, and C<-c> always fail, since core Perl has no
+way to make the system calls behind them. They fail the way FreeBSD
+does when its first call fails, with the error text for C<ENOSYS>,
+which may differ from system to system. On FreeBSD, Perl's
+C<syscall> could call C<getloginclass(2)> for C<-c>, and
+C<getaudit(2)> or C<getaudit_addr(2)> for C<-A>, with the system call
+numbers written into the program. C<-M> needs the MAC framework's
+library functions, such as C<mac_get_proc(3)>.
+
+=back
 
 =head1 EXIT STATUS
 
