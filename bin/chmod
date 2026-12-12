@@ -583,10 +583,6 @@ The original permissions for others.
 
 The working of B<chmod> is not influenced by any environment variables.
 
-=head1 STANDARDS
-
-It does not make sense to talk about standards in a chmod manual page.
-
 =head1 BUGS
 
 It is unlikely there are no bugs. The documentation is at best ambiguous.
