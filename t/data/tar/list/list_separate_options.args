@@ -1,0 +1,4 @@
+-t
+-v
+-f
+t/data/tar/basic.ustar

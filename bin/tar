@@ -4,243 +4,1665 @@
 
 Name: tar
 Description: manipulate tape archives
-Author:
-License:
+Author: brian d foy
+Author: Nick Ing-Simmons, nick@ni-s.u-net.com
+License: artistic2
 
 =end metadata
 
 =cut
 
 use strict;
+use warnings;
+
+TAR: {
+package PerlPowerTools::tar;
 
 use File::Basename qw(basename);
-use Getopt::Std;
-use IO::File;
+
+our $VERSION = '1.000';
 
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
+use constant EX_USAGE   => 1;   # bsdtar exits 1 for usage errors too
 
-my $Program = basename($0);
+use constant BLOCK_SIZE  => 512;
+use constant RECORD_SIZE => 10240;   # 20 blocks, bsdtar's default
 
-my %opt;
-getopts('ctxvmf:Zz', \%opt) or do {
-  warn "usage: tar {-tx} [-mvZz] [-f archive] [file ...]\n";
-  exit EX_FAILURE;
-};
+# FreeBSD's tar uses /dev/sa0 when there's no -f and no TAPE, if that
+# exists (_PATH_DEFTAPE in FreeBSD's paths.h)
+use constant DEFAULT_TAPE => '/dev/sa0';
 
-sub fatal
-{
- my $msg = shift;
- warn "$Program: $msg\n";
- exit EX_FAILURE;
+# The letters that take an argument in bsdtar's short options. In an
+# old-style bundle such as "tvf a.tar", these take the next words in
+# order.
+our %TAKES_ARGUMENT = map { $_ => 1 } qw(b C f I s T W X);
+
+# FreeBSD's strerror text, so the messages are the same everywhere
+our %STRERROR = (
+	E2BIG        => 'Argument list too long',
+	EACCES       => 'Permission denied',
+	EEXIST       => 'File exists',
+	EIO          => 'Input/output error',
+	EISDIR       => 'Is a directory',
+	ELOOP        => 'Too many levels of symbolic links',
+	EMLINK       => 'Too many links',
+	ENAMETOOLONG => 'File name too long',
+	ENOENT       => 'No such file or directory',
+	ENOSPC       => 'No space left on device',
+	ENOTDIR      => 'Not a directory',
+	ENOTEMPTY    => 'Directory not empty',
+	EPERM        => 'Operation not permitted',
+	EROFS        => 'Read-only file system',
+	EXDEV        => 'Cross-device link',
+	);
+
+our @MONTHS = qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec);
+
+our %TYPE_FLAG = (
+	"\0" => 'file',     0 => 'file',  7 => 'file',
+	1    => 'hardlink', 2 => 'symlink',
+	3    => 'char',     4 => 'block',
+	5    => 'dir',      6 => 'fifo',
+	);
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $self->_as_error($@);
+	$self->message( $error->message ) if defined $error->message;
+	$self->error( $self->usage_text ) if $error->usage;
+	return $error->status;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		program      => basename($0),
+		default_tape => DEFAULT_TAPE,
+		failed       => 0,      # a delayed error happened
+		u_width      => 6,      # the -tv column widths, which only grow
+		gs_width     => 13,
+		now          => undef,  # for the -tv date, settable by tests
+		umask        => undef,
+		pending_dir  => undef,  # where -C says to go next
+		warned       => {},     # warnings that tar gives only once
+		directories  => [],     # directories to fix up after -x
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, $operands ) = $self->process_arguments(@args);
+	$self->{options}  = $options;
+	$self->{operands} = $operands;
+
+	die $self->_error( message => 'Must specify one of -c, -r, -t, -u, -x' )
+		unless defined $options->{mode};
+
+	$self->{archive} = $self->default_archive;
+
+	my $method = "mode_$options->{mode}";
+	$self->$method();
+
+	if( $self->{failed} ) {
+		$self->message( 'Error exit delayed from previous errors' );
+		return EX_FAILURE;
+		}
+
+	return EX_SUCCESS;
+	}
+
+# Arguments
+#
+# expand_bundle( ARGS )
+#
+# bsdtar takes old-style options, such as tar tvf a.tar, when the
+# first word doesn't start with a -. Each letter becomes an option,
+# and the letters that take an argument take the next words in order.
+# This turns that first word into ordinary options, and leaves the
+# arguments alone if the first word starts with -.
+sub expand_bundle {
+	my( $self, @args ) = @_;
+	return @args unless @args and $args[0] !~ m/\A-/;
+
+	my @letters = split //, shift @args;
+	my @words;
+	foreach my $letter ( @letters ) {
+		push @words, "-$letter";
+		next unless $TAKES_ARGUMENT{$letter};
+		if( @args ) {
+			push @words, shift @args;
+			}
+		else {
+			# bsdtar's message for this case has no dash
+			$self->{old_style_missing} = $letter;
+			}
+		}
+
+	return ( @words, @args );
+	}
+
+# process_arguments( ARGS )
+#
+# Turn the command line into a hash of options and the list of
+# operands. Like bsdtar, option processing stops at the first operand.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	@args = $self->expand_bundle(@args);
+
+	my %options = ( verbose => 0 );
+
+	# Getopt::Long's warnings and mode conflicts, in the order they
+	# came, since bsdtar stops at the first one
+	my @problems;
+
+	my $set_mode = sub {
+		my( $mode ) = @_;
+		if( defined $options{mode} and $options{mode} ne $mode ) {
+			push @problems, $self->_error(
+				message => "Can't specify both -$mode and -$options{mode}"
+				);
+			return;
+			}
+		$options{mode} = $mode;
+		};
+
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(bundling no_ignore_case require_order no_auto_abbrev) ],
+		);
+
+	my( $ok, @operands ) = do {
+		local $SIG{__WARN__} = sub { push @problems, $_[0] };
+		local @ARGV = @args;
+		my $ok = $parser->getoptions(
+			'c'   => sub { $set_mode->('c') },
+			't'   => sub { $set_mode->('t') },
+			'x'   => sub { $set_mode->('x') },
+			'C=s' => sub { $self->set_chdir( $_[1] ) },
+			'f=s' => \$options{file},
+			'm'   => \$options{no_mtime},
+			'P'   => \$options{absolute_paths},
+			'v+'  => \$options{verbose},
+			'z'   => \$options{gzip},
+			);
+		( $ok, @ARGV );
+		};
+
+	if( @problems or ! $ok ) {
+		my $problem = defined $problems[0] ? $problems[0] : '';
+		die $problem if ref $problem;
+
+		chomp $problem;
+		if( $problem =~ m/\AOption (\S+) requires an argument/ ) {
+			my $name = $1;
+			my $text = ( defined $self->{old_style_missing} and $self->{old_style_missing} eq $name )
+				? "Option $name requires an argument"
+				: "Option -$name requires an argument";
+			die $self->_error( message => $text, usage => 1 );
+			}
+
+		die $self->_error( usage => 1 );
+		}
+
+	return ( \%options, \@operands );
+	}
+
+# default_archive
+#
+# The archive from -f. Without it, like FreeBSD's tar, the archive in
+# the TAPE environment variable, then /dev/sa0 if it exists, and then
+# standard input or output.
+sub default_archive {
+	my( $self ) = @_;
+	return $self->{options}{file} if defined $self->{options}{file};
+	return $ENV{TAPE} if defined $ENV{TAPE};
+	return $self->{default_tape}
+		if defined $self->{default_tape} and -e $self->{default_tape};
+	return '-';
+	}
+
+# Changing directories
+#
+# set_chdir( DIR )
+#
+# Remember a -C directory for the next do_chdir. Like bsdtar, a
+# relative directory adds to one that's already waiting.
+#
+# do_chdir
+#
+# Change to the waiting -C directory, if there is one.
+sub set_chdir {
+	my( $self, $dir ) = @_;
+	if( defined $self->{pending_dir} and ! $self->is_absolute($dir) ) {
+		$dir = "$self->{pending_dir}/$dir";
+		}
+	$self->{pending_dir} = $dir;
+	}
+
+sub do_chdir {
+	my( $self ) = @_;
+	my $dir = $self->{pending_dir};
+	return unless defined $dir;
+	chdir $dir or $self->fatal( "could not chdir to '$dir'" );
+	$self->{pending_dir} = undef;
+	}
+
+sub is_absolute {
+	my( $self, $path ) = @_;
+	return 1 if $path =~ m{\A/};
+	return 1 if $^O eq 'MSWin32' and $path =~ m{\A(?:[a-zA-Z]:)?[\\/]};
+	return 0;
+	}
+
+# Reading archives
+#
+# open_input
+#
+# Open the archive for reading, and decompress it if it's gzipped,
+# whether or not -z says so.
+sub open_input {
+	my( $self ) = @_;
+	my $archive = $self->{archive};
+
+	my $fh;
+	if( $archive eq '-' ) {
+		$fh = $self->input_fh;
+		}
+	elsif( -d $archive ) {
+		$self->fatal( "Error opening archive: Error reading '$archive'" );
+		}
+	elsif( ! open $fh, '<', $archive ) {
+		$self->fatal( "Error opening archive: Failed to open '$archive'" );
+		}
+	binmode $fh;
+
+	my $head = $self->_read_handle( $fh, BLOCK_SIZE );
+
+	if( substr( $head, 0, 2 ) eq "\x1f\x8b" ) {
+		$self->{source} = $self->_gunzip_source( $fh, $head );
+		}
+	else {
+		my $pending = $head;
+		$self->{source} = sub {
+			my( $length ) = @_;
+			if( length $pending ) {
+				return substr $pending, 0, $length, '';
+				}
+			return $self->_read_handle( $fh, $length );
+			};
+		}
+
+	$self->{headers_read} = 0;
+	return 1;
+	}
+
+sub _read_handle {
+	my( $self, $fh, $length ) = @_;
+	my $data = '';
+	while( length $data < $length ) {
+		my $got = read $fh, my( $buffer ), $length - length $data;
+		$self->fatal( "Error reading '$self->{archive}'" ) unless defined $got;
+		last unless $got;
+		$data .= $buffer;
+		}
+	return $data;
+	}
+
+# IO::Uncompress::Gunzip comes with Perl 5.10 and later. Without it,
+# do what libarchive does without zlib, and use an external gzip.
+sub _gunzip_source {
+	my( $self, $fh, $head ) = @_;
+
+	if( $self->have_module('IO::Uncompress::Gunzip') ) {
+		my $z = IO::Uncompress::Gunzip->new( $fh,
+			Prime       => $head,
+			Transparent => 0,
+			AutoClose   => 0,
+			) or $self->fatal( "Error opening archive: $IO::Uncompress::Gunzip::GunzipError" );
+
+		return sub {
+			my( $length ) = @_;
+			my $data = '';
+			while( length $data < $length ) {
+				my $got = $z->read( my( $buffer ), $length - length $data );
+				$self->fatal( "Error reading '$self->{archive}': $IO::Uncompress::Gunzip::GunzipError" )
+					if $got < 0;
+				last unless $got;
+				$data .= $buffer;
+				}
+			return $data;
+			};
+		}
+
+	require File::Temp;
+	my( $tmp_fh, $tmp_name ) = File::Temp::tempfile( UNLINK => 1 );
+	binmode $tmp_fh;
+	print {$tmp_fh} $head;
+	while( length( my $data = $self->_read_handle( $fh, 65536 ) ) ) {
+		print {$tmp_fh} $data;
+		}
+	close $tmp_fh;
+
+	open my $gzip, '-|', 'gzip', '-dc', $tmp_name
+		or $self->fatal( "Error opening archive: Can't run gzip: $!" );
+	binmode $gzip;
+	return sub { $self->_read_handle( $gzip, $_[0] ) };
+	}
+
+sub have_module {
+	my( $self, $module ) = @_;
+	return 0 if $self->{"no_$module"};
+	return eval "require $module; 1" ? 1 : 0;
+	}
+
+# read_bytes( LENGTH )
+#
+# The next LENGTH bytes of the archive, or fewer at its end.
+sub read_bytes {
+	my( $self, $length ) = @_;
+	return $self->{source}->($length);
+	}
+
+# read_entry
+#
+# The next entry in the archive as a hash reference, or nothing at the
+# end of the archive. This reads ustar headers, with the prefix field,
+# pax extended headers (x and g), and GNU long names (L and
+# K). The caller has to read or skip the entry's data before it
+# reads the next entry.
+sub read_entry {
+	my( $self ) = @_;
+
+	my %pax;
+	my( $long_name, $long_link );
+
+	while( 1 ) {
+		my $block = $self->read_bytes( BLOCK_SIZE );
+		my $first = ! $self->{headers_read};
+
+		return unless length $block;
+		if( length $block < BLOCK_SIZE ) {
+			$self->fatal( 'Error opening archive: Unrecognized archive format' ) if $first;
+			$self->fatal( 'Truncated tar archive' );
+			}
+		return if $block eq "\0" x BLOCK_SIZE;
+
+		my $header = $self->parse_header( $block );
+		unless( $header ) {
+			$self->fatal( 'Error opening archive: Unrecognized archive format' ) if $first;
+			$self->fatal( 'Damaged tar archive' );
+			}
+		$self->{headers_read}++;
+
+		my $flag = $header->{typeflag};
+		if( $flag eq 'x' or $flag eq 'g' or $flag eq 'L' or $flag eq 'K' ) {
+			my $data = $self->read_data( $header );
+			if( $flag eq 'x' ) {
+				%pax = ( %pax, $self->parse_pax( $data ) );
+				}
+			elsif( $flag eq 'g' ) {
+				$self->{global_pax} = { %{ $self->{global_pax} || {} }, $self->parse_pax( $data ) };
+				}
+			else {
+				$data =~ s/\0.*//s;
+				if( $flag eq 'L' ) { $long_name = $data }
+				else               { $long_link = $data }
+				}
+			next;
+			}
+
+		my %entry = %$header;
+		$entry{type} = exists $TYPE_FLAG{$flag} ? $TYPE_FLAG{$flag} : 'file';
+		$entry{name} = $long_name if defined $long_name;
+		$entry{linkname} = $long_link if defined $long_link;
+
+		my %extended = ( %{ $self->{global_pax} || {} }, %pax );
+		my %pax_key = (
+			path => 'name', linkpath => 'linkname', size => 'size', uid => 'uid',
+			gid => 'gid', uname => 'uname', gname => 'gname', mtime => 'mtime',
+			atime => 'atime',
+			);
+		foreach my $key ( keys %pax_key ) {
+			next unless defined $extended{$key} and length $extended{$key};
+			my $value = $extended{$key};
+			$value = int $value if $key =~ m/time\z/;
+			$entry{ $pax_key{$key} } = $value;
+			}
+
+		# old archives mark directories only with a trailing slash
+		$entry{type} = 'dir' if $entry{type} eq 'file' and $entry{name} =~ m{/\z};
+
+		return \%entry;
+		}
+	}
+
+# parse_header( BLOCK )
+#
+# The fields of a 512-byte header as a hash reference, or nothing if the
+# checksum is wrong.
+sub parse_header {
+	my( $self, $block ) = @_;
+
+	my %h;
+	@h{ qw(name mode uid gid size mtime chksum typeflag linkname
+		magic version uname gname devmajor devminor prefix) }
+		= unpack 'a100 a8 a8 a8 a12 a12 a8 a1 a100 a6 a2 a32 a32 a8 a8 a155', $block;
+
+	my $stored = $self->parse_number( $h{chksum} );
+	return unless defined $stored and $h{chksum} =~ m/[0-7]/;
+	my $copy = substr( $block, 0, 148 ) . ( ' ' x 8 ) . substr( $block, 156 );
+	my $unsigned = unpack '%32C*', $copy;
+	my $signed = 0;
+	$signed += $_ foreach unpack 'c*', $copy;
+	return unless $stored == $unsigned or $stored == $signed;
+
+	my $is_ustar = $h{magic} eq "ustar\0";
+	foreach my $key ( qw(name linkname uname gname prefix) ) {
+		$h{$key} =~ s/\0.*//s;
+		}
+	foreach my $key ( qw(mode uid gid size mtime devmajor devminor) ) {
+		my $value = $self->parse_number( $h{$key} );
+		$h{$key} = defined $value ? $value : 0;
+		}
+
+	$h{name} = "$h{prefix}/$h{name}" if $is_ustar and length $h{prefix};
+	$h{typeflag} = "\0" unless length $h{typeflag};
+	$h{atime} = $h{mtime};
+	delete @h{ qw(chksum magic version prefix) };
+
+	return \%h;
+	}
+
+# A number field is octal, possibly with leading spaces and ending in a
+# space or NUL, or base-256 if the high bit of its first byte is set.
+sub parse_number {
+	my( $self, $field ) = @_;
+
+	if( length $field and ord( $field ) & 0x80 ) {
+		my @bytes = unpack 'C*', $field;
+		my $negative = $bytes[0] & 0x40;
+		$bytes[0] &= 0x7f;
+		my $value = 0;
+		$value = $value * 256 + $_ foreach @bytes;
+		$value -= 2 ** ( 8 * @bytes - 1 ) if $negative;
+		return $value;
+		}
+
+	my( $digits ) = $field =~ m/\A[ \0]*([0-7]*)/;
+	return 0 unless length $digits;
+	return oct $digits;
+	}
+
+# parse_pax( DATA )
+#
+# The records of a pax extended header as a list of keys and values.
+# Each record is "LENGTH KEY=VALUE\n", where LENGTH counts the whole
+# record.
+sub parse_pax {
+	my( $self, $data ) = @_;
+	my @pairs;
+	while( length $data and $data =~ m/\A(\d+) / ) {
+		my $length = $1;
+		last if $length < length( $1 ) + 2 or $length > length $data;
+		my $record = substr $data, 0, $length, '';
+		$record =~ s/\A\d+ //;
+		$record =~ s/\n\z//;
+		my( $key, $value ) = split /=/, $record, 2;
+		push @pairs, $key, $value if defined $value;
+		}
+	return @pairs;
+	}
+
+# read_data( ENTRY )
+#
+# skip_data( ENTRY )
+#
+# copy_data( ENTRY, FILEHANDLE )
+#
+# Read the data blocks of an entry, and return the data, throw it away,
+# or print it to the filehandle.
+sub read_data {
+	my( $self, $entry ) = @_;
+	my $data = '';
+	$self->_each_chunk( $entry, sub { $data .= $_[0] } );
+	return $data;
+	}
+
+sub skip_data {
+	my( $self, $entry ) = @_;
+	$self->_each_chunk( $entry, sub {} );
+	}
+
+sub copy_data {
+	my( $self, $entry, $fh ) = @_;
+	my $ok = 1;
+	$self->_each_chunk( $entry, sub { $ok = 0 unless print {$fh} $_[0] } );
+	return $ok;
+	}
+
+sub _each_chunk {
+	my( $self, $entry, $callback ) = @_;
+	my $size    = $entry->{size} || 0;
+	my $padding = ( BLOCK_SIZE - $size % BLOCK_SIZE ) % BLOCK_SIZE;
+
+	while( $size > 0 ) {
+		my $length = $size > 65536 ? 65536 : $size;
+		my $data = $self->read_bytes( $length );
+		$self->fatal( 'Truncated tar archive' ) if length $data < $length;
+		$callback->( $data );
+		$size -= $length;
+		}
+
+	if( $padding ) {
+		my $data = $self->read_bytes( $padding );
+		$self->fatal( 'Truncated tar archive' ) if length $data < $padding;
+		}
+	}
+
+# Patterns
+#
+# The operands of -t and -x are patterns. A pattern matches an entry
+# with that name, or anything under it, with or without a trailing
+# slash. The shell wildcards *, ?, and [...] work too.
+#
+# setup_patterns
+#
+# matches( NAME )
+#
+# report_unmatched
+sub setup_patterns {
+	my( $self ) = @_;
+	$self->{patterns} = [
+		map { { text => $_, regex => $self->pattern_regex($_), matched => 0 } }
+		@{ $self->{operands} }
+		];
+	}
+
+sub pattern_regex {
+	my( $self, $pattern ) = @_;
+
+	( my $glob = $pattern ) =~ s{(?<=.)/+\z}{};
+	$glob =~ s{\A(?:\./)+(?=.)}{};
+
+	my $regex = '';
+	while( length $glob ) {
+		if( $glob =~ s/\A\\(.)//s )                { $regex .= quotemeta $1 }
+		elsif( $glob =~ s/\A\*// )                 { $regex .= '.*' }
+		elsif( $glob =~ s/\A\?// )                 { $regex .= '.' }
+		elsif( $glob =~ s/\A\[([!^]?)(\]?[^\]]*)\]// ) {
+			my( $negate, $class ) = ( $1, $2 );
+			$class =~ s/([\\\[\]^])/\\$1/g;
+			$regex .= '[' . ( length $negate ? '^' : '' ) . $class . ']';
+			}
+		else {
+			$glob =~ s/\A(.)//s;
+			$regex .= quotemeta $1;
+			}
+		}
+
+	return qr{\A(?:\./)*$regex(?:/.*)?\z}s;
+	}
+
+sub matches {
+	my( $self, $name ) = @_;
+	my @patterns = @{ $self->{patterns} || [] };
+	return 1 unless @patterns;
+
+	( my $path = $name ) =~ s{(?<=.)/+\z}{};
+	my $found = 0;
+	foreach my $pattern ( @patterns ) {
+		next unless $path =~ $pattern->{regex};
+		$pattern->{matched}++;
+		$found = 1;
+		}
+	return $found;
+	}
+
+sub report_unmatched {
+	my( $self ) = @_;
+	foreach my $pattern ( @{ $self->{patterns} || [] } ) {
+		next if $pattern->{matched};
+		$self->warning( "$pattern->{text}: Not found in archive" );
+		}
+	}
+
+# Listing
+#
+# mode_t
+#
+# List the entries in the archive, or the ones that match the operands.
+sub mode_t {
+	my( $self ) = @_;
+
+	$self->open_input;
+	$self->do_chdir;
+	$self->setup_patterns;
+
+	while( my $entry = $self->read_entry ) {
+		if( $self->matches( $entry->{name} ) ) {
+			my $line = $self->{options}{verbose}
+				? $self->format_verbose( $entry )
+				: $entry->{name};
+			$self->output( "$line\n" );
+			}
+		$self->skip_data( $entry );
+		}
+
+	$self->report_unmatched;
+	}
+
+# format_verbose( ENTRY )
+#
+# The -tv line for an entry, as bsdtar's list_item_verbose makes it:
+# the mode, the link count (always 0 in a tar archive), the owner, the
+# group and the size, the date, the name, and where a link points. The
+# owner and the group-and-size columns start at 6 and 13 characters and
+# grow for wider values, and stay wide for the rest of the listing.
+sub format_verbose {
+	my( $self, $entry ) = @_;
+
+	my $user = defined $entry->{uname} && length $entry->{uname}
+		? $entry->{uname}
+		: "$entry->{uid} ";
+	$self->{u_width} = length $user if length $user > $self->{u_width};
+
+	my $group = defined $entry->{gname} && length $entry->{gname}
+		? $entry->{gname}
+		: $entry->{gid};
+
+	my $size = ( $entry->{type} eq 'char' or $entry->{type} eq 'block' )
+		? "$entry->{devmajor},$entry->{devminor}"
+		: $entry->{size};
+
+	my $width = length $group;
+	$self->{gs_width} = $width + length( $size ) + 1
+		if $width + length $size >= $self->{gs_width};
+
+	my $line = sprintf '%s %d %-*s %s%*s %s %s',
+		$self->strmode( $entry ), 0,
+		$self->{u_width}, $user,
+		$group, $self->{gs_width} - $width, $size,
+		$self->format_date( $entry->{mtime} ),
+		$entry->{name};
+
+	if( $entry->{type} eq 'hardlink' ) { $line .= " link to $entry->{linkname}" }
+	elsif( $entry->{type} eq 'symlink' ) { $line .= " -> $entry->{linkname}" }
+
+	return $line;
+	}
+
+# Like ls -l, show the year instead of the time for dates more than half
+# a year away
+sub format_date {
+	my( $self, $time ) = @_;
+	my $now  = defined $self->{now} ? $self->{now} : time;
+	my $half = 365 * 86400 / 2;
+	my @t = localtime $time;
+
+	return ( $time < $now - $half or $time > $now + $half )
+		? sprintf( '%s %2d  %d',     $MONTHS[ $t[4] ], $t[3], $t[5] + 1900 )
+		: sprintf( '%s %2d %02d:%02d', $MONTHS[ $t[4] ], $t[3], $t[2], $t[1] );
+	}
+
+# The mode as ls shows it, with the trailing space where an ACL marker
+# would go
+sub strmode {
+	my( $self, $entry ) = @_;
+	my %letter = (
+		file => '-', hardlink => 'h', symlink => 'l', dir => 'd',
+		char => 'c', block    => 'b', fifo    => 'p',
+		);
+	my $mode = $entry->{mode};
+
+	my @chars = ( $letter{ $entry->{type} } || '-' );
+	foreach my $shift ( 6, 3, 0 ) {
+		my $bits = ( $mode >> $shift ) & 7;
+		push @chars,
+			( $bits & 4 ? 'r' : '-' ),
+			( $bits & 2 ? 'w' : '-' ),
+			( $bits & 1 ? 'x' : '-' );
+		}
+
+	$chars[3] = $chars[3] eq 'x' ? 's' : 'S' if $mode & 04000;
+	$chars[6] = $chars[6] eq 'x' ? 's' : 'S' if $mode & 02000;
+	$chars[9] = $chars[9] eq 'x' ? 't' : 'T' if $mode & 01000;
+
+	return join( '', @chars ) . ' ';
+	}
+
+# Extracting
+#
+# mode_x
+#
+# Extract the entries in the archive, or the ones that match the
+# operands. With -v, say x NAME for each on standard error.
+sub mode_x {
+	my( $self ) = @_;
+
+	$self->open_input;
+	$self->do_chdir;
+	$self->setup_patterns;
+
+	unless( defined $self->{umask} ) {
+		my $umask = umask;
+		$self->{umask} = defined $umask ? $umask : 0;
+		}
+
+	my $verbose = $self->{options}{verbose};
+	while( my $entry = $self->read_entry ) {
+		unless( $self->matches( $entry->{name} ) and $self->edit_pathname( $entry ) ) {
+			$self->skip_data( $entry );
+			next;
+			}
+
+		if( $verbose > 1 ) { $self->error( 'x ' . $self->format_verbose( $entry ) ) }
+		elsif( $verbose )  { $self->error( "x $entry->{name}" ) }
+
+		my $problem = $self->extract_entry( $entry );
+		if( defined $problem ) {
+			$self->error( $entry->{name} ) unless $verbose;
+			$self->error( ": $problem" );
+			$self->error( "\n" ) unless $verbose;
+			$self->{failed} = 1;
+			}
+
+		$self->error( "\n" ) if $verbose;
+		}
+
+	$self->finish_directories;
+	$self->report_unmatched;
+	}
+
+# edit_pathname( ENTRY )
+#
+# Unless -P, take any leading / off the entry's name and the target
+# of a hard link, and say so the first time. Returns false if there's
+# no name left.
+sub edit_pathname {
+	my( $self, $entry ) = @_;
+	return 1 if $self->{options}{absolute_paths};
+
+	$entry->{name} = $self->strip_absolute( $entry->{name} );
+	$entry->{linkname} = $self->strip_absolute( $entry->{linkname} )
+		if $entry->{type} eq 'hardlink';
+
+	return length $entry->{name};
+	}
+
+sub strip_absolute {
+	my( $self, $path ) = @_;
+	if( $path =~ s{\A/+}{} ) {
+		$self->message( "Removing leading '/' from member names" )
+			unless $self->{warned}{leading_slash}++;
+		$path = '.' unless length $path;
+		}
+	return $path;
+	}
+
+# extract_entry( ENTRY )
+#
+# Make the file, directory, or link for an entry, replacing what's in
+# its way. Returns nothing if that worked, and the problem if it
+# didn't. Either way, it reads the entry's data.
+#
+# Unless -P, it refuses names with a .. part, and names that go
+# through a symbolic link.
+sub extract_entry {
+	my( $self, $entry ) = @_;
+
+	my $problem = $self->_extract_entry( $entry );
+	$self->skip_data( $entry ) unless $entry->{data_read};
+	return $problem;
+	}
+
+sub _extract_entry {
+	my( $self, $entry ) = @_;
+	my $name = $entry->{name};
+	my $type = $entry->{type};
+
+	unless( $self->{options}{absolute_paths} ) {
+		foreach my $path ( $name, ( $type eq 'hardlink' ? $entry->{linkname} : () ) ) {
+			return "Path contains '..': " . $self->strerror( -1 )
+				if grep { $_ eq '..' } split m{/}, $path;
+			my $link = $self->symlink_in_path( $path );
+			return "Cannot extract through symlink $path: " . $self->strerror( 0 )
+				if defined $link;
+			}
+		}
+
+	( my $path = $name ) =~ s{(?<=.)/+\z}{};
+
+	my $problem = $self->make_parents( $path );
+	return $problem if defined $problem;
+
+	if( $type eq 'dir' ) {
+		my $created = 0;
+		unless( -d $path and ! -l $path ) {
+			$problem = $self->clear_path( $path );
+			return $problem if defined $problem;
+			mkdir $path, 0777
+				or return "Can't create '$name': " . $self->strerror( $! + 0 );
+			$created = 1;
+			}
+		# like bsdtar, don't change the mode of a directory that was
+		# already there, but do set its time
+		push @{ $self->{directories} }, {
+			path  => $path,
+			mode  => ( $created ? $entry->{mode} & 0777 & ~$self->{umask} : undef ),
+			mtime => $entry->{mtime},
+			atime => $entry->{atime},
+			};
+		return;
+		}
+
+	if( $type eq 'hardlink' ) {
+		my $target = $entry->{linkname};
+		return "Hard-link target '$target' does not exist: " . $self->strerror( _errno('ENOENT') )
+			unless lstat $target;
+		$problem = $self->clear_path( $path );
+		return $problem if defined $problem;
+		link $target, $path
+			or return "Can't create '$name': " . $self->strerror( $! + 0 );
+		return;
+		}
+
+	if( $type eq 'symlink' ) {
+		$problem = $self->clear_path( $path );
+		return $problem if defined $problem;
+		my $ok = eval { symlink $entry->{linkname}, $path };
+		return "Can't create '$name': " . $self->strerror( $ok ? 0 : $! + 0 ) unless $ok;
+		return;
+		}
+
+	if( $type eq 'fifo' ) {
+		$problem = $self->clear_path( $path );
+		return $problem if defined $problem;
+		require POSIX;
+		my $ok = eval { POSIX::mkfifo( $path, $entry->{mode} & 0777 & ~$self->{umask} ) };
+		return "Can't create '$name': " . $self->strerror( $! + 0 ) unless $ok;
+		return;
+		}
+
+	if( $type eq 'char' or $type eq 'block' ) {
+		return "Can't create '$name': " . $self->strerror( _errno('EPERM') );
+		}
+
+	$problem = $self->clear_path( $path );
+	return $problem if defined $problem;
+
+	open my $fh, '>', $path
+		or return "Can't create '$name': " . $self->strerror( $! + 0 );
+	binmode $fh;
+	my $ok = $self->copy_data( $entry, $fh );
+	$entry->{data_read} = 1;
+	$ok = 0 unless close $fh;
+	return "Write failed: " . $self->strerror( $! + 0 ) unless $ok;
+
+	chmod $entry->{mode} & 0777 & ~$self->{umask}, $path;
+	utime $entry->{atime}, $entry->{mtime}, $path unless $self->{options}{no_mtime};
+
+	return;
+	}
+
+# The first part of PATH, before its last part, that is a symbolic link
+sub symlink_in_path {
+	my( $self, $path ) = @_;
+	my @parts = grep { length and $_ ne '.' } split m{/}, $path;
+	pop @parts;
+
+	my $so_far = '';
+	foreach my $part ( @parts ) {
+		$so_far = length $so_far ? "$so_far/$part" : $part;
+		return $so_far if -l $so_far;
+		}
+	return;
+	}
+
+# Make the missing directories above PATH
+sub make_parents {
+	my( $self, $path ) = @_;
+	my @parts = split m{/}, $path;
+	pop @parts;
+
+	my $so_far = $path =~ m{\A/} ? '' : undef;
+	foreach my $part ( @parts ) {
+		$so_far = defined $so_far ? "$so_far/$part" : $part;
+		next unless length $so_far and $part ne '.';
+		next if -d $so_far;
+		mkdir $so_far, 0777
+			or return "Failed to create dir '$so_far': " . $self->strerror( $! + 0 );
+		}
+	return;
+	}
+
+# Remove a file, link, or empty directory in the way of a new one
+sub clear_path {
+	my( $self, $path ) = @_;
+	return unless lstat $path;
+	if( -d _ ) {
+		rmdir $path
+			or return "Can't remove already-existing dir: " . $self->strerror( $! + 0 );
+		return;
+		}
+	unlink $path
+		or return "Can't unlink already-existing object: " . $self->strerror( $! + 0 );
+	return;
+	}
+
+# finish_directories
+#
+# Set the modes and times of the extracted directories, deepest first,
+# now that making their contents won't change the times.
+sub finish_directories {
+	my( $self ) = @_;
+	my @dirs = sort { $b->{path} cmp $a->{path} } @{ $self->{directories} };
+	foreach my $dir ( @dirs ) {
+		chmod $dir->{mode}, $dir->{path} if defined $dir->{mode};
+		utime $dir->{atime}, $dir->{mtime}, $dir->{path}
+			unless $self->{options}{no_mtime};
+		}
+	$self->{directories} = [];
+	}
+
+# Creating archives
+#
+# tar writes what bsdtar calls "restricted pax": ustar headers, with a
+# pax extended header in front of an entry only when something about it
+# doesn't fit in ustar, such as a long name.
+#
+# mode_c
+#
+# Archive the operands. A -C dir or -Cdir among them changes the
+# directory for the operands after it.
+sub mode_c {
+	my( $self ) = @_;
+	my @operands = @{ $self->{operands} };
+	$self->fatal( 'no files or directories specified' ) unless @operands;
+
+	$self->open_output;
+	$self->{links}  = {};
+	$self->{owners} = {};
+
+	while( @operands ) {
+		my $operand = shift @operands;
+		if( $operand =~ m/\A-C(.*)\z/s ) {
+			my $dir = $1;
+			unless( length $dir ) {
+				unless( @operands ) {
+					$self->warning( 'Missing argument for -C' );
+					last;
+					}
+				$dir = shift @operands;
+				unless( length $dir ) {
+					$self->warning( "Meaningless argument for -C: ''" );
+					last;
+					}
+				}
+			$self->set_chdir( $dir );
+			next;
+			}
+
+		# like bsdtar, an absolute operand doesn't need the -C
+		$self->do_chdir unless $operand =~ m{\A/};
+		$self->write_hierarchy( $operand );
+		}
+
+	$self->close_output;
+	}
+
+# write_hierarchy( PATH )
+#
+# Archive PATH and, if it's a directory, everything under it. Like
+# bsdtar, this archives a directory's entries in the order the directory
+# lists them, and then goes into its subdirectories.
+sub write_hierarchy {
+	my( $self, $path ) = @_;
+
+	my @stat = lstat $path;
+	unless( @stat ) {
+		$self->warning( "$path: Cannot stat: " . $self->strerror( $! + 0 ) );
+		return;
+		}
+
+	$self->write_item( $path, \@stat );
+	return unless _file_type( $stat[2] ) eq 'dir';
+
+	my @dirs = ( [ $path, \@stat ] );
+	while( my $dir = pop @dirs ) {
+		my $dir_path = $dir->[0];
+		my $dh;
+		unless( opendir $dh, $dir_path ) {
+			$self->warning( "$dir_path: Couldn't open directory: " . $self->strerror( $! + 0 ) );
+			next;
+			}
+		my @names = grep { $_ ne '.' and $_ ne '..' } readdir $dh;
+		closedir $dh;
+
+		foreach my $name ( @names ) {
+			my $child = $dir_path =~ m{/\z} ? "$dir_path$name" : "$dir_path/$name";
+			my @child_stat = lstat $child;
+			unless( @child_stat ) {
+				$self->warning( "$child: Cannot stat: " . $self->strerror( $! + 0 ) );
+				next;
+				}
+			$self->write_item( $child, \@child_stat );
+			push @dirs, [ $child, \@child_stat ]
+				if _file_type( $child_stat[2] ) eq 'dir';
+			}
+		}
+	}
+
+sub _file_type {
+	my( $mode ) = @_;
+	my $format = $mode & 0170000;
+	return $format == 0040000 ? 'dir'
+		: $format == 0120000 ? 'symlink'
+		: $format == 0010000 ? 'fifo'
+		: $format == 0020000 ? 'char'
+		: $format == 0060000 ? 'block'
+		: $format == 0140000 ? 'socket'
+		:                      'file';
+	}
+
+# write_item( PATH, STAT )
+#
+# Add one file, directory, or link to the archive, with STAT, its lstat.
+sub write_item {
+	my( $self, $path, $stat ) = @_;
+
+	my $name = $self->{options}{absolute_paths} ? $path : $self->strip_absolute( $path );
+	my $type = _file_type( $stat->[2] );
+
+	my %entry = (
+		name     => $name,
+		type     => $type,
+		mode     => $stat->[2] & 07777,
+		uid      => $stat->[4],
+		gid      => $stat->[5],
+		size     => 0,
+		mtime    => $stat->[9],
+		linkname => '',
+		uname    => $self->owner_name( user  => $stat->[4] ),
+		gname    => $self->owner_name( group => $stat->[5] ),
+		);
+
+	my $data_fh;
+	if( $type eq 'socket' or $type eq 'char' or $type eq 'block' ) {
+		$self->warning( "$name: tar format cannot archive this kind of file" );
+		return;
+		}
+	elsif( $type eq 'symlink' ) {
+		my $target = readlink $path;
+		unless( defined $target ) {
+			$self->warning( "$name: Couldn't read link: " . $self->strerror( $! + 0 ) );
+			return;
+			}
+		$entry{linkname} = $target;
+		}
+	elsif( $type eq 'file' ) {
+		my $key = "$stat->[0]:$stat->[1]";
+		if( $stat->[3] > 1 and exists $self->{links}{$key} ) {
+			$entry{type}     = 'hardlink';
+			$entry{linkname} = $self->{links}{$key};
+			}
+		else {
+			return if defined $self->{archive_id} and $key eq $self->{archive_id};
+			unless( open $data_fh, '<', $path ) {
+				$self->warning( "$name: Couldn't open: " . $self->strerror( $! + 0 ) );
+				return;
+				}
+			binmode $data_fh;
+			$entry{size} = $stat->[7];
+			$self->{links}{$key} = $name if $stat->[3] > 1;
+			}
+		}
+
+	my $verbose = $self->{options}{verbose};
+	if( $verbose > 1 ) { $self->error( 'a ' . $self->format_verbose( \%entry ) ) }
+	elsif( $verbose )  { $self->error( "a $name" ) }
+
+	$entry{name} .= '/' if $type eq 'dir' and $entry{name} !~ m{/\z};
+	$self->write_header( \%entry );
+
+	if( $data_fh ) {
+		my $left = $entry{size};
+		while( $left > 0 ) {
+			my $want = $left > 65536 ? 65536 : $left;
+			my $got = read $data_fh, my( $buffer ), $want;
+			last unless $got;
+			$self->write_bytes( $buffer );
+			$left -= $got;
+			}
+		# a file that got shorter still needs all of its blocks
+		$self->write_bytes( "\0" x $left ) if $left > 0;
+		close $data_fh;
+		$self->write_padding( $entry{size} );
+		}
+
+	$self->error( "\n" ) if $verbose;
+	}
+
+# The user or group name for an id, or the empty string if there isn't
+# one or this system can't say
+sub owner_name {
+	my( $self, $kind, $id ) = @_;
+	my $cache = $self->{owners}{$kind} ||= {};
+	unless( exists $cache->{$id} ) {
+		my $name = eval { $kind eq 'user' ? ( getpwuid $id )[0] : ( getgrgid $id )[0] };
+		$cache->{$id} = defined $name ? $name : '';
+		}
+	return $cache->{$id};
+	}
+
+# write_header( ENTRY )
+#
+# Write the header for an entry, with a pax extended header before it
+# if the entry needs one. This follows libarchive's pax writer in
+# restricted mode.
+sub write_header {
+	my( $self, $entry ) = @_;
+
+	my $path = $entry->{name};
+	my $ustar_name = $path;
+	my @pax;
+
+	if( $path =~ m/[^\x00-\x7f]/ or ( length $path > 100 and ! $self->split_name( $path ) ) ) {
+		push @pax, path => $path;
+		$ustar_name = $self->build_ustar_entry_name( $path );
+		}
+
+	my $linkname = $entry->{linkname};
+	if( length $linkname > 100 or $linkname =~ m/[^\x00-\x7f]/ ) {
+		push @pax, linkpath => $linkname;
+		$linkname = $entry->{type} eq 'hardlink' ? '././@LongHardLink' : '././@LongSymLink'
+			if length $linkname > 100;
+		}
+
+	my $size = $entry->{type} eq 'file' ? $entry->{size} : 0;
+	my $big_size = $size >= 8 ** 11;
+
+	push @pax, gid => $entry->{gid} if $entry->{gid} >= 1 << 18;
+	push @pax, gname => $entry->{gname}
+		if length $entry->{gname} > 31 or $entry->{gname} =~ m/[^\x00-\x7f]/;
+	push @pax, uid => $entry->{uid} if $entry->{uid} >= 1 << 18;
+	push @pax, uname => $entry->{uname}
+		if length $entry->{uname} > 31 or $entry->{uname} =~ m/[^\x00-\x7f]/;
+
+	my $max_mtime = 8 ** 11;
+	push @pax, mtime => $entry->{mtime}
+		if $entry->{mtime} < 0 or $entry->{mtime} >= $max_mtime;
+	push @pax, size => $size if $big_size;
+
+	if( @pax ) {
+		my $data = '';
+		while( @pax ) {
+			my( $key, $value ) = splice @pax, 0, 2;
+			$data .= $self->pax_record( $key, $value );
+			}
+
+		my $mtime = $entry->{mtime};
+		$mtime = 0 if $mtime < 0;
+		$mtime = $max_mtime if $mtime > $max_mtime;
+
+		$self->write_bytes( $self->ustar_header(
+			name     => $self->build_pax_attribute_name( $ustar_name ),
+			typeflag => 'x',
+			mode     => $entry->{mode} & ~07000,
+			uid      => ( $entry->{uid} >= 1 << 18 ? ( 1 << 18 ) - 1 : $entry->{uid} ),
+			gid      => ( $entry->{gid} >= 1 << 18 ? ( 1 << 18 ) - 1 : $entry->{gid} ),
+			size     => length $data,
+			mtime    => $mtime,
+			linkname => '',
+			uname    => $entry->{uname},
+			gname    => $entry->{gname},
+			) );
+		$self->write_bytes( $data );
+		$self->write_padding( length $data );
+		}
+
+	my %flag = ( file => '0', hardlink => '1', symlink => '2', dir => '5', fifo => '6' );
+	$self->write_bytes( $self->ustar_header(
+		%$entry,
+		name     => $ustar_name,
+		typeflag => $flag{ $entry->{type} },
+		size     => $size,
+		linkname => $linkname,
+		) );
+	}
+
+# ustar_header( FIELDS )
+#
+# The 512-byte ustar header for the fields, with the name split into
+# the prefix and name fields if it's longer than 100 characters. The
+# numbers are octal, spilling into the field terminators and then into
+# base-256 if they don't fit, as libarchive does.
+sub ustar_header {
+	my( $self, %f ) = @_;
+
+	my( $name, $prefix ) = $self->split_name( $f{name} );
+	unless( defined $name ) {
+		$self->warning( "$f{name}: Pathname too long" );
+		( $name, $prefix ) = ( substr( $f{name}, 0, 100 ), '' );
+		}
+
+	my $header = join '',
+		pack( 'a100', $name ),
+		$self->format_number( $f{mode},  "000000 \0",     6, 8 ),
+		$self->format_number( $f{uid},   "000000 \0",     6, 8 ),
+		$self->format_number( $f{gid},   "000000 \0",     6, 8 ),
+		$self->format_number( $f{size},  "00000000000 ", 11, 12 ),
+		$self->format_number( $f{mtime}, "00000000000 ", 11, 11 ),
+		' ' x 8,
+		$f{typeflag},
+		pack( 'a100', $f{linkname} ),
+		"ustar\0", '00',
+		pack( 'a32', $f{uname} ),
+		pack( 'a32', $f{gname} ),
+		"000000 \0",
+		"000000 \0",
+		pack( 'a155', $prefix ),
+		"\0" x 12;
+
+	my $sum = unpack '%32C*', $header;
+	substr( $header, 148, 7 ) = sprintf( '%06o', $sum ) . "\0";
+
+	return $header;
+	}
+
+# Put VALUE in a field like TEMPLATE, which holds DIGITS octal digits
+# and then its terminators. A number too big for that may use up to MAX
+# bytes, and then becomes base-256.
+sub format_number {
+	my( $self, $value, $template, $digits, $max ) = @_;
+
+	if( $value >= 0 ) {
+		foreach my $length ( $digits .. $max ) {
+			next unless $value < 8 ** $length;
+			return sprintf( '%0*o', $length, $value ) . substr( $template, $length );
+			}
+		}
+
+	my @bytes;
+	foreach ( 1 .. $max ) {
+		my $byte = $value % 256;
+		unshift @bytes, $byte;
+		$value = ( $value - $byte ) / 256;
+		}
+	$bytes[0] |= 0x80;
+	return pack( 'C*', @bytes ) . substr( $template, $max );
+	}
+
+# Split a path into the ustar name and prefix fields at the first slash
+# that leaves at most 100 characters for the name, or return nothing if
+# it doesn't fit
+sub split_name {
+	my( $self, $path ) = @_;
+	return ( $path, '' ) if length $path <= 100;
+
+	my $slash = index $path, '/', length( $path ) - 101;
+	$slash = index $path, '/', $slash + 1 if $slash == 0;
+	return if $slash < 0 or $slash == length( $path ) - 1 or $slash > 155;
+
+	return ( substr( $path, $slash + 1 ), substr( $path, 0, $slash ) );
+	}
+
+# build_ustar_entry_name( PATH [, INSERT] )
+#
+# build_pax_attribute_name( PATH )
+#
+# The names that libarchive's pax writer uses when the real name goes in
+# the pax header: the ustar name for the entry, which keeps as much of
+# the start and the end of the path as fits, and the name of the pax
+# header itself, which puts PaxHeader/ before the last part. These
+# are ports of the functions with those names in libarchive's
+# archive_write_set_format_pax.c.
+sub build_ustar_entry_name {
+	my( $self, $src, $insert ) = @_;
+
+	my $suffix_length = 98;
+	my $insert_length = defined $insert ? length( $insert ) + 2 : 0;
+
+	return $src if length $src < 100 and ! defined $insert;
+
+	my $char = sub { substr $src, $_[0], 1 };
+
+	my $filename_end = length $src;
+	my $need_slash = 0;
+	while( 1 ) {
+		if( $filename_end > 0 and $char->( $filename_end - 1 ) eq '/' ) {
+			$filename_end--;
+			$need_slash = 1;
+			next;
+			}
+		if( $filename_end > 1 and substr( $src, $filename_end - 2, 2 ) eq '/.' ) {
+			$filename_end -= 2;
+			$need_slash = 1;
+			next;
+			}
+		last;
+		}
+
+	return ( defined $insert ? $insert : '' ) . '/' if $filename_end == 0;
+
+	$suffix_length-- if $need_slash;
+
+	my $filename = $filename_end - 1;
+	$filename-- while $filename > 0 and $char->( $filename ) ne '/';
+	$filename++ if $char->( $filename ) eq '/' and $filename < $filename_end - 1;
+
+	$suffix_length -= $insert_length;
+	$filename_end = $filename + $suffix_length if $filename_end > $filename + $suffix_length;
+	$suffix_length -= $filename_end - $filename;
+
+	my $prefix_end = 154;
+	$prefix_end = $filename if $prefix_end > $filename;
+	$prefix_end-- while $prefix_end > 0 and $char->( $prefix_end ) ne '/';
+	$prefix_end++ if $prefix_end < $filename and $char->( $prefix_end ) eq '/';
+
+	my $suffix = $prefix_end;
+	my $suffix_end = $suffix + $suffix_length;
+	$suffix_end = $filename if $suffix_end > $filename;
+	$suffix_end = $suffix if $suffix_end < $suffix;
+	$suffix_end-- while $suffix_end > $suffix and $char->( $suffix_end ) ne '/';
+	$suffix_end++ if $suffix_end < $filename and $char->( $suffix_end ) eq '/';
+
+	my $dest = substr( $src, 0, $prefix_end )
+		. substr( $src, $suffix, $suffix_end - $suffix );
+	$dest .= "$insert/" if defined $insert;
+	$dest .= substr( $src, $filename, $filename_end - $filename );
+	$dest .= '/' if $need_slash;
+
+	return $dest;
+	}
+
+sub build_pax_attribute_name {
+	my( $self, $src ) = @_;
+	return 'PaxHeader/blank' unless defined $src and length $src;
+
+	my $end = length $src;
+	while( 1 ) {
+		if( $end > 0 and substr( $src, $end - 1, 1 ) eq '/' ) { $end--; next }
+		if( $end > 1 and substr( $src, $end - 2, 2 ) eq '/.' ) { $end--; next }
+		last;
+		}
+
+	return '/PaxHeader/rootdir' if $end == 0;
+	return 'PaxHeader/currentdir' if $end == 1 and substr( $src, 0, 1 ) eq '.';
+
+	return $self->build_ustar_entry_name( substr( $src, 0, $end ), 'PaxHeader' );
+	}
+
+# A pax record, "LENGTH KEY=VALUE\n", where LENGTH counts itself too
+sub pax_record {
+	my( $self, $key, $value ) = @_;
+	my $base = length( $key ) + length( $value ) + 3;
+	my $digits = 1;
+	$digits++ while length( $base + $digits ) > $digits;
+	return ( $base + $digits ) . " $key=$value\n";
+	}
+
+# open_output
+#
+# write_bytes( DATA )
+#
+# write_padding( SIZE )
+#
+# close_output
+#
+# Write the archive to its file or standard output, through gzip with
+# -z. Like bsdtar, an archive in a file ends after the two zero blocks,
+# and one on standard output or a device gets zeros to fill a whole
+# 10240-byte record, after the compression.
+sub open_output {
+	my( $self ) = @_;
+	my $archive = $self->{archive};
+
+	my $fh;
+	if( $archive eq '-' ) {
+		$fh = $self->output_fh;
+		}
+	elsif( ! open $fh, '>', $archive ) {
+		$self->fatal( "Failed to open '$archive'" );
+		}
+	binmode $fh;
+
+	$self->{out_fh}     = $fh;
+	$self->{out_bytes}  = 0;
+	# like libarchive, pad standard output, whatever it is, and devices
+	$self->{pad_output} = ( $archive eq '-' or -c $fh or -b $fh ) ? 1 : 0;
+	my @stat = stat $fh;
+	$self->{archive_id} = "$stat[0]:$stat[1]" if @stat and -f _;
+
+	return unless $self->{options}{gzip};
+
+	if( $self->have_module('IO::Compress::Gzip') ) {
+		no warnings 'once';
+		my $buffer = '';
+		my $z = IO::Compress::Gzip->new( \$buffer )
+			or $self->fatal( "Can't compress: $IO::Compress::Gzip::GzipError" );
+		$self->{gzip} = { z => $z, buffer => \$buffer };
+		}
+	else {
+		require File::Temp;
+		my( $tmp_fh, $tmp_name ) = File::Temp::tempfile( UNLINK => 1 );
+		binmode $tmp_fh;
+		$self->{gzip} = { fh => $tmp_fh, name => $tmp_name };
+		}
+	}
+
+sub write_bytes {
+	my( $self, $data ) = @_;
+	my $gzip = $self->{gzip};
+
+	if( ! $gzip ) {
+		$self->_emit( $data );
+		}
+	elsif( $gzip->{z} ) {
+		$gzip->{z}->print( $data );
+		if( length ${ $gzip->{buffer} } >= 65536 ) {
+			$self->_emit( ${ $gzip->{buffer} } );
+			${ $gzip->{buffer} } = '';
+			}
+		}
+	else {
+		print { $gzip->{fh} } $data;
+		}
+	}
+
+sub write_padding {
+	my( $self, $size ) = @_;
+	my $padding = ( BLOCK_SIZE - $size % BLOCK_SIZE ) % BLOCK_SIZE;
+	$self->write_bytes( "\0" x $padding ) if $padding;
+	}
+
+sub close_output {
+	my( $self ) = @_;
+
+	$self->write_bytes( "\0" x ( 2 * BLOCK_SIZE ) );
+
+	if( my $gzip = delete $self->{gzip} ) {
+		if( $gzip->{z} ) {
+			$gzip->{z}->close;
+			$self->_emit( ${ $gzip->{buffer} } );
+			}
+		else {
+			close $gzip->{fh};
+			my $compressed;
+			open $compressed, '-|', 'gzip', '-c', $gzip->{name}
+				or $self->fatal( "Can't run gzip: $!" );
+			binmode $compressed;
+			while( length( my $data = $self->_read_handle( $compressed, 65536 ) ) ) {
+				$self->_emit( $data );
+				}
+			close $compressed or $self->fatal( 'gzip failed' );
+			}
+		}
+
+	if( $self->{pad_output} and my $over = $self->{out_bytes} % RECORD_SIZE ) {
+		$self->_emit( "\0" x ( RECORD_SIZE - $over ) );
+		}
+
+	my $fh = delete $self->{out_fh};
+	if( $self->{archive} eq '-' ) {
+		require IO::Handle;
+		$fh->flush;
+		}
+	else {
+		close $fh or $self->fatal( "Write error: " . $self->strerror( $! + 0 ) );
+		}
+	}
+
+sub _emit {
+	my( $self, $data ) = @_;
+	return unless length $data;
+	print { $self->{out_fh} } $data
+		or $self->fatal( "Write error: " . $self->strerror( $! + 0 ) );
+	$self->{out_bytes} += length $data;
+	}
+
+# Messages
+#
+# input_fh, output_fh, error_fh
+#
+# The standard filehandles, as methods so a subclass or a test can use
+# others.
+#
+# output( TEXT )
+#
+# error( TEXT )
+#
+# Print to standard output or standard error. error flushes standard
+# output first, so that the two come out in order.
+#
+# message( TEXT )
+#
+# Print tar: TEXT and a newline to standard error.
+#
+# warning( TEXT )
+#
+# Like message, but also make tar exit with 1 when it's done (a
+# delayed error, in bsdtar's terms).
+#
+# fatal( TEXT )
+#
+# Stop tar with tar: TEXT.
+#
+# usage_text
+#
+# bsdtar's usage message.
+#
+# strerror( ERRNO )
+#
+# FreeBSD's text for the error number, so that messages are the same on
+# every system. -1 is libarchive's ARCHIVE_ERRNO_MISC.
+sub input_fh  { \*STDIN  }
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
+
+sub message {
+	my( $self, $text ) = @_;
+	$self->error( "$self->{program}: $text\n" );
+	}
+
+sub warning {
+	my( $self, $text ) = @_;
+	$self->message( $text );
+	$self->{failed} = 1;
+	}
+
+sub fatal {
+	my( $self, $text ) = @_;
+	die $self->_error( message => $text );
+	}
+
+sub usage_text {
+	my( $self ) = @_;
+	my $p = $self->{program};
+	return <<"USAGE";
+Usage:
+  List:    $p -tf <archive-filename>
+  Extract: $p -xf <archive-filename>
+  Create:  $p -cf <archive-filename> [filenames...]
+  Help:    $p --help
+USAGE
+	}
+
+sub strerror {
+	my( $self, $errno ) = @_;
+	return "Unknown error: $errno" if $errno < 0;
+	return 'No error: 0' if $errno == 0;
+
+	require Errno;
+	foreach my $name ( keys %STRERROR ) {
+		my $code = Errno->can( $name ) or next;
+		return $STRERROR{$name} if $code->() == $errno;
+		}
+
+	local $! = $errno;
+	return "$!";
+	}
+
+sub _errno {
+	my( $name ) = @_;
+	require Errno;
+	my $code = Errno->can( $name );
+	return $code ? $code->() : -1;
+	}
+
+sub _error {
+	my( $self, %args ) = @_;
+	return PerlPowerTools::tar::Error->new( %args );
+	}
+
+# Anything that isn't one of our errors is a bug in this program.
+# Report it rather than let it escape from run.
+sub _as_error {
+	my( $self, $error ) = @_;
+	return $error if ref $error and eval { $error->isa('PerlPowerTools::tar::Error') };
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	return $self->_error( message => "internal error: $error" );
+	}
 }
 
-sub read_header
-{
- my $read = shift;
- my $buf = '';
- my $err = &$read($buf,512);
- fatal("Cannot read:$err") if $err;
- if (length($buf) == 512)
-  {
-   return undef if $buf =~ /^\0{512}/;
-   my %info;
-   ($info{'archname'}, $info{'mode'}, $info{'uid'}, $info{'gid'}, $info{'size'},
-       $info{'mtime'}, $info{'chksum'}, $info{'linkflag'}, $info{'arch_linkname'},
-       $info{'magic'}, $info{'uname'}, $info{'gname'}, $info{'devmajor'}, $info{'devminor'})
-    = unpack('A100A8A8A8A12A12A8A1A100A8A32A32A8A8',$buf);
-   foreach my $key (qw(archname arch_linkname magic uname gname))
-    {
-     $info{$key} =~ s/\0(?:.|\n)*$//;
-    }
-   foreach my $key (qw(mode uid gid size mtime chksum))
-    {
-     my $val = $info{$key};
-     if ($val =~ /^\s*([0-7]+)$/)
-      {
-       $info{$key} = oct($1);
-      }
-     else
-      {
-       $val =~ s/([^\x20-\x7f])/sprintf('\%03o',unpack('C',$1))/eg;
-       warn "$key is '$val'\n";
-      }
-    }
-   return \%info;
-  }
- else
-  {
-   fatal("size is " . length($buf) . " not 512") if (length($buf));
-  }
- return undef;
+ERROR: {
+package PerlPowerTools::tar::Error;
+
+sub new {
+	my( $class, %args ) = @_;
+	return bless { status => PerlPowerTools::tar::EX_FAILURE(), %args }, $class;
+	}
+
+sub message { $_[0]{message} }
+sub usage   { $_[0]{usage} }
+sub status  { $_[0]{status} }
 }
-
-sub read_data
-{
- my ($read,$hdr,$fh) = @_;
- my $size = $hdr->{'size'};
- my $blocks = int(($size+511)/512);
- my $first = 1;
- while ($blocks--)
-  {
-   my $buf = '';
-   my $err = &$read($buf,512);
-   fatal("Cannot read: $err") if $err;
-   my $len = length($buf);
-   if ($len != 512)
-    {
-     fatal("Size is $len not 512: $!");
-    }
-   if ($fh)
-    {
-     $buf = substr($buf,0,$size) if ($size < 512);
-     if ($first)
-      {
-       if ($buf =~ /([^\r\n\s!-~])/)
-        {
-         warn "Binary due to $1 (".ord($1).")\n";
-         binmode($fh)
-        }
-       $first = 0;
-      }
-     print $fh $buf;
-     $size -= length($buf);
-    }
-  }
-}
-
-sub skip_entry
-{
- my ($read,$hdr) = @_;
- read_data($read,$hdr,undef);
-}
-
-sub make_dir
-{
- my $name = shift;
- make_dir($1) if ($name =~ m#^(.*)/[^/]+#);
- unless (-d $name)
-  {
-   mkdir($name, 0777) or fatal("Cannot create directory '$name': $!");
-   warn "mkdir $name\n" if ($opt{'v'});
-  }
-}
-
-sub extract_entry
-{
- my ($read,$hdr) = @_;
- my $name = $hdr->{'archname'};
- if ($opt{'m'})
-  {
-   $name =~ s/([A-Z])/_\l$1/g;
-  }
- make_dir($1) if ($name =~ m#^(.*)/[^/]+#);
- if (-f $name && !-w $name)
-  {
-   chmod(0666,$name);
-   unlink($name)
-  }
- my $fh = IO::File->new($name, 'w') unless ($name =~ m#/$#);
- warn "Cannot open $name:$!" unless ($fh);
- read_data($read,$hdr,$fh);
- if ($fh)
-  {
-   my $t = $hdr->{'mtime'};
-   $fh->close;
-   utime($t,$t,$name);
-   chmod($hdr->{'mode'} & 0777,$name);
-  }
-}
-
-sub mode_str
-{
- my $mode = shift;
- my $str = '';
- $str .= ($mode & 4) ? 'r' : '-';
- $str .= ($mode & 2) ? 'w' : '-';
- $str .= ($mode & 1) ? 'x' : '-';
-}
-
-sub list_entry
-{
- my $hdr = shift;
- my $mode = $hdr->{'mode'};
- my $str  = '-';  # Needs to be 'd', 'l', 'c', 'b' etc.
- $str .= mode_str(($mode >> 6) & 7);
- $str .= mode_str(($mode >> 3) & 7);
- $str .= mode_str(($mode >> 0) & 7);
- $str .= sprintf(" %d/%d %12d ",$hdr->{'uid'},$hdr->{'gid'},$hdr->{'size'});
- my $t = localtime($hdr->{'mtime'});
- $t =~ s/^\w+\s//;
- $t =~ s/(\d+:\d+):\d+/$1/;
- $str .= $t;
- $str .= ' ';
- $str .= $hdr->{'archname'};
- return $str;
-}
-
-if ($opt{'c'})
- {
-  fatal('-c not implemeted');
- }
-else
- {
-  my $fh;
-  my $read;
-  my $hdr;
-
-  $| = 1;
-
-  if (defined $opt{'f'})
-   {
-    if ($opt{'f'} eq '-')
-     {
-      $fh = *STDIN;
-     }
-    else
-     {
-      fatal("Cannot open '$opt{'f'}': is a directory") if (-d $opt{'f'});
-      open($fh, '<', $opt{'f'}) or fatal("Cannot open $opt{'f'}: $!");
-     }
-   }
-  else
-   {
-    fatal("No archive file specified; -f must be set");
-   }
-  binmode $fh;
-
-  if ($opt{'z'} || $opt{'Z'})
-   {
-    eval { require Compress::Zlib } or fatal('Compress::Zlib not found');
-    Compress::Zlib->import;
-    my $gz = gzopen($fh, 'rb') or fatal("Cannot gzopen: $Compress::Zlib::gzerrno");
-    $read = sub { $gz->gzread($_[0],$_[1]) < 0 ? $Compress::Zlib::gzerrno : 0 };
-   }
-  else
-   {
-    $read = sub { read($fh, $_[0], $_[1]) < 0 ? $! : 0 };
-   }
-  while ($hdr = read_header($read))
-   {
-    if ($opt{'x'})
-     {
-      extract_entry($read,$hdr);
-     }
-    else
-     {
-      skip_entry($read,$hdr);
-     }
-    if ($opt{'v'})
-     {
-      print list_entry($hdr),"\n"
-     }
-    elsif ($opt{'t'})
-     {
-      print $hdr->{'archname'},"\n";
-     }
-   }
- }
-exit EX_SUCCESS;
 
 __END__
 
@@ -249,3 +1671,119 @@ __END__
 =head1 NAME
 
 tar - manipulate tape archives
+
+=head1 SYNOPSIS
+
+	tar -c [-Pvz] [-f archive] [-C dir] [file | -C dir ...]
+	tar -t [-vz] [-f archive] [-C dir] [pattern ...]
+	tar -x [-mPvz] [-f archive] [-C dir] [pattern ...]
+
+	tar {c|t|x}[mPvz][f archive] ...
+
+=head1 DESCRIPTION
+
+This is a tar that acts like FreeBSD's tar (bsdtar, from libarchive).
+It creates (-c), lists (-t), and extracts (-x) tar archives. It reads
+ustar, pax, and GNU long-name archives, and gzipped archives without
+being told that they are. It writes ustar archives, with a pax
+extended header for an entry only when ustar can't hold something
+about it, such as a long name.
+
+The first word can be an old-style bundle of option letters without a
+dash, such as C<tar tvf archive.tar>. The letters that take an
+argument take the next words in order.
+
+=head1 OPTIONS
+
+=over 4
+
+=item * -c
+
+Create an archive from the files and directories in the operands.
+Directories are archived with everything under them.
+
+=item * -t
+
+List the entries in the archive, or the ones that match the patterns.
+
+=item * -x
+
+Extract the entries in the archive, or the ones that match the
+patterns. The umask applies to the modes.
+
+=item * -C dir
+
+Change to the directory before working: for -t and -x, after opening
+the archive. For -c, a C<-C dir> among the operands changes the
+directory for the operands after it. A relative directory is relative
+to the previous one.
+
+=item * -f archive
+
+The archive to read or write. C<-> is standard input or output.
+Without -f, tar uses the TAPE environment variable, then F</dev/sa0>
+if it exists, and then standard input or output.
+
+=item * -m
+
+With -x, don't restore modification times.
+
+=item * -P
+
+Keep a leading C</> in names, and let -x extract names that have a
+C<..> part or go through a symbolic link. Without -P, tar removes the
+leading C</> and says so once, and refuses the others.
+
+=item * -v
+
+With -t, show a long listing like C<ls -l>. With -x and -c, say
+C<x NAME> or C<a NAME> for each entry on standard error. A second -v
+adds the long listing to those.
+
+=item * -z
+
+With -c, compress the archive with gzip. With -t and -x it does
+nothing, since tar recognizes gzipped archives on its own. Without
+IO::Compress::Gzip or IO::Uncompress::Gunzip, which come with Perl
+5.10 and later, tar runs an external F<gzip>.
+
+=back
+
+=head1 PATTERNS
+
+A pattern matches an entry with that name or anything under it, with
+or without a trailing slash. A pattern that matches nothing is an
+error, but tar still lists or extracts the rest.
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - success
+
+=item * 1 - an error: a bad option, a bad archive, a pattern that
+matched nothing, a file that couldn't be archived or extracted
+
+=back
+
+When tar can keep going after an error, it does, and then says
+C<Error exit delayed from previous errors> at the end.
+
+=head1 SEE ALSO
+
+FreeBSD's bsdtar(1), from libarchive, L<https://www.libarchive.org>.
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+The earlier PerlPowerTools tar was by Nick Ing-Simmons.
+
+I made heavy use of Claude Opus 5.5 to help with planning and with
+translating the behavior of FreeBSD's tar into Perl.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut

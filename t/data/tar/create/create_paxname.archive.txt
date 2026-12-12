@@ -1,0 +1,4 @@
+compression=none length=3584 trailing_zero_blocks=2 leftover_bytes=0
+name=pax/ prefix= type=5 mode=0755 size=0 mtime=fixture linkname= magic=ustar version=00 checksum=ok data=
+name=PaxHeader/ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp prefix=pax type=x mode=0644 size=138 mtime=fixture linkname= magic=ustar version=00 checksum=ok data=138\x20path=pax/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp.txt\x0a
+name=pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp prefix=pax type=0 mode=0644 size=9 mtime=fixture linkname= magic=ustar version=00 checksum=ok data=pax\x20name\x0a

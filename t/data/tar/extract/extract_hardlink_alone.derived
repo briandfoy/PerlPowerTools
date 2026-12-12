@@ -1,0 +1,4 @@
+Derived from the FreeBSD source, not captured: no period after the delayed-error message.
+  tar/bsdtar.c main(): lafe_warnc(0, "Error exit delayed from previous errors")
+Derived from the FreeBSD source, not captured: no period after the hard-link message.
+  libarchive/archive_write_disk_posix.c restore_entry(): "Hard-link target '%s' does not exist"

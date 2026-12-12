@@ -1,0 +1,5 @@
+dest/ dir mode=0755 mtime=other
+dest/long/ dir mode=0755 mtime=fixture
+dest/long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ dir mode=0755 mtime=fixture
+dest/long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ dir mode=0755 mtime=fixture
+dest/long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccc.txt file mode=0644 mtime=fixture links=1 data=long\x20name\x0a

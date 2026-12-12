@@ -1,0 +1,2 @@
+drwxr-xr-x  0 user   group       0 Feb  3  2001 pax/
+-rw-r--r--  0 user   group       9 Feb  3  2001 pax/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp.txt
