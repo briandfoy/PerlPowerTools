@@ -1,4 +1,5 @@
 require './t/lib/common.pl';
+skip_without_test_data();
 my $Script = program_name();
 
 use Test::More;

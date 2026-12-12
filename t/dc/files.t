@@ -5,6 +5,7 @@ use File::Basename qw(basename);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # Each NAME.dc file runs with NAME.stdout.txt and NAME.stderr.txt as
 # the expected output, which came from /usr/bin/dc (Gavin D. Howard's

@@ -7,6 +7,7 @@ use File::Compare;
 
 use lib qw(t/lib);
 require "common.pl";
+skip_without_test_data();
 
 my $program = program_name();
 
