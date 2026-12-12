@@ -407,6 +407,14 @@ always ascending:
 	% factor 51542032387
 	51542032387: 786433 65539
 
+FreeBSD's I<factor> can print a factor twice when Pollard's method
+splits a composite factor into three or more primes, so its factors
+multiply to more than the number. This version prints each factor
+once:
+
+	% factor 321431503804105786642339769002194779
+	321431503804105786642339769002194779: 81379651 24385817 139439197 1161583498021
+
 I<factor> uses Math::BigInt::GMP for big numbers when it's installed,
 and the pure-Perl Math::BigInt backend otherwise.
 

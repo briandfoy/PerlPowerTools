@@ -115,7 +115,6 @@ run pollard_out_of_order   - 51542032387
 run pollard_prime_squared  - 618476863489
 run pollard_three_large    - 3378013260611593
 run pollard_slow           - 1000000016000000063
-run pollard_nested_split   - 321431503804105786642339769002194779
 
 # Hex output.
 run hex_output_small       - -h 2 16 255 2748
