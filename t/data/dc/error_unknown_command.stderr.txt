@@ -1,0 +1,4 @@
+
+Parse error: bad character 'w'
+    t/data/dc/error_unknown_command.dc:1
+

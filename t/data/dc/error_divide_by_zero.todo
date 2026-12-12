@@ -1,0 +1,1 @@
+bin/dc warns "divide by 0" and keeps going instead of a Math error that stops

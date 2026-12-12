@@ -1,0 +1,1 @@
+bin/dc keeps arrays on the register stack, so La pops the array

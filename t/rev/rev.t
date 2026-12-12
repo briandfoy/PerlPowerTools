@@ -2,7 +2,6 @@ use strict;
 use warnings;
 
 use Test::More;
-END { done_testing() }
 
 use lib qw(t/lib);
 use utils;
@@ -10,6 +9,9 @@ use utils;
 use File::Basename;
 use File::Spec::Functions;
 use IPC::Run3 qw(run3);
+
+require './t/lib/common.pl';
+skip_without_test_data();
 
 my $command = 'bin/rev';
 my $basename = basename($command);
@@ -65,3 +67,5 @@ subtest "help" => sub {
 			}
 		}
 	};
+
+done_testing();

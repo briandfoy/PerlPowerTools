@@ -7,6 +7,9 @@ use Test::More;
 
 use IPC::Run3 qw(run3);
 
+require './t/lib/common.pl';
+skip_without_test_data();
+
 sub test_sort {
     local $Test::Builder::Level = $Test::Builder::Level + 1;
     my( $args ) = @_;

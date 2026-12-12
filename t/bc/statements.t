@@ -6,6 +6,7 @@ use Test::More;
 
 require './t/lib/common.pl';
 require './t/bc/lib/harness.pl';
+skip_without_test_data();
 
 # Statements: blocks, if and else, while, for, break, quit, strings,
 # print, and comments, including statements that span lines. Each
