@@ -1,0 +1,1 @@
+bin/strings does not have the -number form for the minimum length, which elftoolchain appends to a -n value
