@@ -133,9 +133,10 @@ If FILE is '-', standard output will be used.
 
 =head1 AUTHOR
 
-Originally by Nick Ing-Simmons but since irrecognizably hacked on
-by Tom Christiansen. brian d foy further packaged, improved, and tested
-it.
+Originally by Nick Ing-Simmons C<< <nick@ni-s.u-net.com> >> but since
+irrecognizably hacked on by Tom Christiansen C<< <tchrist@perl.com> >>.
+brian d foy C<< <briandfoy@pobox.com> >> further packaged, improved, and
+tested it.
 
 =head1 COPYRIGHT and LICENSE
 
