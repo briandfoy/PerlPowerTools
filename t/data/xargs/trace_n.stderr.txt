@@ -1,0 +1,2 @@
+PERL -e print join( q( ), map { qq([$_]) } @ARGV ), qq(\n) a b
+PERL -e print join( q( ), map { qq([$_]) } @ARGV ), qq(\n) c

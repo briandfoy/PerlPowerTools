@@ -1,0 +1,1 @@
+/bin/echo a b c

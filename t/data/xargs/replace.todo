@@ -1,0 +1,1 @@
+bin/xargs -I does not remove the blanks at the start and end of the line
