@@ -1,2 +1,0 @@
-proposed behavior: MIME-tools reference silently treats a bare -d
-as the current directory, reads standard input, and exits 0

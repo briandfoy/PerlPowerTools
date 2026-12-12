@@ -1,2 +1,0 @@
-proposed message: MIME-tools reference saves the body undecoded too,
-but warns "no decoder for x-made-up at .../MIME/Parser.pm line 789."
