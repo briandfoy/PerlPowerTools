@@ -62,8 +62,6 @@ my @groups = adjacent_unique(@getgroups);
 
 my $user_name = user_name($ruid);
 
-my $hash_todo = 'bin/id puts the groups in a hash, so their order is random';
-
 subtest 'default format' => sub {
 	my $expected = "uid=$ruid" . paren( user_name($ruid) )
 		. " gid=$rgid" . paren( group_name($rgid) );
@@ -73,11 +71,8 @@ subtest 'default format' => sub {
 		if @groups;
 	$expected .= "\n";
 
-	my $todo = $hash_todo;
-	$todo .= '; bin/id puts euid before gid' if $euid != $ruid;
-
 	foreach my $args ( [], [ '-a' ], [ '--' ] ) {
-		output_is( $args, $expected, $todo );
+		output_is( $args, $expected );
 		}
 	};
 
@@ -104,9 +99,9 @@ subtest '-G' => sub {
 	my $numbers = join( ' ', @groups ) . "\n";
 	my $names   = join( ' ', map { name_or_number( group_name($_), $_ ) } @groups ) . "\n";
 
-	output_is( [ '-G' ],             $numbers, $hash_todo );
-	output_is( [ '-Gn' ],            $names,   $hash_todo );
-	output_is( [ '-G', '-n' ],       $names,   $hash_todo );
+	output_is( [ '-G' ],             $numbers );
+	output_is( [ '-Gn' ],            $names );
+	output_is( [ '-G', '-n' ],       $names );
 	};
 
 subtest '-p' => sub {
@@ -126,14 +121,10 @@ subtest '-p' => sub {
 		. join( ' ', map { name_or_number( group_name($_), $_ ) } @groups )
 		. "\n";
 
-	my $todo = 'bin/id separates the labels with a space instead of a tab';
-	$todo .= ' and always shows rgid' if $rgid == $egid;
-	$todo .= "; $hash_todo";
-
-	output_is( [ '-p' ],             $expected, $todo );
+	output_is( [ '-p' ],             $expected );
 
 	# -n means nothing to -p, but is not an error
-	output_is( [ '-p', '-n' ],       $expected, $todo );
+	output_is( [ '-p', '-n' ],       $expected );
 	};
 
 subtest '-P' => sub {
@@ -142,10 +133,10 @@ subtest '-P' => sub {
 
 	my $expected = pline(@pw);
 
-	output_is( [ '-P' ],             $expected, '-P is not supported' );
+	output_is( [ '-P' ],             $expected );
 
 	# -r means nothing to -P, but is not an error
-	output_is( [ '-P', '-r' ],       $expected, '-P is not supported' );
+	output_is( [ '-P', '-r' ],       $expected );
 	};
 
 # dir() and shell() use getpwuid(getuid()), the real uid
@@ -153,9 +144,9 @@ subtest '-d and -s' => sub {
 	my @pw = getpwuid($ruid);
 	plan skip_all => "no passwd entry for uid $ruid" unless @pw;
 
-	output_is( [ '-d' ],             "$pw[7]\n", '-d is not supported' );
-	output_is( [ '-s' ],             "$pw[8]\n", '-s is not supported' );
-	output_is( [ '-a', '-d' ],       "$pw[7]\n", '-d is not supported' );
+	output_is( [ '-d' ],             "$pw[7]\n" );
+	output_is( [ '-s' ],             "$pw[8]\n" );
+	output_is( [ '-a', '-d' ],       "$pw[7]\n" );
 	};
 
 done_testing();
