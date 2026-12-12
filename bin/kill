@@ -44,6 +44,7 @@ sub new {
 		error_fh  => \*STDERR,
 		%args,
 		}, $class;
+	$self->{signals} = $class->signal_table unless $self->{signals};
 	return $self;
 	}
 
@@ -57,7 +58,7 @@ sub _run {
 	my $signal = 'TERM';
 
 	if( $args[0] eq '-l' ) {
-		$self->siglist(@signals);
+		$self->output( $self->signal_list );
 		return EX_SUCCESS;
 		}
 	elsif( $args[0] =~ m/\A-([0-9]+)\z/ ) {
@@ -109,6 +110,81 @@ sub siglist {
 
 sub getsigs {
 	split ' ', $Config{'sig_name'};
+	}
+
+# The system's signals, from what this perl knows about them in
+# %Config, arranged the way FreeBSD's kill and its libc str2sig and
+# sig2str see them. A caller can pass its own SIG_NAME and SIG_NUM
+# strings, in the format of %Config, to try another system's signals.
+#
+#   canonical  number => name, for the listed numbers
+#   number_of  uppercase name => number, for the listed names
+#   listed     the numbers that kill -l lists, in order
+#   max        the largest signal number, which plays the part of
+#              FreeBSD's SIGRTMAX as the upper limit
+#   rtmin      the realtime range, if %Config has RTMIN and RTMAX
+#   rtmax
+#
+# A number's name is the first one %Config gives it. %Config lists
+# aliases, such as IOT, CLD, POLL, and Windows' BREAK, after the real
+# names, and like FreeBSD, kill doesn't take them. The listed numbers
+# are those from 1 to the largest whose name is real: not a NUMnn name
+# that perl made up for a number without one, and not in the realtime
+# range. That's FreeBSD's sys_signame.
+sub signal_table {
+	my( $class, $sig_name, $sig_num ) = @_;
+	$sig_name = $Config{sig_name} unless defined $sig_name;
+	$sig_num  = $Config{sig_num}  unless defined $sig_num;
+
+	my @names = split ' ', $sig_name;
+	my @nums  = split ' ', $sig_num;
+
+	my( %first_name, %first_number );
+	my $max = 0;
+	foreach my $i ( 0 .. $#names ) {
+		my( $name, $num ) = ( $names[$i], $nums[$i] );
+		next unless defined $num;
+		$first_number{$name} = $num  unless exists $first_number{$name};
+		$first_name{$num}    = $name unless exists $first_name{$num};
+		$max = $num if $num > $max;
+		}
+
+	my( $rtmin, $rtmax ) = @first_number{ qw(RTMIN RTMAX) };
+	( $rtmin, $rtmax ) = () unless defined $rtmin and defined $rtmax;
+
+	my @listed = grep {
+		exists $first_name{$_}
+			and $first_name{$_} !~ m/\ANUM[0-9]+\z/
+			and ! ( defined $rtmin and $_ >= $rtmin and $_ <= $rtmax )
+		} 1 .. $max;
+
+	my %canonical = map { $_ => $first_name{$_} } @listed;
+	my %number_of = map { uc $first_name{$_} => $_ } @listed;
+
+	return {
+		canonical => \%canonical,
+		number_of => \%number_of,
+		listed    => \@listed,
+		max       => $max,
+		rtmin     => $rtmin,
+		rtmax     => $rtmax,
+		};
+	}
+
+# The kill -l text: the listed names separated by spaces, with a
+# newline after the middle one and the last one. For K names the first
+# line has int((K+1)/2). With no gaps in the numbers, that is
+# FreeBSD's newline after NSIG/2 and NSIG-1.
+sub signal_list {
+	my( $self ) = @_;
+	my $table = $self->{signals};
+	my @names = map { $table->{canonical}{$_} } @{ $table->{listed} };
+	return '' unless @names;
+
+	my $first = int( ( @names + 1 ) / 2 );
+	my $text = join( ' ', @names[ 0 .. $first - 1 ] ) . "\n";
+	$text .= join( ' ', @names[ $first .. $#names ] ) . "\n" if $first < @names;
+	return $text;
 	}
 
 sub output {
