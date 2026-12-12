@@ -1,0 +1,1 @@
+an unknown signal goes to stdout as "$0: NAME: Unknown signal; valid signals...", with the name uppercased and the numbered list, and exits 1 instead of 2

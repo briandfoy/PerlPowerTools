@@ -1,0 +1,1 @@
+kill.c -s calls str2sig, which takes numbers 1 to SIGRTMAX; macOS says "unknown signal 9"

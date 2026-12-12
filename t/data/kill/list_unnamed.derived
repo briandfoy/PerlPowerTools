@@ -1,0 +1,1 @@
+sig2str.c: a number below SIGRTMIN without a name prints as the number

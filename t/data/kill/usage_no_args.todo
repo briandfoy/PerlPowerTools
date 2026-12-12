@@ -1,0 +1,1 @@
+usage goes to stdout with the full $0, in a different form, and exits 1 instead of 2

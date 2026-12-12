@@ -1,0 +1,1 @@
+signal arguments are not read like str2sig, which drops a SIG prefix and takes numbers 1 to the largest signal and RTMIN+n; -SIG9 is an unknown signal instead of 9

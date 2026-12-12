@@ -1,0 +1,2 @@
+kill: unknown signal {TOO_BIG}; valid signals:
+{SIGNAL_LIST}

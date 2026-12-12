@@ -1,0 +1,1 @@
+MSWin32: kill(2) on a missing process gives EINVAL on Windows (see t/kill/windows.t)
