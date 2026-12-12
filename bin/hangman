@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: hangman
@@ -106,8 +108,6 @@ sub print_noose {
 	$line_4 = " / \\ |\n" if( $num > 5 );
 	print "\n$line_1$line_2$line_3  @y\n$line_4$line_5$line_6";
 }
-
-=encoding utf8
 
 =head1 NAME
 

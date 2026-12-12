@@ -2,6 +2,8 @@
 use warnings;
 use strict;
 
+=encoding utf8
+
 =begin metadata
 
 Name: rot13
@@ -20,8 +22,6 @@ while ( <> ) {
 };
 
 __END__
-
-=encoding utf8
 
 =head1 NAME
 

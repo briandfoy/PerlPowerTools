@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: uuencode
@@ -86,8 +88,6 @@ sub encode {
 	exit EX_FAILURE;
     }
 }
-
-=encoding utf8
 
 =head1 NAME
 

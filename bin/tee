@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: tee
@@ -77,8 +79,6 @@ sub VERSION_MESSAGE {
 }
 
 __END__
-
-=encoding utf8
 
 =head1 NAME
 

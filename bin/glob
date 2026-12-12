@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: glob
@@ -188,8 +190,6 @@ sub output_list {
 	print STDOUT join $separator, @$array;
 	print "\n";
 	}
-
-=encoding utf8
 
 =head1 NAME
 

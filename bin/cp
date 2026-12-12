@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: cp
@@ -129,8 +131,6 @@ sub usage {
 __PACKAGE__;
 
 =pod
-
-=encoding utf8
 
 =head1 NAME
 

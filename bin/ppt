@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: ppt
@@ -57,8 +59,6 @@ sub usage {
 }
 
 print "----------\n";
-
-=encoding utf8
 
 =head1 NAME
 

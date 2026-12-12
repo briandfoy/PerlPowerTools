@@ -2,6 +2,8 @@
 use strict;
 use subs qw(core_time);
 
+=encoding utf8
+
 =begin metadata
 
 Name: date
@@ -187,8 +189,6 @@ sub windows_time_zones {
 
 	return \%hash;
 	}
-
-=encoding utf8
 
 =head1 NAME
 

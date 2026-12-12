@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: comm
@@ -96,8 +98,6 @@ sub usage {
 }
 
 __END__
-
-=encoding utf8
 
 =head1 NAME
 

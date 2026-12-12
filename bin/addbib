@@ -1,6 +1,8 @@
 #!/usr/bin/perl
 use strict;
 
+=encoding utf8
+
 =begin metadata
 
 Name: addbib

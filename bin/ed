@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: ed
@@ -1177,8 +1179,6 @@ sub edWarn {
 }
 
 __END__
-
-=encoding utf8
 
 =head1 NAME
 

@@ -5,6 +5,8 @@ use strict;
 use warnings;
 use open qw(:std :utf8);
 
+=encoding utf8
+
 =begin metadata
 
 Name: units
@@ -762,8 +764,6 @@ sub token_value {
 
   return $rc;        # Perl takes care of the others.
 }
-
-=encoding utf8
 
 =head1 NAME
 

@@ -2,6 +2,8 @@
 #
 # perlpowertools - helper script for PerlPowerTools
 
+=encoding utf8
+
 =begin metadata
 
 Name: perlpowertools

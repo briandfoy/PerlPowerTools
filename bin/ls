@@ -2,6 +2,8 @@
 use utf8;
 use open qw(:std :utf8);
 
+=encoding utf8
+
 =begin metadata
 
 Name: ls
@@ -663,8 +665,6 @@ sub VERSION_MESSAGE {
 __PACKAGE__;
 
 =pod
-
-=encoding utf8
 
 =head1 NAME
 

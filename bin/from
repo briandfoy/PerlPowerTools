@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: from
@@ -111,8 +113,6 @@ while (<>) {
     }
   }
 }
-
-=encoding utf8
 
 =head1 NAME
 

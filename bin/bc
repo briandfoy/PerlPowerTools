@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: bc
@@ -4292,8 +4294,6 @@ sub new { bless {}, $_[0] }
 __END__
 
 =pod
-
-=encoding utf8
 
 =head1 NAME
 
