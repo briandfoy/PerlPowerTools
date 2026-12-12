@@ -1,0 +1,12 @@
+abc
+abcd
+hello world
+x
+yz12345
+next line
+end
+high
+bytes
+   spaces 
+C:\path\to\file.txt
+!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~

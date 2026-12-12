@@ -1,0 +1,1 @@
+bin/strings prints its own usage text, not the elftoolchain usage text

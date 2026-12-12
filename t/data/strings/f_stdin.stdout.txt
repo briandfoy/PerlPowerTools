@@ -1,0 +1,9 @@
+{standard input}: abcd
+{standard input}: hello world
+{standard input}: yz12345
+{standard input}: next line
+{standard input}: high
+{standard input}: bytes
+{standard input}:    spaces 
+{standard input}: C:\path\to\file.txt
+{standard input}: !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
