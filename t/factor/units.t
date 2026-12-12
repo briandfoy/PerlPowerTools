@@ -161,6 +161,47 @@ subtest factor_line => sub {
 		}
 	};
 
+subtest backend => sub {
+	my $have_gmp = eval { require Math::BigInt::GMP; 1 };
+	is( Math::BigInt->config()->{lib},
+		$have_gmp ? 'Math::BigInt::GMP' : 'Math::BigInt::Calc',
+		'uses GMP when it is there, and Calc otherwise' );
+	};
+
+subtest is_probable_prime => sub {
+	can_ok( $class, 'is_probable_prime' ) or return;
+	foreach my $n ( qw(2 3 65537 65539 786433 6700417 761838257287
+		2305843009213693951) ) {
+		ok f( 'is_probable_prime', Math::BigInt->new( $n ) ), "$n is prime";
+		}
+
+	# 3215031751 is a strong pseudoprime to bases 2, 3, 5, and 7, and
+	# 3825123056546413051 to every prime base up to 23.
+	foreach my $n ( qw(1 4 4295360521 51542032387 3215031751
+		3825123056546413051) ) {
+		ok !f( 'is_probable_prime', Math::BigInt->new( $n ) ), "$n is not prime";
+		}
+	};
+
+# The orders come from FreeBSD's output in t/data/factor.
+subtest pollard_pminus1 => sub {
+	can_ok( $class, 'pollard_pminus1' ) or return;
+	my @table = (
+		[ '4295360521'       => [ qw(65539 65539) ]        ],
+		[ '51542032387'      => [ qw(786433 65539) ]       ],
+		[ '3378013260611593' => [ qw(786433 65539 65539) ] ],
+		[ '18446744073709551617' => [ qw(274177 67280421310721) ] ],
+		);
+
+	foreach my $row ( @table ) {
+		my( $n, $expected ) = @$row;
+		my $big = Math::BigInt->new( $n );
+		my @factors = eval { f( 'pollard_pminus1', $big ) };
+		is_deeply [ map { "$_" } @factors ], $expected, "factors of $n";
+		is "$big", $n, "$n is unchanged";
+		}
+	};
+
 # These expectations come from the plan's Behavior section. The
 # FreeBSD data in t/data/factor checks the same things in freebsd.t.
 subtest run => sub {
