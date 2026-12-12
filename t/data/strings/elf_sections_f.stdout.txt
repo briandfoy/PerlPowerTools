@@ -1,0 +1,3 @@
+t/data/strings/input/elf64le.bin: text in alloc
+t/data/strings/input/elf64le.bin: cut off he
+t/data/strings/input/elf64le.bin: z rodata

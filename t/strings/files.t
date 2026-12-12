@@ -33,6 +33,25 @@ require './t/lib/common.pl';
 #   eof5.bin    a NUL and then a 5-character string with no terminator
 #   empty.bin   no bytes
 #
+#   elf64le.bin  an ELF64 LSB executable with .text and .rodata
+#                (SHF_ALLOC), .comment and .shstrtab (not SHF_ALLOC),
+#                and .bss (SHT_NOBITS, but with bytes in the file).
+#                A string runs off the end of .text into .comment,
+#                and a short one off the end of .rodata into .bss.
+#   elf32be.bin  the same sections in an ELF32 MSB executable
+#   elf_bad_version.bin  an ELF64 header with EI_VERSION 0, which
+#                libelf calls ELF but can't read, then a string
+#   elf_version_2.bin  an ELF64 header with EI_VERSION 2, which libelf
+#                doesn't call ELF, then a string
+#   elf_core.bin  an ELF64 core file with no sections, then a string
+#   elf_no_sections.bin  an ELF64 executable with no sections, then
+#                a string
+#
+# The ELF fixtures were made with pack, and their expected output
+# with a model of the scanner that is separate from bin/strings. The
+# rules for which files are ELF and which sections to scan come from
+# contrib/elftoolchain/libelf (elf_begin, gelf_getehdr, elf_nextscn).
+#
 # The reference is FreeBSD's strings, which is elftoolchain's. There
 # was no FreeBSD system to run it on, so the expected output was NOT
 # captured from a binary. It was derived from the source: a small Perl
@@ -40,9 +59,9 @@ require './t/lib/common.pl';
 # last changed in commit 5eac9c1cb009615c1d9371e1ea757503a1c010e6;
 # its older tag is "$Id: strings.c 3648 2018-11-22 23:26:43Z emaste $")
 # and of the GNU-compatible messages and argument permuting in FreeBSD's
-# lib/libc/stdlib/getopt_long.c. None of the fixtures is an ELF file,
-# so strings scans every byte, as it does with -a. See plans/strings.md
-# for what the source didn't settle.
+# lib/libc/stdlib/getopt_long.c. Without -a, strings scans only some
+# sections of an ELF file, and every byte of anything else. See
+# plans/strings.md for what the source didn't settle.
 #
 # The cases run from the repository root, so file paths in messages
 # are relative to it. POSIXLY_CORRECT is removed from the environment

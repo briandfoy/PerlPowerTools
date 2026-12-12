@@ -1,0 +1,10 @@
+text in alloc
+cut off here in comment
+comment only
+xyz rodata
+abcd nobits
+.text
+.comment
+.rodata
+.bss
+.shstrtab

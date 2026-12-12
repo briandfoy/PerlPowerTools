@@ -1,0 +1,3 @@
+     53 text in alloc
+     67 cut off he
+    106 z rodata

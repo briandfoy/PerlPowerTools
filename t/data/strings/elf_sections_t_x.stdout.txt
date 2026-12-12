@@ -1,0 +1,3 @@
+     41 text in alloc
+     4f cut off he
+     76 z rodata
