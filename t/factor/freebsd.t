@@ -6,6 +6,8 @@ use Test::More;
 
 require './t/lib/common.pl';
 
+skip_without_test_data();
+
 # Each NAME.args file in t/data/factor has the command-line arguments
 # for one case, one per line, and an optional NAME.stdin file has its
 # standard input. NAME.stdout.txt, NAME.stderr.txt, and NAME.exit have
