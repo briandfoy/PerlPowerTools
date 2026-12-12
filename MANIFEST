@@ -204,4 +204,5 @@ t/yes/yes.t
 xt/changes.t
 xt/perlcritic.t
 xt/perlcriticrc
+xt/pod-structure.t
 xt/pod.t
