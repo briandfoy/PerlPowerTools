@@ -67,6 +67,17 @@ our @WHOISWHERE = (
 	[ '',        'whois.iana.org'        ],
 	);
 
+# The starts of lines that refer to another server, from
+# whois_referral[] in whois.c. Only the first one that matches counts.
+our @REFERRAL_PREFIXES = (
+	'whois:',                                # IANA
+	'Whois Server:',                         # Verisign and more
+	'Registrar WHOIS Server:',               # registrars
+	'ReferralServer:  whois://',             # ARIN
+	'ReferralServer:  rwhois://',            # ARIN
+	'descr:          region. Please query',  # AfriNIC
+	);
+
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
 sub run {
@@ -100,6 +111,14 @@ sub _run {
 	binmode $self->output_fh;
 
 	my $port = defined $options->{port} ? $options->{port} : DEFAULT_PORT;
+	$self->{port} = $port;
+
+	# Follow referrals only when nothing chose a server and there's no
+	# -Q, or with -R, which wins over -Q. A server from the environment
+	# counts as chosen.
+	my $chosen = grep { defined } $options->{country}, $options->{host},
+		@ENV{ qw(WHOIS_SERVER RA_SERVER) };
+	$self->{recurse} = ( $options->{R} or ( ! $chosen and ! $options->{Q} ) ) ? 1 : 0;
 
 	# whois stops at the first error, so a failed name stops the rest
 	foreach my $name ( @names ) {
@@ -143,7 +162,8 @@ sub choose_server {
 # came, CR and all. Unless -S is on, Nominet's "-- " line ends the
 # answer, and so does the "Last update" notice, after a newline. ARIN
 # and RIPE answers lose the comments before the first other line, and
-# the next comment ends them.
+# the next comment ends them. With referrals on, the first printed
+# line that refers to another server sends the same query there next.
 sub whois {
 	my( $self, $query, $host, $port ) = @_;
 
@@ -154,6 +174,8 @@ sub whois {
 
 	# 2 skips comments, 1 stops at the next one, 0 does neither
 	my $comment = ( ! $spam and ( lc $host eq ANICHOST or lc $host eq RNICHOST ) ) ? 2 : 0;
+
+	my( $next_host, $next_port );
 
 	local $/ = "\n";
 	while( defined( my $line = readline $fh ) ) {
@@ -170,6 +192,10 @@ sub whois {
 
 		$self->output($line);
 
+		if( $self->{recurse} and ! defined $next_host ) {
+			( $next_host, $next_port ) = $self->find_referral($line);
+			}
+
 		if( ! $spam and $self->is_last_update($line) ) {
 			$self->output("\n");
 			last;
@@ -177,7 +203,48 @@ sub whois {
 		}
 	close $fh;
 
+	( $next_host, $next_port ) = $self->next_server( $host, $next_host, $next_port );
+	return unless defined $next_host;
+
+	$self->output( "# $next_host\n\n" );
+	$self->whois( $query, $next_host, $next_port );
+
 	return;
+	}
+
+# The (HOST, PORT) that LINE refers to, or nothing. After any spaces,
+# the line starts with one of the prefixes, ignoring case, then any
+# spaces and the host. A colon after the host and 1 to 5 digits is
+# the port, but anything else after a colon means no referral. Without
+# a port, the referral uses the -p port or the default, not the
+# current one.
+sub find_referral {
+	my( $self, $line ) = @_;
+
+	( my $rest = $line ) =~ s/\A +//;
+	foreach my $prefix ( @REFERRAL_PREFIXES ) {
+		next unless lc substr( $rest, 0, length $prefix ) eq lc $prefix;
+
+		$rest = substr $rest, length $prefix;
+		$rest =~ s/\A +//;
+		return unless $rest =~ m/\A([A-Za-z0-9.\-]+)(:?)([0-9]*)/;
+		my( $host, $colon, $digits ) = ( $1, $2, $3 );
+
+		return( $host, $self->{port} ) unless length $colon;
+		return( $host, $digits ) if length $digits >= 1 and length $digits <= 5;
+		return;
+		}
+
+	return;
+	}
+
+# Where to go after asking HOST: the referral, if any, unless it's
+# HOST again, ignoring case and the port.
+sub next_server {
+	my( $self, $host, $next_host, $next_port ) = @_;
+	return unless defined $next_host;
+	return if lc $next_host eq lc $host;
+	return( $next_host, $next_port );
 	}
 
 sub is_nominet_end {

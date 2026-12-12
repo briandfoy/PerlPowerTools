@@ -1,1 +1,0 @@
-bin/whois has no -R option, ignores WHOIS_SERVER, and has no -p port option.
