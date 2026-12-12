@@ -43,6 +43,20 @@ our %OPTION_HOST = (
 	P => 'whois.peeringdb.com', r => 'whois.ripe.net',
 	);
 
+# The default server for a name, from whoiswhere[] in whois.c: the
+# first suffix that ends the name wins, ignoring case, but only if the
+# name is longer than the suffix. Nominet doesn't refer to JANET, so
+# .ac.uk and .gov.uk names go there first.
+our @WHOISWHERE = (
+	[ '-ARIN',   'whois.arin.net'        ],
+	[ '-NICAT',  'at' . QNICHOST_TAIL    ],
+	[ '-NORID',  'no' . QNICHOST_TAIL    ],
+	[ '-RIPE',   'whois.ripe.net'        ],
+	[ '.ac.uk',  'ac.uk' . QNICHOST_TAIL ],
+	[ '.gov.uk', 'ac.uk' . QNICHOST_TAIL ],
+	[ '',        'whois.iana.org'        ],
+	);
+
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
 sub run {
@@ -88,13 +102,30 @@ sub _run {
 	return EX_SUCCESS;
 	}
 
-# The server for NAME: -c, then an option that picks a server.
+# The server for NAME: -c, then an option that picks a server, then
+# WHOIS_SERVER, then RA_SERVER, then the default for NAME, if any.
 sub server_for {
 	my( $self, $name ) = @_;
-	my $options = $self->{options};
+	my $options = $self->{options} || {};
 
 	return $options->{country} . QNICHOST_TAIL if defined $options->{country};
-	return $options->{host} if defined $options->{host};
+	return $options->{host}    if defined $options->{host};
+	return $ENV{WHOIS_SERVER}  if defined $ENV{WHOIS_SERVER};
+	return $ENV{RA_SERVER}     if defined $ENV{RA_SERVER};
+	return $self->choose_server($name);
+	}
+
+# The default server for NAME, or nothing.
+sub choose_server {
+	my( $self, $name ) = @_;
+
+	foreach my $row ( @WHOISWHERE ) {
+		my( $suffix, $server ) = @$row;
+		next unless length $name > length $suffix;
+		my $end = substr $name, length($name) - length($suffix);
+		return $server if lc $end eq lc $suffix;
+		}
+
 	return;
 	}
 
