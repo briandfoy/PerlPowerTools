@@ -1,0 +1,1 @@
+kill.c: errx(2, "invalid signal number: %s", *argv); macOS says "illegal signal number"
