@@ -153,6 +153,61 @@ subtest 'unsupported options' => sub {
 	error_like( \%setuid, [ '-cu' ], qr/\Aid: loginclass: \Q$enosys\E\n\z/ );
 	};
 
+# On Windows, id answers from the login name and the environment,
+# and fails as if the call it needs wasn't implemented for the rest.
+# This is PerlPowerTools' own choice, since FreeBSD has no Windows.
+subtest 'Windows' => sub {
+	require POSIX;
+	my $enosys = do { local $! = POSIX::ENOSYS(); "$!" };
+
+	my %windows = ( os => 'MSWin32', login => 'alice' );
+
+	local $ENV{USERPROFILE} = 'C:\\Users\\alice';
+	local $ENV{COMSPEC}     = 'C:\\Windows\\system32\\cmd.exe';
+
+	output_is( \%windows, [],               "uid=(alice)\n" );
+	output_is( \%windows, [ '-a' ],         "uid=(alice)\n" );
+	output_is( \%windows, [ '-un' ],        "alice\n" );
+	output_is( \%windows, [ '-unr' ],       "alice\n" );
+	output_is( \%windows, [ '-p' ],         "uid\talice\n" );
+	output_is( \%windows, [ '-pn' ],        "uid\talice\n" );
+	output_is( \%windows, [ '-d' ],         "C:\\Users\\alice\n" );
+	output_is( \%windows, [ '-s' ],         "C:\\Windows\\system32\\cmd.exe\n" );
+
+	my %fails = (
+		getuid    => [ [ '-u' ], [ '-ur' ] ],
+		getgid    => [ [ '-g' ], [ '-gn' ], [ '-gr' ] ],
+		getgroups => [ [ '-G' ], [ '-Gn' ] ],
+		getpwuid  => [ [ '-P' ] ],
+		getpwnam  => [ [ 'alice' ], [ '-un', 'alice' ], [ '-d', 'alice' ], [ '0' ] ],
+		getaudit  => [ [ '-A' ] ],
+		mac_prepare_type => [ [ '-M' ] ],
+		loginclass       => [ [ '-c' ] ],
+		);
+
+	foreach my $label ( sort keys %fails ) {
+		foreach my $args ( @{ $fails{$label} } ) {
+			error_like( \%windows, $args, qr/\Aid: \Q$label: $enosys\E\n\z/ );
+			}
+		}
+
+	# usage errors come first, as everywhere else
+	error_like( \%windows, [ '-n' ],  qr/\Ausage: id \[user\]\n/ );
+	error_like( \%windows, [ '-x' ],  qr/\Aid: illegal option -- x\nusage: id/ );
+
+	# no login name
+	foreach my $args ( [], [ '-un' ], [ '-p' ] ) {
+		error_like( { %windows, login => undef }, $args, qr/\Aid: getlogin: \Q$enosys\E\n\z/ );
+		}
+
+	# no environment variable for -d or -s. The local above puts them
+	# back after this subtest.
+	delete $ENV{USERPROFILE};
+	delete $ENV{COMSPEC};
+	error_like( \%windows, [ '-d' ], qr/\Aid: getpwuid: \Q$enosys\E\n\z/ );
+	error_like( \%windows, [ '-s' ], qr/\Aid: getpwuid: \Q$enosys\E\n\z/ );
+	};
+
 done_testing();
 
 # Run id with SETUP's system values and ARGS, and check that it

@@ -49,6 +49,7 @@ sub run {
 # Any of these arguments replace what id would get from the system:
 #
 #	program         the name in error messages, instead of basename($0)
+#	os              instead of $^O, to act as on Windows with MSWin32
 #	real_uid        instead of $<
 #	effective_uid   instead of $>
 #	real_gid        instead of the first number in $(
@@ -76,6 +77,8 @@ sub _run {
 	my( $options, @users ) = $self->process_arguments(@args);
 	return $self->usage unless $options;
 	return $self->usage if $self->check_options( $options, @users );
+
+	return $self->windows( $options, @users ) if $self->is_windows;
 
 	# Like FreeBSD, use only the first argument and ignore the rest
 	my $pw = @users ? $self->who( $users[0] ) : undef;
@@ -299,9 +302,73 @@ sub unsupported {
 		c => 'loginclass',
 		);
 
+	$self->not_implemented( $label{$option} );
+	}
+
+# Fail as err(3) would after the call LABEL fails with ENOSYS
+sub not_implemented {
+	my( $self, $label ) = @_;
 	require POSIX;
 	local $! = POSIX::ENOSYS();
-	die "$label{$option}: $!\n";
+	die "$label: $!\n";
+	}
+
+# Windows has no uids, gids, groups, or passwd entries that core Perl
+# can see ($< and $( are always 0), only the login name. Answer what
+# that and the environment can: the name alone in the default format,
+# the name for -un and -p, %USERPROFILE% for -d, and %COMSPEC% for -s.
+# Everything else fails as if the call it needs wasn't implemented.
+sub windows {
+	my( $self, $options, @users ) = @_;
+
+	return $self->unsupported('A') if $options->{A};
+	return $self->unsupported('c') if $options->{c};
+	return $self->not_implemented('getpwnam') if @users;
+
+	return $self->not_implemented('getgid') if $options->{g};
+
+	if( $options->{u} ) {
+		return $self->not_implemented('getuid') unless $options->{n};
+		$self->output( $self->_windows_name . "\n" );
+		return EX_SUCCESS;
+		}
+
+	return $self->_windows_env( 'USERPROFILE' ) if $options->{d};
+	return $self->not_implemented('getgroups') if $options->{G};
+	return $self->unsupported('M') if $options->{M};
+	return $self->not_implemented('getpwuid') if $options->{P};
+
+	if( $options->{p} ) {
+		$self->output( "uid\t" . $self->_windows_name . "\n" );
+		return EX_SUCCESS;
+		}
+
+	return $self->_windows_env( 'COMSPEC' ) if $options->{s};
+
+	$self->output( 'uid=(' . $self->_windows_name . ")\n" );
+	return EX_SUCCESS;
+	}
+
+sub _windows_name {
+	my( $self ) = @_;
+	my $name = $self->login;
+	$self->not_implemented('getlogin') unless defined $name and length $name;
+	return $name;
+	}
+
+# -d and -s on Windows, from the environment instead of a passwd entry
+sub _windows_env {
+	my( $self, $variable ) = @_;
+	my $value = $ENV{$variable};
+	$self->not_implemented('getpwuid') unless defined $value and length $value;
+	$self->output( "$value\n" );
+	return EX_SUCCESS;
+	}
+
+sub is_windows {
+	my( $self ) = @_;
+	my $os = exists $self->{os} ? $self->{os} : $^O;
+	return $os eq 'MSWin32';
 	}
 
 # The user, or else the real uid's passwd entry, for -P, -d, and -s
@@ -368,7 +435,15 @@ sub effective_uid { exists $_[0]{effective_uid} ? $_[0]{effective_uid} : $> }
 sub real_gid      { exists $_[0]{real_gid}      ? $_[0]{real_gid}      : ( split ' ', $( )[0] }
 sub effective_gid { exists $_[0]{effective_gid} ? $_[0]{effective_gid} : ( split ' ', $) )[0] }
 
-sub login { exists $_[0]{login} ? $_[0]{login} : getlogin() }
+# Win32::LoginName is built into Windows Perl
+sub login {
+	my( $self ) = @_;
+	return $self->{login} if exists $self->{login};
+	return getlogin() unless $self->is_windows;
+
+	my $name = eval { Win32::LoginName() };
+	return defined $name ? $name : getlogin();
+	}
 
 sub user_by_name {
 	my( $self, $name ) = @_;
@@ -599,6 +674,30 @@ group database: the user's primary group, and then each group that
 lists the user as a member. That misses groups that a directory
 service won't list. The process's own groups come from
 C<getgroups(2)>, as in FreeBSD.
+
+=head1 WINDOWS
+
+Windows has no user and group IDs, groups, or passwd entries that
+core Perl can see, so F<id> gives a partial answer from the login
+name (from C<Win32::LoginName>) and the environment:
+
+=over 4
+
+=item * C<id> shows the name alone, as C<uid=(NAME)>
+
+=item * C<id -un> and C<id -unr> show the name
+
+=item * C<id -p> shows only the C<uid> line, with the name
+
+=item * C<id -d> shows C<%USERPROFILE%>
+
+=item * C<id -s> shows C<%COMSPEC%>
+
+=back
+
+Everything else, including any user argument, fails as if the call it
+needs wasn't implemented, as in C<id: getuid: Function not
+implemented>. The usage errors are the same as everywhere else.
 
 =head1 TODO
 
