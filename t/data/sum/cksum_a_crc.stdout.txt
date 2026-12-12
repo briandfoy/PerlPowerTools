@@ -1,0 +1,1 @@
+3015617425 6 t/data/sum/input/hello.txt

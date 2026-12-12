@@ -1,1 +1,0 @@
-Getopt::Std's missing-argument message isn't BSD's "option requires an argument -- o", and bin/sum prints its own long usage to stdout, not the BSD usage to stderr

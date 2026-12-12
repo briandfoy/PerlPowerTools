@@ -1,1 +1,0 @@
-bin/sum says "failed to open 'FILE': ERROR" instead of "FILE: ERROR"

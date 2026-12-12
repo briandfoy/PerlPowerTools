@@ -47,8 +47,7 @@ my @cases = (
 	[ 'cksum',            $cksum,   [],           $large, '1187722136 1048577' ],
 	[ 'cksum -o 1',       $cksum,   [ qw(-o 1) ], $large, '61623 1025'         ],
 	[ 'cksum -o 2',       $cksum,   [ qw(-o 2) ], $large, '2189 2049'          ],
-	[ 'cksum -o 3',       $cksum,   [ qw(-o 3) ], $large, '1739718901 1048577',
-		'bin/sum has no -o 3 (the zlib-style CRC-32)' ],
+	[ 'cksum -o 3',       $cksum,   [ qw(-o 3) ], $large, '1739718901 1048577' ],
 	[ 'cksum -o 2 wraps', $cksum,   [ qw(-o 2) ], $wrap,  '254 32897'          ],
 	);
 
