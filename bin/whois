@@ -40,6 +40,9 @@ use constant DKNICHOST => 'whois.dk-hostmaster.dk';
 use constant RNICHOST  => 'whois.ripe.net';
 use constant VNICHOST  => 'whois.verisign-grs.com';
 
+# The notice that ends many answers, before the legal text
+use constant CHOPSPAM => '>>> Last update of WHOIS database:';
+
 # The option letters that pick a server, and the servers they pick
 our %OPTION_HOST = (
 	a => 'whois.arin.net',      A => 'whois.apnic.net',
@@ -136,20 +139,60 @@ sub choose_server {
 	return;
 	}
 
-# One lookup: send QUERY to HOST and print the answer.
+# One lookup: send QUERY to HOST and print the answer, each line as it
+# came, CR and all. Unless -S is on, Nominet's "-- " line ends the
+# answer, and so does the "Last update" notice, after a newline. ARIN
+# and RIPE answers lose the comments before the first other line, and
+# the next comment ends them.
 sub whois {
 	my( $self, $query, $host, $port ) = @_;
 
 	my( $fh, $canonical ) = $self->open_connection( $host, $port );
 	print {$fh} $self->query_line( $query, $host, $canonical );
 
+	my $spam = $self->{options}{S};
+
+	# 2 skips comments, 1 stops at the next one, 0 does neither
+	my $comment = ( ! $spam and ( lc $host eq ANICHOST or lc $host eq RNICHOST ) ) ? 2 : 0;
+
 	local $/ = "\n";
 	while( defined( my $line = readline $fh ) ) {
+		last if ! $spam and $self->is_nominet_end($line);
+
+		if( $comment == 1 ) {
+			last if $line =~ m/\A#/;
+			}
+		elsif( $comment == 2 ) {
+			# whois.c's strchr("#%\r\n", buf[0]) matches a NUL too
+			next if $line =~ m/\A[#%\r\n\0]/;
+			$comment = 1;
+			}
+
 		$self->output($line);
+
+		if( ! $spam and $self->is_last_update($line) ) {
+			$self->output("\n");
+			last;
+			}
 		}
 	close $fh;
 
 	return;
+	}
+
+sub is_nominet_end {
+	my( $self, $line ) = @_;
+	return $line eq "-- \r\n";
+	}
+
+# A line of at least as many bytes as CHOPSPAM that starts with it, or
+# with what comes after its ">>> ", ignoring case.
+sub is_last_update {
+	my( $self, $line ) = @_;
+	return 0 if length $line < length CHOPSPAM;
+	my $start = lc substr $line, 0, length CHOPSPAM;
+	my $short = lc substr CHOPSPAM, 4;
+	return( $start eq lc CHOPSPAM or substr( $start, 0, length $short ) eq $short );
 	}
 
 # The line to send to HOST for QUERY. Unless -S is on, some servers

@@ -1,1 +1,0 @@
-bin/whois has no -p port option (its -p picks whois.apnic.net), so -h with -p is an "ambiguous host specification" error. It also does not stop at the ">>> Last update of WHOIS database:" line, in any case.
