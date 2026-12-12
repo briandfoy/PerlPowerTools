@@ -466,6 +466,10 @@ sub handle_change {
 
 ## final bits of documentation
 
+=head1 AUTHOR
+
+Albert Dvornik, bert@genscan.com
+
 =head1 COPYRIGHT and LICENSE
 
 The Perl code is copyright (c) 1995, 1999 Albert Dvornik <bert@genscan.com>.

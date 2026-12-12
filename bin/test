@@ -510,5 +510,9 @@ escaped from any special shell interpretation.
 
 L<sh>, L<find>
 
+=head1 AUTHOR
+
+Brad Appleton
+
 =cut
 

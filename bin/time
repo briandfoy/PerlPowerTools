@@ -60,6 +60,10 @@ invoked.
 If the command is successfully invoked then B<time> returns
 the exit status of the command.  Otherwise it returns 127.
 
+=head1 AUTHOR
+
+dkulp
+
 =head1 COPYRIGHT and LICENSE
 
 This program is copyright by dkulp 1999.

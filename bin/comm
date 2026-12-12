@@ -102,3 +102,11 @@ __END__
 =head1 NAME
 
 comm - select or reject lines common to two files
+
+=head1 AUTHOR
+
+Mark-Jason Dominus, mjd-perl-comm@plover.comm
+
+=head1 COPYRIGHT and LICENSE
+
+This program is in the public domain.

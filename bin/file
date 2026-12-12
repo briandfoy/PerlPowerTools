@@ -859,6 +859,10 @@ according to their '#!' line in a special test before considering
 magic.  This is faster and typically more reliable than attempts at
 exact string matching on the first line of the script.
 
+=head1 AUTHOR
+
+dkulp
+
 =head1 COPYRIGHT and LICENSE
 
 This program is copyright by dkulp 1999.

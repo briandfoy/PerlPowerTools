@@ -718,6 +718,10 @@ interpretation of the mode bits is probably not portable.  I<ar> doesn't
 check for bogus minor options that don't make sense with a major option --
 they're just ignored.
 
+=head1 AUTHOR
+
+dkulp
+
 =head1 COPYRIGHT and LICENSE
 
 This program is copyright by dkulp 1999.

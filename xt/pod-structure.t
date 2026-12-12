@@ -59,11 +59,9 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	required => [qw(
-		ar ching comm date deroff ed file fmt fold from glob maze pom
-		ppt rot13 sort test time uuencode wump
+		comm fmt fold from glob ppt rot13 sort test uuencode wump
 	)],
 	allowed  => [qw(
-		maze pom
 	)],
 	name     => [qw(
 		pom rot13

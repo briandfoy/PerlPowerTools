@@ -155,3 +155,14 @@ troff, eqn, tbl
 =head1 BUGS
 
 B<deroff> is a simpleton and does not attempt to interpret troff constructs.
+
+=head1 AUTHOR
+
+Nathan Scott Thompson, quimby at city-net dot com
+
+=head1 COPYRIGHT and LICENSE
+
+Copyright 1999 Nathan Scott Thompson.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License.
