@@ -25,6 +25,16 @@ use constant EX_NOHOST   => 68;
 use constant EX_SOFTWARE => 70;
 use constant EX_OSERR    => 71;
 
+# The option letters that pick a server, and the servers they pick
+our %OPTION_HOST = (
+	a => 'whois.arin.net',      A => 'whois.apnic.net',
+	b => 'whois.abuse.net',     f => 'whois.afrinic.net',
+	g => 'whois.nic.gov',       i => 'whois.internic.net',
+	I => 'whois.iana.org',      k => 'whois.krnic.net',
+	l => 'whois.lacnic.net',    m => 'whois.ra.net',
+	P => 'whois.peeringdb.com', r => 'whois.ripe.net',
+	);
+
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
 sub run {
@@ -48,9 +58,47 @@ sub new {
 	}
 
 sub _run {
-	my( $self, @names ) = @_;
-	return $self->usage unless @names;
+	my( $self, @args ) = @_;
+
+	my( $options, @names ) = $self->process_arguments(@args);
+	return $self->usage unless $options and @names;
+	$self->{options} = $options;
+
 	die $self->_error( EX_SOFTWARE, 'lookups are not implemented yet' );
+	}
+
+# Getopt::Std stops at the first argument that isn't an option, as
+# BSD getopt does. Every option that picks a server sets the same
+# thing, so the last one wins, but -c is separate, and -c with any of
+# them is a usage error, whatever the order. This returns nothing for
+# a usage error, and otherwise the options and the names.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	require Getopt::Std;
+	tie my %seen, 'PerlPowerTools::whois::OptionOrder';
+	local @ARGV = @args;
+	my $ok    = Getopt::Std::getopts( 'aAbc:fgh:iIklmp:PQrRS', \%seen );
+	my @order = ( tied %seen )->order;
+	my @names = @ARGV;
+	untie %seen;
+	return unless $ok;
+
+	my %options;
+	foreach my $option ( @order ) {
+		my( $letter, $value ) = @$option;
+		if( exists $OPTION_HOST{$letter} ) { $options{host}    = $OPTION_HOST{$letter} }
+		elsif( $letter eq 'h' )            { $options{host}    = $value }
+		elsif( $letter eq 'c' )            { $options{country} = $value }
+		elsif( $letter eq 'p' )            { $options{port}    = $value }
+		elsif( $letter =~ m/\A[QRS]\z/ )   { $options{$letter} = 1 }
+		# Getopt::Std takes "-:" as an option, since ':' is in its spec
+		else                               { return }
+		}
+
+	return if defined $options{country} and defined $options{host};
+
+	return( \%options, @names );
 	}
 
 sub output_fh { \*STDOUT }
@@ -102,6 +150,26 @@ sub new {
 
 sub status  { $_[0]{status} }
 sub message { $_[0]{message} }
+}
+
+ORDER: {
+# Getopt::Std puts the options in a hash, which loses their order, so
+# process_arguments gives it one of these, which remembers each
+# option and its value in the order they came.
+package PerlPowerTools::whois::OptionOrder;
+# The program runs before this block does, so set @ISA at compile time
+use Tie::Hash ();
+BEGIN { our @ISA = ( 'Tie::ExtraHash' ) }
+
+sub TIEHASH { bless [ {}, [] ], $_[0] }
+
+sub STORE {
+	my( $self, $key, $value ) = @_;
+	push @{ $self->[1] }, [ $key, $value ];
+	$self->[0]{$key} = $value;
+	}
+
+sub order { @{ $_[0][1] } }
 }
 
 1;

@@ -1,1 +1,0 @@
-Its usage message differs and it exits 1 instead of 64 (EX_USAGE).

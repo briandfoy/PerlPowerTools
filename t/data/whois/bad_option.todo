@@ -1,1 +1,1 @@
-Getopt::Std prints "Unknown option: x" instead of "whois: illegal option -- x". Its usage message differs and it exits 1 instead of 64 (EX_USAGE).
+Option parsing uses Getopt::Std without a __WARN__ handler (the user's choice), which prints "Unknown option: x" instead of BSD getopt's "whois: illegal option -- x". The usage message and exit status 64 match.
