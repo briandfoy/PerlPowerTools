@@ -1,0 +1,1 @@
+bin/dc says "stack empty" instead of a Runtime error

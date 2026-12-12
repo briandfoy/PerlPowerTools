@@ -1,0 +1,1 @@
+bin/dc prints "w is unimplemented" to stdout instead of a Parse error
