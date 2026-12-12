@@ -51,6 +51,7 @@ sub new {
 		encoding      => 's',
 		unit_size     => 1,
 		radix         => undef,
+		scan_all      => 0,
 		show_filename => 0,
 		%args,
 		}, $class;
@@ -85,41 +86,172 @@ sub _run {
 
 # Returns an exit status if the program should stop now, and
 # otherwise undef and the file operands.
+#
+# FreeBSD parses the options with getopt_long, which allows bundling
+# (-o8, -n5), takes an option's value from the next argument even if
+# it starts with a -, matches unambiguous prefixes of long options,
+# and permutes, so options can come after file names, unless
+# POSIXLY_CORRECT is set. Getopt::Long does all that with this
+# configuration. strings.c handles each option as it comes, so -h,
+# -v, and a bad value stop everything right there. The callbacks do
+# the same with Getopt::Long's !FINISH.
+#
+# Getopt::Long reports bad options with warn, so a __WARN__ handler,
+# only around the call to it, keeps the first one to turn into
+# getopt_long's message.
 sub process_arguments {
 	my( $self, @args ) = @_;
 
-	require Getopt::Std;
-	our( $opt_a, $opt_f, $opt_o, $opt_n, $opt_t );
-	local( $opt_a, $opt_f, $opt_o, $opt_n, $opt_t );
-	local @ARGV = @args;
+	my $posixly_correct = exists $ENV{POSIXLY_CORRECT};
 
-	Getopt::Std::getopts( 'afon:t:' ) or return $self->usage;
+	my( $status, $message );
+	my $callback = sub {
+		my( $char ) = @_;
+		return sub {
+			return if defined $message;
+			$status = $self->set_option( $char, $_[1] );
+			die "!FINISH" if defined $status;
+			};
+		};
 
-	if( defined $opt_n ) {
-		if( $opt_n !~ m/\A[0-9]+\z/ or $opt_n == 0 ) {
-			$self->warnx( "invalid minimum string length '$opt_n'" );
-			return EX_FAILURE;
-			}
-		$self->{min_length} = $opt_n;
+	my @spec = (
+		( map { $_ => $callback->($_) } 0 .. 9 ),
+		'all|a'             => $callback->('a'),
+		'encoding|e=s'      => $callback->('e'),
+		'print-file-name|f' => $callback->('f'),
+		'help|h'            => $callback->('h'),
+		'bytes|n=s'         => $callback->('n'),
+		'o'                 => $callback->('o'),
+		'radix|t=s'         => $callback->('t'),
+		'version|v|V'       => $callback->('v'),
+		);
+
+	require Getopt::Long;
+	my $saved = Getopt::Long::Configure(
+		qw(bundling no_ignore_case no_getopt_compat no_auto_version no_auto_help),
+		( $posixly_correct ? 'require_order' : 'permute' ),
+		);
+	{
+	local $SIG{__WARN__} = sub {
+		$message = $self->_getopt_long_message( $_[0], $posixly_correct )
+			unless defined $message;
+		};
+	Getopt::Long::GetOptionsFromArray( \@args, @spec );
+	}
+	Getopt::Long::Configure($saved);
+
+	if( defined $message ) {
+		$self->warnx($message);
+		return $self->usage;
+		}
+	return $status if defined $status;
+
+	return( undef, @args );
+	}
+
+# Turn a Getopt::Long warning into the message from FreeBSD's
+# getopt_long. Getopt::Long gives the option without its dashes, and
+# every short option is one character and every long one is more.
+sub _getopt_long_message {
+	my( $self, $warning, $posixly_correct ) = @_;
+	chomp $warning;
+
+	if( $warning =~ m/\AUnknown option: (.+)\z/ ) {
+		my $name = $1;
+		return "unrecognized option `--$name'" if length $name > 1;
+		return( ( $posixly_correct ? 'illegal' : 'invalid' ) . " option -- $name" );
+		}
+	elsif( $warning =~ m/\AOption (.+) requires an argument\z/ ) {
+		my $name = $1;
+		return "option `--$name' requires an argument" if length $name > 1;
+		return "option requires an argument -- $name";
+		}
+	elsif( $warning =~ m/\AOption (.+) does not take an argument\z/ ) {
+		return "option `--$1' doesn't allow an argument";
 		}
 
-	if( $opt_o ) {
+	return $warning;
+	}
+
+# One case of the switch in strings.c's main. It returns an exit
+# status if the program should stop now, and otherwise nothing.
+sub set_option {
+	my( $self, $char, $value ) = @_;
+
+	if( $char =~ m/\A[0-9]\z/ ) {
+		$self->{min_length} = $self->{min_length} * 10 + $char;
+		}
+	elsif( $char eq 'a' ) {
+		$self->{scan_all} = 1;
+		}
+	elsif( $char eq 'e' ) {
+		# Only the first character counts. Like strings.c, s and S
+		# leave the unit size from an earlier -e alone.
+		my $encoding = substr $value, 0, 1;
+		my %unit_size = ( s => undef, S => undef, b => 2, l => 2, B => 4, L => 4 );
+		return $self->usage unless length $encoding and exists $unit_size{$encoding};
+		$self->{encoding}  = $encoding;
+		$self->{unit_size} = $unit_size{$encoding} if defined $unit_size{$encoding};
+		}
+	elsif( $char eq 'f' ) {
+		$self->{show_filename} = 1;
+		}
+	elsif( $char eq 'h' ) {
+		return $self->usage;
+		}
+	elsif( $char eq 'n' ) {
+		$self->{min_length} = _strtoimax($value);
+		if( $self->{min_length} <= 0 ) {
+			$self->warnx( 'option -n should specify a positive decimal integer.' );
+			return EX_USAGE;
+			}
+		}
+	elsif( $char eq 'o' ) {
 		$self->{radix} = 'o';
 		}
-	elsif( defined $opt_t ) {
-		return $self->usage unless $opt_t =~ m/\A[dox]\z/;
-		$self->{radix} = $opt_t;
+	elsif( $char eq 't' ) {
+		my $radix = substr $value, 0, 1;
+		return $self->usage unless $radix =~ m/\A[dox]\z/;
+		$self->{radix} = $radix;
+		}
+	elsif( $char eq 'v' ) {
+		return $self->version;
 		}
 
-	$self->{show_filename} = 1 if $opt_f;
+	return;
+	}
 
-	return( undef, @ARGV );
+# What C's strtoimax returns for base 10: leading whitespace, a sign,
+# and as many digits as there are, ignoring the rest. No digits is 0.
+sub _strtoimax {
+	my( $value ) = @_;
+	return 0 unless $value =~ m/\A[ \t\n\r\f\x0b]*([+-]?[0-9]+)/;
+	return 0 + $1;
 	}
 
 sub usage {
 	my( $self ) = @_;
-	$self->error( "usage: strings [-afo] [-n length] [-t {d|o|x}] [file ...]\n" );
+	$self->error( <<'USAGE' );
+Usage: strings [options] [file...]
+  Print contiguous sequences of printable characters.
+
+  Options:
+  -a     | --all               Scan the entire file for strings.
+  -e ENC | --encoding=ENC      Select the character encoding to use.
+  -f     | --print-file-name   Print the file name before each string.
+  -h     | --help              Print a help message and exit.
+  -n N   | --bytes=N | -N      Print sequences with 'N' or more characters.
+  -o                           Print offsets in octal.
+  -t R   | --radix=R           Print offsets using the radix named by 'R'.
+  -v     | --version           Print a version identifier and exit.
+USAGE
 	return EX_FAILURE;
+	}
+
+sub version {
+	my( $self ) = @_;
+	$self->output( sprintf "strings %s (PerlPowerTools on Perl %vd)\n", $VERSION, $^V );
+	return EX_SUCCESS;
 	}
 
 sub warnx {
