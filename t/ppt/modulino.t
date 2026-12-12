@@ -3,14 +3,18 @@ use warnings;
 
 use Test::More 1;
 
-my $Script = 'bin/ppt';
+require './t/lib/common.pl';
+
+my $Script = program_name();
 my $Class  = 'PerlPowerTools::ppt';
+
+sanity_test($Script);
 
 subtest setup => sub {
 	use lib qw(.);
 	require_ok( $Script );
 	can_ok( $Class, qw(run error output error_fh output_fh input_fh
-		open_input inputs encode encode_byte decode decode_line
+		open_input inputs input_name encode encode_byte decode decode_line
 		usage usage_message version_message exit) );
 	};
 
@@ -214,6 +218,22 @@ subtest 'options' => sub {
 		my $result = run_ppt( 'A', '--', '-' );
 		is( $result->{stdout}, $Border . "| o   .  o|\n" . $Border, 'reads - as a file after --' );
 		};
+	};
+
+# Run the real program in its own process, with the real standard
+# input, output and exit
+subtest 'command line' => sub {
+	my @files = map { "t/data/ppt/$_" } qw(a.txt b.txt);
+	my $input = join '', map { open my $fh, '<', $_ or die "$_: $!"; local $/; <$fh> } @files;
+
+	my $stdin  = run_command( $Script, [], $input );
+	my $result = run_command( $Script, [ @files ], undef );
+	is( $result->{stdout}, $stdin->{stdout}, 'two files encode like their concatenation' );
+	is( $result->{exit}, 0, 'exit status is 0' );
+
+	my $decoded = run_command( $Script, [ '-d' ], $result->{stdout} );
+	is( $decoded->{stdout}, $input, 'the tape decodes to the input' );
+	is( $decoded->{exit}, 0, 'exit status is 0' );
 	};
 
 done_testing();
