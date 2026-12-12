@@ -197,18 +197,20 @@ READ: while (defined ($read_in1 = sysread $fh1, $buffer1, READSZ)) {
         $lines_read += $buffer1 =~ tr[\n][\n];
     }
     $bytes_read += $checklength;
-    my $nlines = $lines_read + 1;
-    my $nbytes = $bytes_read + 1;
 
-    if ($read_in1 < $read_in2) {
-        warn "$Program: EOF on $file1 after byte $nbytes, in line $nlines\n" unless $saw_difference or !$volume;
-        exit EX_DIFFERENT;
-    } elsif ($read_in1 > $read_in2) {
-        warn "$Program: EOF on $file2 after byte $nbytes, in line $nlines\n" unless $saw_difference or !$volume;
-        exit EX_DIFFERENT;
-    } elsif ($read_in1 == 0) {
-        exit EX_DIFFERENT;
+    my $diff = $read_in1 - $read_in2;
+    next if $diff == 0;
+
+    unless ($saw_difference or !$volume) {
+        my $nlines = $lines_read + 1;
+
+        if ($diff < 0) {
+            warn "$Program: EOF on $file1 after byte $bytes_read, in line $nlines\n";
+        } else { # $diff > 0
+            warn "$Program: EOF on $file2 after byte $bytes_read, in line $nlines\n";
+        }
     }
+    exit EX_DIFFERENT;
 }
 
 close $fh1;
