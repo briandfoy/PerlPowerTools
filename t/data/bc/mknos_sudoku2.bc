@@ -1,0 +1,186 @@
+#!/usr/bin/bc -l
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7364005439
+ *
+ * mknos notes that the Amazon Kiro IDE converted this from assembly.
+ *
+ * This bc has a builtin seed, so the program's seed variable is
+ * renamed rseed. The output posted in the comment came from an
+ * earlier bc-experiment; this output is what bin/bc and Gavin
+ * Howard's bc 6.7.6 both give with rseed.
+ */
+
+# Sudoku generator for Linux bc
+# Usage:
+#   bc -l sudoku.bc
+#
+#   Or with custom rseed:
+#   echo "rseed=42; " | cat - sudoku.bc | bc -l
+#
+#   Or using process ID as rseed:
+#   echo "rseed=$$; " | cat - sudoku.bc | bc -l
+#
+# Constant: number of cells to display (rest will be blanked with 0)
+# 81 = full board, lower values = more difficult puzzle
+display_count = 30
+
+# Simple PRNG (Linear Congruential Generator)
+# rseed will be set to default if not provided externally
+if (rseed == 0) {
+    rseed = 12345
+}
+
+# Get random number (0 to 32767)
+define rnd() {
+    rseed = (rseed * 1103515245 + 12345) % 2147483648
+    return (rseed / 65536) % 32768
+}
+
+# Get random number modulo n (returns 0 to n-1)
+define rand_mod(n) {
+    auto r
+    r = rnd()
+    return r % n
+}
+
+# Board storage: 81 cells (0-80)
+# board[row*9 + col] = value
+
+# Fill base board with valid pattern
+# board[r][c] = ((r*3 + r/3 + c) % 9) + 1
+define fill_base_board() {
+    auto r, c, idx, val
+
+    for (r = 0; r < 9; r++) {
+        for (c = 0; c < 9; c++) {
+            idx = r * 9 + c
+            val = ((r * 3 + r / 3 + c) % 9) + 1
+            board[idx] = val
+        }
+    }
+}
+
+# Swap two rows
+define swap_rows(ra, rb) {
+    auto c, idxa, idxb, tmp
+
+    for (c = 0; c < 9; c++) {
+        idxa = ra * 9 + c
+        idxb = rb * 9 + c
+        tmp = board[idxa]
+        board[idxa] = board[idxb]
+        board[idxb] = tmp
+    }
+}
+
+# Swap two columns
+define swap_cols(ca, cb) {
+    auto r, idxa, idxb, tmp
+
+    for (r = 0; r < 9; r++) {
+        idxa = r * 9 + ca
+        idxb = r * 9 + cb
+        tmp = board[idxa]
+        board[idxa] = board[idxb]
+        board[idxb] = tmp
+    }
+}
+
+# Randomize rows within each 3-row band
+define randomize_rows() {
+    auto band, i, base, ra, rb
+
+    for (band = 0; band < 3; band++) {
+        base = band * 3
+        # Perform several random swaps within this band
+        for (i = 0; i < 8; i++) {
+            ra = base + rand_mod(3)
+            rb = base + rand_mod(3)
+            if (ra != rb) {
+                ignore = swap_rows(ra, rb)
+            }
+        }
+    }
+}
+
+# Randomize columns within each 3-column stack
+define randomize_cols() {
+    auto stack, i, base, ca, cb
+
+    for (stack = 0; stack < 3; stack++) {
+        base = stack * 3
+        # Perform several random swaps within this stack
+        for (i = 0; i < 8; i++) {
+            ca = base + rand_mod(3)
+            cb = base + rand_mod(3)
+            if (ca != cb) {
+                ignore = swap_cols(ca, cb)
+            }
+        }
+    }
+}
+
+# Print the board
+define print_board() {
+    auto r, c, idx, val
+
+    for (r = 0; r < 9; r++) {
+        for (c = 0; c < 9; c++) {
+            idx = r * 9 + c
+            val = board[idx]
+            if (val == 0) print "." else print val
+            # print val
+            if (c < 8) {
+                print " "
+            }
+        }
+        print "\n"
+    }
+}
+
+# Blank some board entries, keeping only display_count cells
+# Uses Fisher-Yates shuffle to randomly select which cells to keep
+define blank_entries() {
+    auto i, j, tmp, keep_indices[], idx
+
+    # Initialize array of all indices (0-80)
+    for (i = 0; i < 81; i++) {
+        keep_indices[i] = i
+    }
+
+    # Fisher-Yates shuffle to randomize indices
+    for (i = 80; i > 0; i--) {
+        j = rand_mod(i + 1)
+        # Swap keep_indices[i] and keep_indices[j]
+        tmp = keep_indices[i]
+        keep_indices[i] = keep_indices[j]
+        keep_indices[j] = tmp
+    }
+
+    # Blank all cells except the first display_count indices
+    for (i = display_count; i < 81; i++) {
+        idx = keep_indices[i]
+        board[idx] = 0
+    }
+}
+
+# Main execution
+define main() {
+    ignore = fill_base_board()
+    ignore = randomize_rows()
+    ignore = randomize_cols()
+
+    print "Solution:\n"
+    ignore = print_board()
+
+    print "\nPuzzle (", display_count, " clues):\n"
+    ignore = blank_entries()
+    ignore = print_board()
+    return 0
+}
+
+# Run the generator
+ignore = main()
+quit
+

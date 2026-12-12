@@ -1,0 +1,6 @@
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7312652282
+ */
+define x(a, b) { return (a * b); }
+x(11, x(9, x(7, 5)))
