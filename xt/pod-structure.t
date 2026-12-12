@@ -15,6 +15,8 @@ For each program in F<bin/>, this checks that:
 
 =over 4
 
+=item * the first Pod command is C<=encoding utf8>
+
 =item * the required C<=head1> sections are present and in order
 
 =item * every C<=head1> name is in the allowed list
@@ -82,6 +84,8 @@ my %todo = (
 	)],
 	see_also => [qw(
 	)],
+	encoding => [qw(
+	)],
 	);
 my %is_todo = map {
 	my $check = $_;
@@ -101,6 +105,12 @@ sub check_program {
 	my( $file, $program ) = @_;
 
 	my( $headings, $name, $sections ) = read_pod( $file );
+
+	{
+	local $TODO = todo_for( encoding => $program );
+	is( first_pod_command( $file ), '=encoding utf8',
+		"$program: the first Pod command is =encoding utf8" );
+	}
 
 	{
 	local $TODO = todo_for( required => $program );
@@ -171,6 +181,19 @@ sub without_formatted_addresses {
 	return '' if $node->[0] eq 'C'
 		and flatten( $node ) =~ m/\A<[^<>\s]+\@[^<>\s]+>\z/;
 	join '', map { without_formatted_addresses( $_ ) } @$node[ 2 .. $#$node ];
+	}
+
+# Return the first line of the file that starts a Pod command, without
+# trailing whitespace, or the empty string if there isn't one.
+sub first_pod_command {
+	my( $file ) = @_;
+	open my $fh, '<:raw', $file or die "Could not open <$file>: $!";
+	while( my $line = <$fh> ) {
+		next unless $line =~ m/\A=[a-zA-Z]/;
+		$line =~ s/\s+\z//;
+		return $line;
+		}
+	return '';
 	}
 
 sub todo_for {
