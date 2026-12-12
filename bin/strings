@@ -302,15 +302,23 @@ sub handle_file {
 sub find_strings {
 	my( $self, $fh, $name ) = @_;
 
+	my $size = $self->{unit_size};
+
+	# Like strings.c, -e s and -e S look only at the first byte of a
+	# unit, even when an earlier -e made the units wider.
+	my %templates = ( b => 'n*', l => 'v*', B => 'N*', L => 'V*' );
+	my $template = $templates{ $self->{encoding} }
+		|| ( $size == 1 ? 'C*' : '(C x' . ( $size - 1 ) . ')*' );
+
 	my $reader = {
-		fh     => $fh,
-		buffer => '',
-		units  => [],
-		eof    => 0,
+		fh       => $fh,
+		buffer   => '',
+		units    => [],
+		eof      => 0,
+		template => $template,
 		};
 
 	my $offset = 0;
-	my $size   = $self->{unit_size};
 
 	CANDIDATE: while( 1 ) {
 		my $start = $offset;
@@ -357,7 +365,7 @@ sub next_unit {
 		my $size  = $self->{unit_size};
 		my $whole = length( $reader->{buffer} ) - length( $reader->{buffer} ) % $size;
 		my $bytes = substr $reader->{buffer}, 0, $whole, '';
-		$reader->{units} = [ unpack 'C*', $bytes ];
+		$reader->{units} = [ unpack $reader->{template}, $bytes ];
 		return $self->next_unit($reader) unless @{ $reader->{units} };
 		}
 
@@ -365,10 +373,13 @@ sub next_unit {
 	return [ chr $value, $self->is_printable($value) ];
 	}
 
-# Tab or isprint in the C locale.
+# Tab or isprint in the C locale, so a wide unit is printable only if
+# it's an ASCII character. With -e S, a byte over 127 is printable too.
 sub is_printable {
 	my( $self, $value ) = @_;
-	return( $value == 0x09 || ( $value >= 0x20 && $value <= 0x7e ) );
+	return 1 if $value == 0x09 or ( $value >= 0x20 and $value <= 0x7e );
+	return 1 if $self->{encoding} eq 'S' and $value > 0x7f;
+	return 0;
 	}
 
 # What goes before each string: the name and a space with -f, and the
