@@ -1,0 +1,9 @@
+      6 abcd
+      c hello world
+     1a yz12345
+     22 next line
+     32 high
+     37 bytes
+     3d    spaces 
+     48 C:\path\to\file.txt
+     5c !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~

@@ -1,0 +1,1 @@
+strings: t/data/strings/input/elf_bad_version.bin: ELF file could not be processed

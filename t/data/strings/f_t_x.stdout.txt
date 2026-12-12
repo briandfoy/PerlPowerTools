@@ -1,0 +1,9 @@
+t/data/strings/input/mixed.bin:       6 abcd
+t/data/strings/input/mixed.bin:       c hello world
+t/data/strings/input/mixed.bin:      1a yz12345
+t/data/strings/input/mixed.bin:      22 next line
+t/data/strings/input/mixed.bin:      32 high
+t/data/strings/input/mixed.bin:      37 bytes
+t/data/strings/input/mixed.bin:      3d    spaces 
+t/data/strings/input/mixed.bin:      48 C:\path\to\file.txt
+t/data/strings/input/mixed.bin:      5c !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~

@@ -1,0 +1,6 @@
+hello world
+yz12345
+next line
+   spaces 
+C:\path\to\file.txt
+!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
