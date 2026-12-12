@@ -1,10 +1,10 @@
 # Plan: reimplement bin/strings
 
-The current `bin/strings` (Nathan Scott Thompson, 1999) has an empty
-`License:` field, so it will be replaced by a new implementation in the
-style of `bin/bc`: Author brian d foy, License artistic2. This plan and
-the tests in `t/strings/` and `t/data/strings/` are the groundwork.
-Nothing in `bin/strings` changes yet.
+The old `bin/strings` (Nathan Scott Thompson, 1999) had an empty
+`License:` field, so a new implementation in the style of `bin/bc`
+replaced it: Author brian d foy, License artistic2. This plan and the
+tests in `t/strings/` and `t/data/strings/` were the groundwork, and
+all of the implementation steps below are done.
 
 The reference is FreeBSD's strings, which is elftoolchain's.
 
@@ -28,9 +28,11 @@ The reference is FreeBSD's strings, which is elftoolchain's.
 I read the FreeBSD sources through a web-fetch agent. I could not run
 FreeBSD's strings, so **none of the expected output was captured from a
 binary**. I wrote a small Perl model of strings.c and getopt_long.c
-(outside the repository) and generated every expected file in
-`t/data/strings` from it. The model handles only non-ELF input, which
-is all the fixtures are.
+(outside the repository) and generated the expected files for the
+non-ELF fixtures from it. The ELF fixtures and their expected output
+came later, in step 8, from a separate script, also outside the
+repository. Which files are ELF and which sections to scan come from
+elftoolchain's libelf (`elf_begin`, `gelf_getehdr`, `elf_nextscn`).
 
 ## BSD behavior summary
 
@@ -163,8 +165,10 @@ strings off at 1022 characters.
 
 ## Gap list
 
-Each row lists the cases in `t/data/strings` with a `.todo` file. These
-21 cases already pass: `chars_file`, `chars_file_n_1`, `chars_stdin`,
+These were the differences between the old `bin/strings` and FreeBSD's
+when the tests were written. Each row lists the cases that had a
+`.todo` file. Steps 1 to 7 closed every gap, so no `.todo` files are
+left. These 21 cases passed with the old tool too: `chars_file`, `chars_file_n_1`, `chars_stdin`,
 `default_file`, `default_stdin`, `directory`, `directory_then_file`,
 `e_default_wide`, `empty_file`, `empty_stdin`, `eof_file_at_min`,
 `eof_file_over_min`, `eof_stdin_at_min`, `multiple_files`, `n_1`,
@@ -188,9 +192,9 @@ Each row lists the cases in `t/data/strings` with a `.todo` file. These
 | Options must come before file names                       | `options_after_file`                                                                                                           |
 | Stops at the first file it can't open; message differs    | `error_nonexistent`, `error_nonexistent_continue`, `dash_is_a_file`, `t/strings/unreadable.t`                                  |
 
-The current tool also never calls `binmode STDIN`, so on Windows it
-would translate CRLF and stop at Ctrl-Z on binary stdin. No case
-covers that.
+The old tool also never called `binmode STDIN`, so on Windows it
+would translate CRLF and stop at Ctrl-Z on binary stdin. The new one
+calls `binmode` on every handle. No case covers that.
 
 ## Proposed structure
 
