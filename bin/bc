@@ -21,7 +21,7 @@ no warnings 'recursion';
 BC: {
 package PerlPowerTools::bc;
 
-our $VERSION = '0.001';
+our $VERSION = '2.001';
 
 use constant EX_SUCCESS => 0;
 use constant EX_MATH    => 1;
@@ -1420,7 +1420,9 @@ BEGIN {
 		die "bc needs Math::BigInt $minimum or later, but found $found.\n"
 			. "Update it with: cpan Math::BigInt\n";
 		}
-	Math::BigInt->import;
+	# Use a faster C backend if one is installed. Without one, this
+	# quietly falls back to the pure Perl Math::BigInt::Calc.
+	Math::BigInt->import( try => 'GMP' );
 	}
 
 sub new {
@@ -1674,6 +1676,7 @@ sub _digits_value {
 
 sub cmp {
 	my( $self, $other ) = @_;
+	return $self->{int}->bcmp( $other->{int} ) if $self->{scale} == $other->{scale};
 	my( $x, $y ) = $self->_aligned($other);
 	return $x->bcmp($y);
 	}
@@ -1731,6 +1734,12 @@ sub div {
 
 sub mod {
 	my( $self, $other, $scale ) = @_;
+	# For integers at scale 0, a - (a/b)*b is the remainder of a
+	# division truncated toward zero, which btmod gets in one step.
+	if( $scale == 0 and $self->{scale} == 0 and $other->{scale} == 0 ) {
+		_math_error('divide by 0') if $other->is_zero;
+		return $self->new( $self->{int}->copy->btmod( $other->{int} ), 0 );
+		}
 	my $quotient = $self->div( $other, $scale );
 	return $self->sub( $quotient->_exact_mul($other) );
 	}
@@ -1776,6 +1785,7 @@ sub _exact_mul {
 # A copy at a smaller or larger scale, truncating toward zero.
 sub _truncated {
 	my( $self, $scale ) = @_;
+	return $self->new( $self->{int}->copy, $scale ) if $scale == $self->{scale};
 	my $int = $self->{int}->copy;
 	if( $scale >= $self->{scale} ) {
 		$int->bmul( _pow10( $scale - $self->{scale} ) );
@@ -1788,6 +1798,8 @@ sub _truncated {
 
 sub _aligned {
 	my( $self, $other ) = @_;
+	return( $self->{int}->copy, $other->{int}->copy, $self->{scale} )
+		if $self->{scale} == $other->{scale};
 	my $scale = _max( $self->{scale}, $other->{scale} );
 	return (
 		$self->_truncated($scale)->{int},
@@ -1875,18 +1887,21 @@ sub modexp {
 	return $self->new( $result, 0 );
 	}
 
-# Math::BigInt's bdiv rounds negative quotients differently in
-# different versions, so divide the absolute values and fix the sign.
+# Integer division that truncates toward zero, as bc does. bdiv
+# floors instead, so use btdiv, which every Math::BigInt version bc
+# accepts has.
 sub _truncated_div {
 	my( $x, $y ) = @_;
-	my $quotient = $x->copy->babs;
-	$quotient->bdiv( $y->copy->babs );
-	$quotient->bneg
-		if ! $quotient->is_zero and ( ( $x->sign eq '-' ) xor ( $y->sign eq '-' ) );
-	return $quotient;
+	return scalar $x->copy->btdiv($y);
 	}
 
-sub _pow10 { Math::BigInt->new(10)->bpow( $_[0] ) }
+# Powers of ten come up over and over with the same few exponents, so
+# compute each one once. Hand out copies so a caller that changes its
+# value can't change the cached one.
+my %Pow10;
+sub _pow10 {
+	( $Pow10{ $_[0] } ||= Math::BigInt->new(10)->bpow( $_[0] ) )->copy;
+	}
 
 sub _max { my $max = shift; for (@_) { $max = $_ if $_ > $max } $max }
 sub _min { my $min = shift; for (@_) { $min = $_ if $_ < $min } $min }
@@ -2278,7 +2293,20 @@ sub cosine {
 	}
 
 # a(x)
+#
+# s() and c() call a(1) every time, and a() works out a(.2) for any x
+# above .2, so the same few values come up over and over. They depend
+# only on the scale, so remember them. Other arguments aren't cached,
+# so a loop over many values doesn't grow memory.
+my %Arctangent;
 sub arctangent {
+	my( $scale, $x ) = @_;
+	my $arg = join ':', $x->{int}, $x->{scale};
+	return _arctangent( $scale, $x ) unless $arg eq '1:0' or $arg eq '2:1';
+	$Arctangent{"$scale:$arg"} ||= _arctangent( $scale, $x );
+	}
+
+sub _arctangent {
 	my( $scale, $x ) = @_;
 
 	my $n = _n(1);
