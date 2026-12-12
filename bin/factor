@@ -16,7 +16,15 @@ package PerlPowerTools::factor;
 use strict;
 $|++;
 
-use Math::BigInt;
+# Use the GMP library for big numbers when Math::BigInt::GMP is there,
+# and the core pure-Perl backend otherwise. Old versions of Math::BigInt
+# don't have the "try" option, so check by hand.
+
+BEGIN {
+    my @lib = eval { require Math::BigInt::GMP; 1 } ? (lib => 'GMP') : ();
+    require Math::BigInt;
+    Math::BigInt->import(@lib);
+}
 
 my $VERSION = '1.003';
 
@@ -35,6 +43,14 @@ my $PIECE_MAX = 2047;
 
 my $TABLE_MAX = 65537;
 my @TABLE;
+
+# Miller-Rabin bases. The first 13 primes make the answer certain below
+# 3317044064679887385961981; past that, more bases make a wrong answer
+# very unlikely, as with OpenSSL's BN_check_prime().
+
+my @MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41);
+my @MR_EXTRA = (43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97);
+my $MR_LIMIT = Math::BigInt->new('3317044064679887385961981');
 
 # run if called directly, indirectly, directly par-packed, undirectly par-packed
 exit __PACKAGE__->run( \*STDOUT, @ARGV ) if !caller() || caller(0) =~ /^(PerlPowerTools::Packed|PAR)$/ || caller(1) eq 'PAR'; # modulino
@@ -260,19 +276,79 @@ sub format_big {
     return $hex ? ' 0x' . big_hex($n) : " $n";
 }
 
-# True if N, a Math::BigInt, is prime. Task 4 makes this real.
+# True if N, a Math::BigInt, is prime, by the Miller-Rabin test with
+# @MR_BASES, plus @MR_EXTRA at or above $MR_LIMIT.
 
 sub is_probable_prime {
     my ($n) = @_;
+
+    return 0 if $n < 2;
+    foreach my $p (@MR_BASES, @MR_EXTRA) {
+        return 1 if $n == $p;
+        return 0 if ($n % $p)->is_zero;
+    }
+
+    # Write n - 1 as d * 2**s with d odd.
+
+    my $n_minus_1 = $n->copy->bdec;
+    my $d = $n_minus_1->copy;
+    my $s = 0;
+    while ($d->is_even) {
+        $d->brsft(1);
+        $s++;
+    }
+
+    my @bases = $n < $MR_LIMIT ? @MR_BASES : (@MR_BASES, @MR_EXTRA);
+
+    BASE: foreach my $base (@bases) {
+        my $x = Math::BigInt->new($base)->bmodpow($d, $n);
+        next BASE if $x->is_one or $x == $n_minus_1;
+        foreach (2 .. $s) {
+            $x->bmul($x)->bmod($n);
+            next BASE if $x == $n_minus_1;
+        }
+        return 0;
+    }
+
     return 1;
 }
 
 # The prime factors of N, a Math::BigInt, in the order that FreeBSD's
-# pollard_pminus1() finds them. Task 4 makes this real.
+# pollard_pminus1() finds them. That's not always ascending, so this
+# follows FreeBSD's code step for step: for bases 2, 3, ..., raise the
+# base to the 2nd, 3rd, 4th, ... power modulo N, and look for a
+# factor in gcd(base - 1, N).
 
 sub pollard_pminus1 {
-    my ($n) = @_;
-    die "not yet\n";
+    my ($val) = @_;
+    $val = $val->copy;
+
+    my @factors;
+    my $rbase = Math::BigInt->new(1);
+
+    NEWBASE: while (1) {
+        $rbase->binc;
+        my $i = Math::BigInt->new(2);
+        my $base = $rbase->copy;
+
+        while (1) {
+            $base->bmodpow($i, $val);
+            next NEWBASE if $base->is_one;
+
+            my $x = Math::BigInt::bgcd($base->copy->bdec, $val);
+
+            unless ($x->is_one) {
+                push @factors, is_probable_prime($x) ? $x : pollard_pminus1($x);
+
+                my $num = $val->copy->bdiv($x);
+                return @factors if $num->is_one;
+                return (@factors, $num) if is_probable_prime($num);
+                $val = $num;
+            }
+
+            $i->binc;
+        }
+    }
 }
 
 1;

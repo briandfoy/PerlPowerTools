@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Minimum Perl 5.008 (`Makefile.PL` MIN_PERL_VERSION). Core modules only. Plain `use Math::BigInt;` with no `try`/`lib` backend option.
+- Minimum Perl 5.008 (`Makefile.PL` MIN_PERL_VERSION). Core modules only, except that Math::BigInt uses the GMP backend when Math::BigInt::GMP can be loaded (brian's call). Check with `require` and pass `lib => 'GMP'`, not `try`, which old Math::BigInt lacks. Without GMP it silently uses the core pure-Perl backend.
 - Every message starts with the literal program name `factor: `, never `$0`.
 - Keep the modulino line, and keep `run($class, $fh, @args)` printing to `$fh`, because `t/factor/factor.t` calls it that way.
 - Never commit. At each checkpoint, stop and ask brian to commit. Git commit lines stay under 70 characters.
