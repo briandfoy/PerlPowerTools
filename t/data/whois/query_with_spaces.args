@@ -1,0 +1,6 @@
+-h
+localhost
+-p
+%PORT0%
+--
+-t domain

@@ -1,0 +1,1 @@
+Expected results from FreeBSD usr.bin/whois/whois.c at 0b8224d1 (2023-11-27) and FreeBSD lib/libc/net/getaddrinfo.c: a referral to a numeric host with a query that has no space. The macOS whois crashes here (its getaddrinfo leaves ai_canonname NULL).

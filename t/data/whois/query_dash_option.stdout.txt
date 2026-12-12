@@ -1,0 +1,3 @@
+% fake server 0
+domain:  -B
+status:  ACTIVE

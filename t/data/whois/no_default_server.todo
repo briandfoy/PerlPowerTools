@@ -1,0 +1,1 @@
+bin/whois says "empty domain name" and exits 1 instead of "whois: no default whois server" and 70 (EX_SOFTWARE).
