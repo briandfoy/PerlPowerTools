@@ -1,1 +1,0 @@
-bin/strings rejects a -n value with trailing characters, but elftoolchain uses its leading digits
