@@ -148,13 +148,13 @@ Words are considered to start with a letter and contain letters,
 digits or apostrophes (but no trailing apostrophe.)
 Single character words are ignored.
 
-=head1 SEE ALSO
-
-troff, eqn, tbl
-
 =head1 BUGS
 
 B<deroff> is a simpleton and does not attempt to interpret troff constructs.
+
+=head1 SEE ALSO
+
+troff, eqn, tbl
 
 =head1 AUTHOR
 

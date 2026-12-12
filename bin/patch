@@ -1518,9 +1518,22 @@ B<PERL_RL>
 Used by Term::Readline to select implementation.  Unless set,
 I<patch> will use Term::Readline::Stub on Windows.
 
-=head1 SEE ALSO
+=head1 EXIT STATUS
 
-diff(1), ed(1)
+The patch utility exits with status of 0 if the input diff
+was applied successfully. If part of the input was rejected
+an exit status of 1 is used. Exit status 2 indicates an error
+occurred.
+
+=head1 DIAGNOSTICS
+
+Too many to list here, but generally indicative that I<patch>
+couldn't parse your patch file.
+
+The message "Hmm..." indicates that there  is  unprocessed
+text  in  the  patch  file and that I<patch> is attempting to
+intuit whether there is a patch in that text and,  if  so,
+what kind of patch it is.
 
 =head1 NOTES FOR PATCH SENDERS
 
@@ -1545,23 +1558,6 @@ away  with  putting 582 diff listings into one file, it is
 probably wiser to  group  related  patches  into  separate
 files in case something goes haywire.
 
-=head1 DIAGNOSTICS
-
-Too many to list here, but generally indicative that I<patch>
-couldn't parse your patch file.
-
-The message "Hmm..." indicates that there  is  unprocessed
-text  in  the  patch  file and that I<patch> is attempting to
-intuit whether there is a patch in that text and,  if  so,
-what kind of patch it is.
-
-=head1 EXIT STATUS
-
-The patch utility exits with status of 0 if the input diff
-was applied successfully. If part of the input was rejected
-an exit status of 1 is used. Exit status 2 indicates an error
-occurred.
-
 =head1 CAVEATS
 
 I<Patch> cannot tell if the line numbers are  off  in  an  ed
@@ -1579,27 +1575,6 @@ has  to  do  a  lot of guessing.  However, the results are
 guaranteed to be correct only when the patch is applied to
 exactly  the  same  version of the file that the patch was
 generated from.
-
-=head1 BUGS
-
-Could  be  smarter  about  partial  matches,   excessively
-deviant  offsets  and swapped code, but that would take an
-extra pass.
-
-Check patch mode ( B<-C>) will fail if you try to check
-several  patches in succession that build on each other.  The
-whole code of I<patch> would have to be restructured to  keep
-temporary  files  around so that it can handle this situation.
-
-If code has been duplicated (for instance with
-#ifdef OLDCODE  ... #else ...  #endif), I<patch> is incapable
-of patching both versions, and, if it works at  all,  will  likely
-patch  the  wrong  one,  and tell you that it succeeded to
-boot.
-
-If you apply a patch you've already  applied,  I<patch>  will
-think  it  is  a reversed patch, and offer to un-apply the
-patch.  This could be construed as a feature.
 
 =head1 COMPATIBILITY
 
@@ -1639,6 +1614,31 @@ thinks the failed hunks belong in the new file rather than the old one.
 
 If the original file cannot be found or is read-only, but a suitable SCCS or RCS
 file is handy, GNU patch will attempt to get or check out the file.
+
+=head1 BUGS
+
+Could  be  smarter  about  partial  matches,   excessively
+deviant  offsets  and swapped code, but that would take an
+extra pass.
+
+Check patch mode ( B<-C>) will fail if you try to check
+several  patches in succession that build on each other.  The
+whole code of I<patch> would have to be restructured to  keep
+temporary  files  around so that it can handle this situation.
+
+If code has been duplicated (for instance with
+#ifdef OLDCODE  ... #else ...  #endif), I<patch> is incapable
+of patching both versions, and, if it works at  all,  will  likely
+patch  the  wrong  one,  and tell you that it succeeded to
+boot.
+
+If you apply a patch you've already  applied,  I<patch>  will
+think  it  is  a reversed patch, and offer to un-apply the
+patch.  This could be construed as a feature.
+
+=head1 SEE ALSO
+
+diff(1), ed(1)
 
 =head1 AUTHOR
 

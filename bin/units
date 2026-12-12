@@ -779,11 +779,6 @@ units - conversion program
 
     % units [-f /path/to/unittab] [want_unit have_unit]
 
-=head1 OPTIONS
-
-    -f           Use specified definition file
-    --version    Display version information
-
 =head1 DESCRIPTION
 
 NOTE: This does not handle the Gnu units format (https://www.gnu.org/software/units/).
@@ -919,6 +914,13 @@ non-temperature units, where a bare unit name is assumed to mean 1
 unit.  Also, for temperatures only, negative constants are allowed.
 This enables, for example, a conversation between -40C and F.
 
+=head1 OPTIONS
+
+    -f           Use specified definition file
+    --version    Display version information
+
+=head1 BUGS
+
 =head1 AUTHOR
 
 Mark-Jason Dominus, C<< <mjd-perl-units@plover.com> >>
@@ -926,8 +928,6 @@ Mark-Jason Dominus, C<< <mjd-perl-units@plover.com> >>
 Temperature support by Gary Puckering, C<< <jgpuckering@rogers.com> >>
 
 Currently maintained in https://github.com/briandfoy/PerlPowerTools
-
-=head1 BUGS
 
 =head1 COPYRIGHT and LICENSE
 

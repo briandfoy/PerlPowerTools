@@ -202,14 +202,14 @@ before Jan 1, 1970 or after Jan 19, 2038.
 
 The working of I<touch> is not influenced by any environment variables.
 
+=head1 STANDARDS
+
+This I<touch> implementation is compatible with the B<OpenBSD> implementation.
+
 =head1 BUGS
 
 I<touch> uses C<Time::Local> to translate the time format to epoch
 seconds
-
-=head1 STANDARDS
-
-This I<touch> implementation is compatible with the B<OpenBSD> implementation.
 
 =head1 AUTHOR
 

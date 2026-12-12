@@ -196,10 +196,6 @@ I<$Commands> under MPW) is used to find the list of directories
 to check for commands.  The variable I<%PATHEXT%> is examined for
 command extensions if it exists.
 
-=head1 BUGS
-
-I<which> has no known bugs.
-
 =head1 COMPATIBILITY
 
 Traditionally, I<which> also parses ones F<~/.cshrc> file to look for
@@ -208,6 +204,10 @@ I<which> does not do that, because there are more shells than I<csh>.
 
 I<which> will examine aliases under MPW (Mac) and symbols under DCL
 (VMS).
+
+=head1 BUGS
+
+I<which> has no known bugs.
 
 =head1 AUTHOR
 

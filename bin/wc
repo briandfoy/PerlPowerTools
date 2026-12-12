@@ -325,17 +325,17 @@ uses the I<locale> pragma and this could have an effect on I<-w>
 C<PERLLIB> or C<PERL5LIB> since it uses L<File::Basename>, L<locale>,
 and L<strict> internally.
 
-=head1 SEE ALSO
+=head1 STANDARDS
 
-L<perllocale>.
+The I<-a> and I<-p> options are peculiarities of this Perl implementation.
 
 =head1 BUGS
 
 I<wc> has no known bugs.
 
-=head1 STANDARDS
+=head1 SEE ALSO
 
-The I<-a> and I<-p> options are peculiarities of this Perl implementation.
+L<perllocale>.
 
 =head1 AUTHOR
 

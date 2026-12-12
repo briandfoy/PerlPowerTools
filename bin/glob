@@ -289,17 +289,6 @@ user's home directory is specified using tilde-expansion (e.g., C<~username>)
 but the corresponding username or their home directory cannot be found,
 then the error message "Unknown user: username" is issued.
 
-=head1 COPYRIGHT and LICENSE
-
-Copyright (c) 1997-2025 Marc Mengel. All rights reserved.
-
-This library is free software; you can redistribute it and/or modify it under
-the same terms as Perl itself.
-
-=head1 AUTHOR
-
-Marc Mengel E<lt>F<mengel@fnal.gov>E<gt>
-
 =head1 HISTORY
 
 =over 4
@@ -317,6 +306,17 @@ subexpressions in curly braces (a la csh -- rather than using just
 plain alternation), and made callable as a standalone script.
 
 =back
+
+=head1 AUTHOR
+
+Marc Mengel E<lt>F<mengel@fnal.gov>E<gt>
+
+=head1 COPYRIGHT and LICENSE
+
+Copyright (c) 1997-2025 Marc Mengel. All rights reserved.
+
+This library is free software; you can redistribute it and/or modify it under
+the same terms as Perl itself.
 
 =cut
 

@@ -52,13 +52,13 @@ B<whoami>
 Print the username associated with the current effective user ID,
 same as B<id -un>.
 
-=head1 AUTHOR
-
-Oğuz Ersen (oguzersen@protonmail.com)
-
 =head1 SEE ALSO
 
 whoami(1), id(1)
+
+=head1 AUTHOR
+
+Oğuz Ersen (oguzersen@protonmail.com)
 
 =head1 COPYRIGHT and LICENSE
 

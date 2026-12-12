@@ -387,15 +387,6 @@ Flags may be grouped, e.g. "spell -icv", and can be specified in any order.
 If no file is specified, words to check will be read from standard input.
 The B<-i> flag should be used if you are going to type words in by hand.
 
-=head1 SEE ALSO
-
-ispell
-
-/usr/dict/words
-
-I did not create a word list, but found one without restriction
-(compiled for linux) at: C<ftp://ftp.cs.unc.edu/pub/users/faith/linux/linux.words.2.tar.gz>.
-
 =head1 RESTRICTIONS
 
 This program is only as good as your word list (and maybe not that
@@ -418,6 +409,15 @@ method.
 
 I know of no bugs at this time.  There are a couple of things that may
 make it run a bit faster and the documentation may be made a little clearer.
+
+=head1 SEE ALSO
+
+ispell
+
+/usr/dict/words
+
+I did not create a word list, but found one without restriction
+(compiled for linux) at: C<ftp://ftp.cs.unc.edu/pub/users/faith/linux/linux.words.2.tar.gz>.
 
 =head1 AUTHOR
 

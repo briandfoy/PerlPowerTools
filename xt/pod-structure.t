@@ -59,7 +59,7 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	required => [qw(
-		fmt fold glob ppt sort test wump
+		fmt fold ppt sort test
 	)],
 	allowed  => [qw(
 	)],
@@ -67,10 +67,6 @@ my %todo = (
 		pom
 	)],
 	order    => [qw(
-		addbib apply asa awk basename bc cat ching chmod clear col colrm
-		cp cut deroff dirname file find glob head install join look
-		mkdir mkfifo patch pom rmdir robots sort spell tail time touch
-		tsort uname uniq units wc what which whoami wump
 	)],
 	);
 my %is_todo = map {

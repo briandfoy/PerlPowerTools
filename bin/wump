@@ -403,14 +403,6 @@ faithful porting.
 
 Error message under B<-w>
 
-=head1 COPYRIGHT and LICENSE
-
-This program is copyright (C) Amir Karger 1999. (Although I can't imagine why)
-
-This program is free and open software. You may use, copy, modify, distribute
-and sell this program (and any modified variants) in any way you wish,
-provided you do not restrict others to do the same.
-
 =head1 AUTHOR
 
 Apparently, many of them.
@@ -422,5 +414,13 @@ in 1973.  The BASIC code I used may or may not be the text that
 appeared in David Ahl's book "101 BASIC Computer Games".
 
 Ported by Amir Karger karger@post.harvard.edu March, 1999
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright (C) Amir Karger 1999. (Although I can't imagine why)
+
+This program is free and open software. You may use, copy, modify, distribute
+and sell this program (and any modified variants) in any way you wish,
+provided you do not restrict others to do the same.
 
 =cut

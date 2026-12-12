@@ -802,6 +802,11 @@ Follow symbolic links.
 
 =back
 
+=head1 ENVIRONMENT
+
+The environment variable I<MAGIC> can be used to override the default
+location of the magic file.  Command line options still take precedence.
+
 =head1 FILES
 
 The default magic file is I<../share/magic> located in the
@@ -815,11 +820,6 @@ interpret '<' or '>' as a literal character if matching a string, but
 this implementation treats them as an operator.
 
 Multiple levels of sub-tests are supported.
-
-=head1 ENVIRONMENT
-
-The environment variable I<MAGIC> can be used to override the default
-location of the magic file.  Command line options still take precedence.
 
 =head1 BUGS
 

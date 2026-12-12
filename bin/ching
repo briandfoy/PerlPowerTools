@@ -466,6 +466,20 @@ sub handle_change {
 
 ## final bits of documentation
 
+=head1 DIAGNOSTICS
+
+  Thus the superior man at nightfall
+  Goes indoors for rest and recuperation.
+
+=head1 BUGS
+
+The program does not support simulated tossing of yarrow stalks as a
+way of consulting the oracle.
+
+=head1 SEE ALSO
+
+  It furthers one to see the great man.
+
 =head1 AUTHOR
 
 Albert Dvornik, bert@genscan.com
@@ -490,20 +504,6 @@ believe otherwise, please let me know.
 
 Also, please drop me a line if you know of a freely available I<I Ching>
 text that's not encumbered by the Obnoxious BSD Advertising Clause.
-
-=head1 SEE ALSO
-
-  It furthers one to see the great man.
-
-=head1 DIAGNOSTICS
-
-  Thus the superior man at nightfall
-  Goes indoors for rest and recuperation.
-
-=head1 BUGS
-
-The program does not support simulated tossing of yarrow stalks as a
-way of consulting the oracle.
 
 =cut
 

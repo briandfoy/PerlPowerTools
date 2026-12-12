@@ -807,38 +807,6 @@ If the options are not listed as implemented above, or are not
 listed in TODO below, they are not in the plan for implementation.
 This includes B<T> and B<z>.
 
-
-=head1 EXAMPLES
-
-Sort file by straight string compare of each line.
-
-    sort file
-
-Sort contents of file by second key in file.
-
-    sort -k 2 file
-
-Sort, in reverse order, contents of file1 and file2, placing
-output in outfile and using second character of second field
-as the sort key.
-
-    sort -r -k 2.2,2.2 -o outfile file1 file2
-
-Same sort but sorting numerically on characters 3 through 5 of
-the fifth field first, and only return records with unique keys.
-
-    sort -u -r -k 5.3,5.5rn -k 2.2,2.2 -o outfile file1 file2
-
-Print passwd(4) file sorted by numeric user ID.
-
-    sort -t : -k 3n /etc/passwd
-
-For the anal sysadmin, check that passwd(4) file is sorted by numeric
-user ID.
-
-    sort -c -t : -k 3n /etc/passwd
-
-
 =head1 ENVIRONMENT
 
 Note that if you change the locale settings after the program has started
@@ -881,6 +849,35 @@ files.  Overridden by B<F> option.
 
 =back
 
+=head1 EXAMPLES
+
+Sort file by straight string compare of each line.
+
+    sort file
+
+Sort contents of file by second key in file.
+
+    sort -k 2 file
+
+Sort, in reverse order, contents of file1 and file2, placing
+output in outfile and using second character of second field
+as the sort key.
+
+    sort -r -k 2.2,2.2 -o outfile file1 file2
+
+Same sort but sorting numerically on characters 3 through 5 of
+the fifth field first, and only return records with unique keys.
+
+    sort -u -r -k 5.3,5.5rn -k 2.2,2.2 -o outfile file1 file2
+
+Print passwd(4) file sorted by numeric user ID.
+
+    sort -t : -k 3n /etc/passwd
+
+For the anal sysadmin, check that passwd(4) file is sorted by numeric
+user ID.
+
+    sort -c -t : -k 3n /etc/passwd
 
 =head1 TODO
 
@@ -898,6 +895,10 @@ files.  Overridden by B<F> option.
 
 =back
 
+=head1 SEE ALSO
+
+PPT project, <URL:http://sf.net/projects/ppt/>,
+sort(1), File::Sort, locale.
 
 =head1 HISTORY
 
@@ -997,6 +998,9 @@ Marco A. Romero C<< <mromero@iglou.com> >>,
 Gurusamy Sarathy C<< <gsar@activestate.com> >>,
 Hubert Toullec C<< <Hubert.Toullec@wanadoo.fr> >>.
 
+=head1 VERSION
+
+v1.00, Tuesday, November 13, 2001
 
 =head1 AUTHOR
 
@@ -1005,16 +1009,5 @@ Chris Nandor C<< <pudge@pobox.com> >>, http://pudge.net/
 Copyright (c) 1997-2001 Chris Nandor.  All rights reserved.  This program
 is free software; you can redistribute it and/or modify it under the terms
 of the Artistic License, distributed with Perl.
-
-
-=head1 VERSION
-
-v1.00, Tuesday, November 13, 2001
-
-
-=head1 SEE ALSO
-
-PPT project, <URL:http://sf.net/projects/ppt/>,
-sort(1), File::Sort, locale.
 
 =cut

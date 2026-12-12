@@ -583,6 +583,10 @@ directories is not atomic, so there are lots of possibilities for
 race conditions.  If you are really concerned about this, use a umask
 of 77.
 
+=head1 SEE ALSO
+
+umask(2), chmod(1), mkdir(1), chown(8), chgrp(8), strip(1)
+
 =head1 AUTHOR
 
 The Perl implementation of B<install> was written by Greg Bacon
@@ -595,9 +599,5 @@ Copyright 1999 UAH Information Technology and Systems Center.
 This program is free and open software. You may use, copy, modify,
 distribute, and sell this program (and any modified variants) in any way
 you wish, provided you do not restrict others from doing the same.
-
-=head1 SEE ALSO
-
-umask(2), chmod(1), mkdir(1), chown(8), chgrp(8), strip(1)
 
 =cut

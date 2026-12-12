@@ -169,13 +169,6 @@ This option is ignored if I<command> has magic B<%d+> sequences.
 
 The working of I<apply> is not influenced by any environment variables.
 
-=head1 CAVEATS
-
-When I<command> has magic B<%d+> sequences, the string after interpolation
-of the arguments is handed to a shell for interpretation of meta characters.
-This shell is determined by Perl, during its building phase, and is typically
-C</bin/sh -c> on Unix platforms.
-
 =head1 EXAMPLES
 
     apply echo *
@@ -197,6 +190,13 @@ links all files in the current directory to the directory I</usr/joe>;
     apply 'ls -al %1' /usr /etc /dev
 
 list the contents of the /usr, /etc, and /dev directories in detail.
+
+=head1 CAVEATS
+
+When I<command> has magic B<%d+> sequences, the string after interpolation
+of the arguments is handed to a shell for interpretation of meta characters.
+This shell is determined by Perl, during its building phase, and is typically
+C</bin/sh -c> on Unix platforms.
 
 =head1 BUGS
 

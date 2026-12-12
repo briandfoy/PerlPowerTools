@@ -49,10 +49,6 @@ I<Perl Cookbook>, with C<cl> substituted for C<vb>.
 
 =back
 
-=head1 TYPIST
-
-Jeffrey S. Haemer
-
 =head1 BUGS
 
 B<clear> should probably take an argument, like B<yes>, that will
@@ -61,6 +57,10 @@ let users send arbitrary termcap sequences, with C<cl> as the default.
 =head1 SEE ALSO
 
   Term::Cap(3)
+
+=head1 TYPIST
+
+Jeffrey S. Haemer
 
 =head1 AUTHOR
 

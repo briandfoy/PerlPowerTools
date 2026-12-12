@@ -418,14 +418,14 @@ files named ``1.2''.
 
 =back
 
-=head1 SEE ALSO
-
-L<awk(1)>,  L<comm(1)>,  L<paste(1)>,  L<sort(1)>,  L<uniq(1)>
-
 =head1 BUGS
 
 I<join> has no known bugs.  It does not support the following
 historical switches: B<-a> with no args.  Patches are welcome.
+
+=head1 SEE ALSO
+
+L<awk(1)>,  L<comm(1)>,  L<paste(1)>,  L<sort(1)>,  L<uniq(1)>
 
 =head1 AUTHOR
 

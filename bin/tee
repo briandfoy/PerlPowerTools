@@ -95,7 +95,7 @@ and to any files given as arguments. If no file arguments are provided,
 tee behaves like the cat utility and copies only to standard output.
 Files are opened in write mode by default, and output is not buffered.
 
-=head2 OPTIONS
+=head1 OPTIONS
 
 The following options are available:
 

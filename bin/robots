@@ -1433,10 +1433,6 @@ Show the robots version number.
 
 =back
 
-=head1 AUTHOR
-
-John C. Siracusa (siracusa@mindspring.com)
-
 =head1 FILES
 
 /var/games/robots_roll - the score file
@@ -1448,6 +1444,10 @@ that signal myself, with varying degrees of success.  This is my first
 program of any kind using curses, so I'm probably not doing things very
 efficiently.  The logic is somewhat spaghetti-like, but not much worse than
 the original C version.  Hey, at least there are no gotos...
+
+=head1 AUTHOR
+
+John C. Siracusa (siracusa@mindspring.com)
 
 =head1 COPYRIGHT and LICENSE
 

@@ -583,6 +583,10 @@ The original permissions for others.
 
 The working of B<chmod> is not influenced by any environment variables.
 
+=head1 STANDARDS
+
+It does not make sense to talk about standards in a chmod manual page.
+
 =head1 BUGS
 
 It is unlikely there are no bugs. The documentation is at best ambiguous.
@@ -603,10 +607,6 @@ B<chmod> uses I<File::Find> to recurse.
 This manual should have been written in Texinfo, LaTeX, or a funky
 SGML application. B<pod2man>, B<pod2html>, B<pod2text> and B<pod2latex>
 are all broken beyond belief.
-
-=head1 STANDARDS
-
-It does not make sense to talk about standards in a chmod manual page.
 
 =head1 HISTORY
 

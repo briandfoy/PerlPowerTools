@@ -558,10 +558,6 @@ has changed.
 
 The I<tail> utility exits 0 on success or >0 if an error occurred.
 
-=head1 SEE ALSO
-
-cat(1), head(1), sed(1)
-
 =head1 STANDARDS
 
 The I<tail> utility is expected to be a superset of the IEEE
@@ -577,17 +573,6 @@ line of the input, while the historic I<tail> (using the historic syntax
 B<-4cr>) would ignore the B<-c> option and display the last 4 lines of
 the input.
 
-=head1 HISTORY
-
-A I<tail> command appeared in Version 7 AT&T UNIX.
-
-The original version of I<xtail> was written by Chip Rosenthal.
-
-=head1 BUGS
-
-This implementation of I<tail> and I<xtail> has no known bugs. However
-it has not been completely tested on all systems (yet).
-
 =head1 NOTES
 
 The I<xtail> implementation opens and reopens file handles very
@@ -598,6 +583,21 @@ very often.
 Since I<tail -f> or I<xtail> catches the INT signals (CTRL-C), the
 program must be stopped a QUIT signal (CTRL-D) or by some other means,
 for instance CTRL-Pause on Windows.
+
+=head1 BUGS
+
+This implementation of I<tail> and I<xtail> has no known bugs. However
+it has not been completely tested on all systems (yet).
+
+=head1 SEE ALSO
+
+cat(1), head(1), sed(1)
+
+=head1 HISTORY
+
+A I<tail> command appeared in Version 7 AT&T UNIX.
+
+The original version of I<xtail> was written by Chip Rosenthal.
 
 =head1 AUTHOR
 

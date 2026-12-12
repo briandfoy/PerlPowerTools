@@ -397,10 +397,6 @@ Current options:
 
   -e    Enable enhanced mode.  Turns on the ASCII art feature.
 
-=head1 SEE ALSO
-
-  date(1)
-
 =head1 BUGS
 
 Times must be within the range of the Unix epoch.
@@ -416,6 +412,10 @@ noticeable while debugging.
 
 The calculations in this version are a few percent different from the
 original pom.
+
+=head1 SEE ALSO
+
+  date(1)
 
 =head1 ACKNOWLEDGEMENTS
 

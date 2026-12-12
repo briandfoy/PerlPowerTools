@@ -4423,14 +4423,6 @@ compatibility system for Windows.
 
 =back
 
-=head1 AUTHOR
-
-brian d foy, C<< briandfoy@pobox.com >>
-
-I made heavy use of Claude Opus 5.5 to help with planning and with
-translating the behavior of some of Gavin D. Howard's bc into Perl to get
-identical results.
-
 =head1 ACKNOWLEDGEMENTS
 
 This program follows the behavior of Gavin D. Howard's bc
@@ -4444,6 +4436,14 @@ C<irand()> (from F<src/rand.c>).
 
 That generator is a PCG generator, from Melissa O'Neill's PCG family
 (L<https://www.pcg-random.org>).
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+I made heavy use of Claude Opus 5.5 to help with planning and with
+translating the behavior of some of Gavin D. Howard's bc into Perl to get
+identical results.
 
 =head1 COPYRIGHT and LICENSE
 

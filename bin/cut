@@ -263,15 +263,15 @@ specified, lines with no delimiters are passed through unmodified.
 
 =back
 
-=head1 BUGS
-
-B<cut> does not understand multibyte characters; the C<-c> and C<-b>
-options function identically, and C<-n> does nothing.
-
 =head1 STANDARDS
 
 This B<cut> implementation is compatible with the I<OpenBSD>
 implementation.
+
+=head1 BUGS
+
+B<cut> does not understand multibyte characters; the C<-c> and C<-b>
+options function identically, and C<-n> does nothing.
 
 =head1 AUTHOR
 
