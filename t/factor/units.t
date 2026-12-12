@@ -116,6 +116,51 @@ subtest stdin_pieces => sub {
 		'a short line is one piece';
 	};
 
+subtest table_primes => sub {
+	can_ok( $class, 'table_primes' ) or return;
+	my @primes = f( 'table_primes' );
+	is scalar @primes, 6543, 'the table has 6543 primes';
+	is_deeply [ @primes[0..4] ], [ 2, 3, 5, 7, 11 ], 'the table starts at 2';
+	is $primes[-1], 65537, 'the table ends at 65537';
+	};
+
+subtest formats => sub {
+	foreach my $sub ( qw(format_header format_small format_big) ) {
+		can_ok( $class, $sub ) or return;
+		}
+
+	my $big = sub { Math::BigInt->new( $_[0] ) };
+
+	is f( 'format_header', $big->(255), 1 ), '0xFF',  'hex header is uppercase';
+	is f( 'format_header', $big->(255), 0 ), '255',   'decimal header';
+	is f( 'format_header', $big->(-5),  1 ), '0x-5',  'negative hex header';
+	is f( 'format_small',  229,         1 ), ' 0xe5', 'table factors are lowercase';
+	is f( 'format_small',  229,         0 ), ' 229',  'decimal table factor';
+	is f( 'format_big', $big->(786433), 1 ), ' 0xC0001', 'big factors are uppercase';
+	is f( 'format_big', $big->(-1),     0 ), ' -1',      'negative big factor';
+	};
+
+subtest factor_line => sub {
+	can_ok( $class, 'factor_line' ) or return;
+	my @table = (
+		[ 2748, 1 => "0xABC: 0x2 0x2 0x3 0xe5\n" ],
+		[ 1,    1 => "1: 1\n" ],
+		[ 1,    0 => "1: 1\n" ],
+		[ -5,   1 => "0x-5: 0x5 0x-1\n" ],
+		[ -5,   0 => "-5: 5 -1\n" ],
+		[ '18446744073709551615', 0 =>
+			"18446744073709551615: 3 5 17 257 641 65537 6700417\n" ],
+		[ '18446744073709551615', 1 =>
+			"0xFFFFFFFFFFFFFFFF: 0x3 0x5 0x11 0x101 0x281 0x10001 0x663D81\n" ],
+		);
+
+	foreach my $row ( @table ) {
+		my( $n, $hex, $expected ) = @$row;
+		is f( 'factor_line', Math::BigInt->new( $n ), $hex ), $expected,
+			"factor_line( $n, $hex )";
+		}
+	};
+
 # These expectations come from the plan's Behavior section. The
 # FreeBSD data in t/data/factor checks the same things in freebsd.t.
 subtest run => sub {
