@@ -197,6 +197,9 @@ t/robots/000.basic.t
 t/rot13/rot13.t
 t/seq/seq.t
 t/sort/sort.t
+t/strings/files.t
+t/strings/posixly_correct.t
+t/strings/unreadable.t
 t/true/true.t
 t/units/units.t
 t/uudecode/uudecode.t
