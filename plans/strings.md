@@ -134,7 +134,7 @@ the ELF check (`f_stdin`).
 
 | Question                    | What the tests assume                                                                          |
 | --------------------------- | ---------------------------------------------------------------------------------------------- |
-| The `-v` version string     | It depends on how FreeBSD builds libelftc, so `version_*` cases only match `strings (...)`.    |
+| The `-v` version string     | It depends on how FreeBSD builds libelftc. The `version_*` cases match our own format.         |
 | A directory operand         | It opens, isn't ELF, and `getc` fails, so no output and exit 0 (`directory`). Not confirmed.   |
 | Usage text whitespace       | It came through a web-fetch agent that converts pages. The column alignment is consistent.     |
 | Errors from Casper fileargs | That `fileargs_fopen` sets `errno` like `fopen` does, so the `strerror` text is the usual one. |
@@ -226,10 +226,11 @@ Follow `bin/bc`:
 | `next_unit( ... )`                           | One character in the current encoding, with whether it's printable.      |
 | `format_offset( $offset )`                   | `%7d `, `%7o `, or `%7x `.                                               |
 
-`process_arguments` should be a small hand-written loop. Getopt::Long
-has bundling, permuting, and prefixes, but it can't accumulate digits
-as options, and its messages can only be changed through a
-`__WARN__` handler, which PROGRAMMING_STYLE.md rules out.
+`process_arguments` uses Getopt::Long (answered question 5). With
+`bundling`, callbacks for `-0` to `-9` accumulate digits in order. Its
+messages change only through a `__WARN__` handler, which
+PROGRAMMING_STYLE.md otherwise rules out, so the handler is `local` to
+the one call.
 
 `run`'s options hashref lets tests pass handles for stdout and stderr,
 the way `bin/bc` takes overrides through `new`.
@@ -244,8 +245,8 @@ the way `bin/bc` takes overrides through `new`.
 | `-h`, `--help`            | yes      | Simple.                                                               |
 | `-n`, `--bytes`, `-N`     | yes      | Simple.                                                               |
 | `-o`, `-t`, `--radix`     | yes      | Simple.                                                               |
-| `-v`, `-V`, `--version`   | yes      | The version string is ours to choose; see the open questions.         |
-| ELF section scanning      | later    | Possible with `unpack` on the ELF headers, but no case needs it yet.  |
+| `-v`, `-V`, `--version`   | yes      | Ours: `strings VERSION (PerlPowerTools on Perl PERL_VERSION)`.        |
+| ELF section scanning      | yes      | `unpack` on the ELF headers with libelf's checks (question 2).        |
 
 Everything here is core Perl 5.8: `read`, `unpack`, `sprintf`,
 `binmode`, and `File::Basename`.
@@ -280,20 +281,30 @@ Each step should leave `prove -l t/strings` passing, with that step's
    with `pack` and cases with and without `-a`.
 9. Finish the POD and add the new tests and data to `MANIFEST`.
 
+## Answered questions
+
+The maintainer answered these on 2026-12-11.
+
+1. `-v`, `-V`, and `--version` print
+   `strings VERSION (PerlPowerTools on Perl PERL_VERSION)`, such as
+   `strings 0.001 (PerlPowerTools on Perl 5.42.1)`. The `version_*`
+   cases match that format, not FreeBSD's `strings (...)`.
+2. Without `-a`, scan only the ELF sections that FreeBSD scans, as in
+   step 8, not whole files.
+3. Copy the `-e b -e s` quirk: `-e s` and `-e S` keep the unit size
+   from an earlier `-e`.
+4. Follow FreeBSD for `POSIXLY_CORRECT`: no permuting, and
+   `illegal option` for an unknown short option.
+   `t/strings/posixly_correct.t` covers it.
+5. Use Getopt::Long, not a hand-written getopt_long work-alike. The
+   cost is a `local` `__WARN__` handler and three small differences in
+   messages, listed in the POD's "DIFFERENCES FROM FREEBSD".
+6. Skip a directory operand quietly on every platform, since Perl
+   can't open a directory on Windows. FreeBSD finds nothing in one.
+7. `MANIFEST` lists only the `t/strings` test files, not the data, as
+   with `t/data/bc`.
+
 ## Open questions for the maintainer
 
-1. What should `-v` print? FreeBSD prints `strings (` plus its libelftc
-   build string. The tests only match `strings (...)`, so something like
-   `strings (PerlPowerTools VERSION)` would pass.
-2. Should the new tool scan ELF sections without `-a`, like FreeBSD, or
-   always scan whole files, as if `-a` were given? Whole files are
-   simpler and match every current case.
-3. Should it copy the `-e b -e s` quirk, where `-e s` keeps the 2-byte
-   unit size? I'd reset the size, and no case depends on it.
-4. Should `POSIXLY_CORRECT` turn off permuting and change
-   `invalid option` to `illegal option`, as FreeBSD's getopt_long does?
-   The tests remove it from the environment.
-5. Is a hand-written getopt_long work-alike OK instead of Getopt::Long,
-   given the digit options and the exact messages?
-6. Can someone with a FreeBSD system confirm the derived output,
+1. Can someone with a FreeBSD system confirm the derived output,
    especially the usage text spacing and a directory operand?
