@@ -1,1 +1,0 @@
-bin/strings does not have long options, and Getopt::Std answers --version with its own message
