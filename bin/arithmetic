@@ -207,7 +207,7 @@ The working of B<arithmetic> is not influenced by any environment variables.
 
 None known.
 
-=head1 REVISION HISTORY
+=head1 HISTORY
 
     $Log: arithmetic,v $
     Revision 1.2  2004/08/05 14:17:43  cwest

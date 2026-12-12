@@ -41,8 +41,10 @@ my %is_required = map { $_ => 1 } @required;
 my @template = (
 	'NAME', 'SYNOPSIS', 'DESCRIPTION',
 	'OPTIONS', 'ENVIRONMENT', 'FILES', 'EXIT STATUS', 'EXAMPLES',
-	'DIAGNOSTICS', 'STANDARDS', 'NOTES', 'CAVEATS', 'BUGS', 'SEE ALSO',
-	'HISTORY',
+	'DIAGNOSTICS', 'STANDARDS', 'NOTES', 'NOTES FOR PATCH SENDERS',
+	'CAVEATS', 'COMPATIBILITY', 'PORTABILITY', 'RESTRICTIONS',
+	'BUGS', 'TODO', 'SEE ALSO', 'FURTHER READING', 'HISTORY',
+	'ACKNOWLEDGEMENTS', 'THANKS', 'TYPIST', 'VERSION',
 	'AUTHOR', 'COPYRIGHT and LICENSE',
 	);
 my %position = map { $template[$_] => $_ } 0 .. $#template;
@@ -57,25 +59,21 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	required => [qw(
-		ar asa base64 bc bcd cal ching clear colrm comm date deroff
-		diff ed file fmt fold from glob hangman hexdump maze mkfifo nl
-		ping pom ppt rm robots rot13 seq shar sort tee test time tsort
-		uname unlink unshar uudecode uuencode wump
+		ar asa ching clear colrm comm date deroff diff ed file fmt fold
+		from glob maze mkfifo ping pom ppt rot13 sort tee test time
+		tsort uname uudecode uuencode wump
 	)],
 	allowed  => [qw(
-		apply arithmetic asa awk base64 bc bcd cal chgrp ching chmod
-		chown clear colrm find fmt fold fortune glob grep hangman
-		hexdump join ln maze mkfifo nl patch pom rm robots seq shar
-		sort spell test tr tsort uname uniq unlink unshar which wump
+		maze pom
 	)],
 	name     => [qw(
 		pom rot13
 	)],
 	order    => [qw(
-		addbib apply asa awk basename cat ching chmod col colrm cp cut
-		deroff dirname file find head install join look mkdir mkfifo
-		patch pom rmdir robots sort spell tail time touch tsort uname
-		uniq units wc what whoami
+		addbib apply asa awk basename bc cat ching chmod clear col colrm
+		cp cut deroff dirname file find glob head install join look
+		mkdir mkfifo patch pom rmdir robots sort spell tail time touch
+		tsort uname uniq units wc what which whoami wump
 	)],
 	);
 my %is_todo = map {

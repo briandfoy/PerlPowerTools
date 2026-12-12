@@ -200,7 +200,7 @@ command extensions if it exists.
 
 I<which> has no known bugs.
 
-=head1 COMPATABILITY
+=head1 COMPATIBILITY
 
 Traditionally, I<which> also parses ones F<~/.cshrc> file to look for
 aliases, and reporting the alias when applicable. This version of

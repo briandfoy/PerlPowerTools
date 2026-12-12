@@ -123,3 +123,8 @@ message line under 70 characters.
 6. One PR per task.
 7. In metadata, `License: perl` means Perl's own terms ("the same
    terms as Perl itself"), not the short permissive PPT text.
+8. Headings already in use that are not variants become allowed
+   optional sections at fixed places: NOTES FOR PATCH SENDERS after
+   NOTES; COMPATIBILITY, PORTABILITY and RESTRICTIONS after CAVEATS;
+   TODO after BUGS; FURTHER READING after SEE ALSO; ACKNOWLEDGEMENTS,
+   THANKS, TYPIST and VERSION after HISTORY, before AUTHOR.

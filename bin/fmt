@@ -213,7 +213,7 @@ The fmt utility exits 0 on success, and >0 to indicate an error
 
 Only ASCII text is handled correctly.
 
-=head1 AUTHORS
+=head1 AUTHOR
 
 Dmitri Tikhonov
 

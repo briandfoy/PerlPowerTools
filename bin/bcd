@@ -233,7 +233,7 @@ Create punch cards with 80 columns. The default is 48 columns.
 
 Written by Steve Hayman. Translated to Perl by Michael Mikonos.
 
-=head1 COPYRIGHT
+=head1 COPYRIGHT and LICENSE
 
  Copyright (c) 1989, 1993
 	The Regents of the University of California.  All rights reserved.

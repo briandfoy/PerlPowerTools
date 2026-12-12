@@ -60,7 +60,7 @@ uname [-snrvma]
 uname prints out system identification information.
 It's really just a front end for the system call B<uname(2)>.
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 2
 

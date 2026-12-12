@@ -479,7 +479,7 @@ True if I<expression> is true (uses parentheses for grouping).
 Note that the B<-a> operator has higher precedence than the B<-o> operator.
 Notice also that all the operators and flags are separate arguments to test.
 
-=head1 RETURN VALUES
+=head1 EXIT STATUS
 
 The test utility exits with one of the following values:
 

@@ -608,7 +608,7 @@ are all broken beyond belief.
 
 It does not make sense to talk about standards in a chmod manual page.
 
-=head1 REVISION HISTORY
+=head1 HISTORY
 
     $Log: chmod,v $
     Revision 1.2  2004/08/05 14:17:43  cwest

@@ -137,7 +137,7 @@ The following command strips the 8th bit from an input file:
 
     tr "\200-\377" "\000-\177"
 
-=head1 NOTE
+=head1 NOTES
 
 This command is implemented using Perl's C<tr> operator.
 See the documentation in L<perlop> for details on its

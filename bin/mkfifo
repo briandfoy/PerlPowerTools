@@ -286,7 +286,7 @@ If no mode is given, create them with mode 0666, modified by the umask.
 
 =back
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 8
 

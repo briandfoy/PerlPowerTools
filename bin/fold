@@ -230,7 +230,7 @@ but this is not checked for.
 
 expand(1), fmt(1)
 
-=head1 AUTHORS
+=head1 AUTHOR
 
 Clinton Pierce and Tom Christiansen.
 

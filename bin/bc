@@ -4445,7 +4445,7 @@ C<irand()> (from F<src/rand.c>).
 That generator is a PCG generator, from Melissa O'Neill's PCG family
 (L<https://www.pcg-random.org>).
 
-=head1 LICENSE
+=head1 COPYRIGHT and LICENSE
 
 This program is available under the Artistic License 2.0.
 

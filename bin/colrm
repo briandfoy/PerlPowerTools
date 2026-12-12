@@ -95,7 +95,7 @@ I<startcol> to I<endcol>, inclusive.
 
 If neither is provided, acts just like B<cat>.
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 2
 

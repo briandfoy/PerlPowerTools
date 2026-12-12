@@ -202,7 +202,7 @@ list the contents of the /usr, /etc, and /dev directories in detail.
 
 I<apply> does not honor the users C<$SHELL> environment variable.
 
-=head1 REVISION HISTORY
+=head1 HISTORY
 
     $Log: apply,v $
     Revision 1.2  2004/08/05 14:17:43  cwest

@@ -188,7 +188,7 @@ I<chown> can loop forever when symbolic links create cycles.
 
 I<chown> uses C<File::Find> to recurse.
 
-=head1 REVISION HISTORY
+=head1 HISTORY
 
     $Log: chown,v $
     Revision 1.2  2004/08/05 14:17:43  cwest
