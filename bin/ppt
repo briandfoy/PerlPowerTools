@@ -45,7 +45,7 @@ if ($decode) {
 
 local $/;
 print "----------\n";
-for (split //, <>) {
+for (split //, join '', <>) {
     $_ = unpack "B8", $_;
     s/.(....)(...)/$1.$2/;
     tr/01/ o/;
