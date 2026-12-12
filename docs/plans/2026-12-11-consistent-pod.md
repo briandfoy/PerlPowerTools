@@ -11,12 +11,17 @@ issue discussion says these deserve their own ticket.
 
 ## Excluded programs
 
-Do not work on these 12 programs. They are listed in
+Do not work on these 11 programs. They are listed in
 https://github.com/briandfoy/PerlPowerTools/issues/4#issuecomment-7302266053
 
 - No author yet: `tar`, `tty`
-- No license yet: `arch`, `dc`, `id`, `kill`, `mimedecode`, `ppt`,
+- No license yet: `arch`, `dc`, `id`, `kill`, `mimedecode`,
   `strings`, `sum`, `whois`, `xargs`
+
+That comment also lists `ppt`, but `ppt` is a regular program (paper
+tape, by Mark-Jason Dominus), so it is in scope. Its metadata license
+is still empty, so do not write its license section until one is
+settled; it stays on the test's TODO list for that check.
 
 ## Survey of `bin/` (2026-12-11)
 
@@ -84,8 +89,10 @@ message line under 70 characters.
   `comm`, `perldoc`, `uuencode`, `perlpowertools`. Write each one from
   the program's real `usage()` and option parsing, and check it by
   running the program with a bad option.
-- [ ] **Task 5: Write full Pod for `rot13`**, and settle how to handle
-  `perldoc` and `perlpowertools`.
+- [ ] **Task 5: Write full Pod for `rot13` and `ppt`**, and settle how
+  to handle `perldoc` and `perlpowertools`. For `ppt`, the SYNOPSIS is
+  `ppt [-d] [file ...]`, `-d` decodes paper tape back to bytes, and the
+  AUTHOR comes from its metadata.
 - [ ] **Task 6: Reorder sections** to match the template, including
   moving `tee`'s `=head2 OPTIONS` up to a `=head1`.
 - [ ] **Task 7: Finish up.** Empty the TODO list, leaving `@excluded`
