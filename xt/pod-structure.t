@@ -58,13 +58,14 @@ my @excluded = qw(
 my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
+	# These wait on license decisions; see the plan's decision 10.
+	# ppt's metadata license is empty.
 	required => [qw(
 		fmt fold ppt sort test
 	)],
 	allowed  => [qw(
 	)],
 	name     => [qw(
-		pom
 	)],
 	order    => [qw(
 	)],
