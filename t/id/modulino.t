@@ -137,10 +137,20 @@ subtest '-P uses %d' => sub {
 		"nobody:*:-2:-2::0:0:Unprivileged:/nonexistent:/usr/sbin/nologin\n" );
 	};
 
+# Perl can't make these calls, so id fails as FreeBSD does when the
+# first call fails, with the label from auditid(), maclabel(), or
+# main(), and the text for ENOSYS
 subtest 'unsupported options' => sub {
-	foreach my $option ( qw(-A -M -c) ) {
-		error_like( \%setuid, [ $option ], qr/\Aid: \Q$option\E is not supported\n\z/ );
+	require POSIX;
+	my $enosys = do { local $! = POSIX::ENOSYS(); "$!" };
+
+	my %label = ( '-A' => 'getaudit', '-M' => 'mac_prepare_type', '-c' => 'loginclass' );
+	foreach my $option ( sort keys %label ) {
+		error_like( \%setuid, [ $option ], qr/\Aid: \Q$label{$option}: $enosys\E\n\z/ );
 		}
+
+	# -c isn't in the "only one of" group, and comes first
+	error_like( \%setuid, [ '-cu' ], qr/\Aid: loginclass: \Q$enosys\E\n\z/ );
 	};
 
 done_testing();
