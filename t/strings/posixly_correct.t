@@ -38,8 +38,6 @@ subtest 'options after a file are files' => sub {
 
 	is $exit, 1, 'exit status is 1';
 	is newlines($stdout), slurp("$dir/default_file.stdout.txt"), 'stdout has the strings without offsets';
-
-	local $TODO = 'bin/strings stops at the first file it cannot open, and its message differs';
 	is newlines($stderr),
 		"strings: '-t': No such file or directory\nstrings: 'x': No such file or directory\n",
 		'stderr has a message for each missing file';

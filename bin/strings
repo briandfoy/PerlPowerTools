@@ -277,13 +277,19 @@ sub error {
 	print { $self->error_fh } @_;
 	}
 
+# Like strings.c, report a file that won't open and go on to the next
+# one. FreeBSD opens a directory and its first read fails, so it
+# finds nothing in it. Perl can't open a directory on Windows, so skip
+# it everywhere.
 sub handle_file {
 	my( $self, $name ) = @_;
 
+	return EX_SUCCESS if -d $name;
+
 	my $fh;
 	unless( open $fh, '<', $name ) {
-		$self->warnx( "Can't open '$name': $!" );
-		exit EX_FAILURE;
+		$self->warnx( "'$name': $!" );
+		return EX_FAILURE;
 		}
 	binmode $fh;
 

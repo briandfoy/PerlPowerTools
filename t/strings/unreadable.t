@@ -43,8 +43,6 @@ SKIP: {
 	my $exit = $? >> 8;
 
 	is $exit, 1, 'exit status is 1';
-
-	local $TODO = 'bin/strings stops at the first file it cannot open instead of going on to the rest, and its message differs';
 	is $stdout, "readable string\n", 'strings in the readable file still print';
 	is $stderr, "strings: '$unreadable': Permission denied\n", 'stderr has the message';
 	}
