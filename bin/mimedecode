@@ -4,61 +4,734 @@
 
 Name: mimedecode
 Description: extract MIME attachments in uudecode-like manner
-Author: Nick Ing-Simmons, nick@ni-s.u-net.com
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-use v5.12.0;
-use Getopt::Std;
+use strict;
+use warnings;
 
-SANITY: {
-	my $external_module = 'MIME::Parser';
-	my $rc = eval "require $external_module; $external_module->import; 1";
-	die "This program needs the $external_module module.\n" unless $rc;
+MIMEDECODE: {
+package PerlPowerTools::mimedecode;
+
+our $VERSION = '0.001';
+
+use constant EX_SUCCESS => 0;
+use constant EX_FAILURE => 1;
+use constant EX_USAGE   => 2;
+
+# Parts nested deeper than this are not searched for more parts
+use constant MAX_DEPTH => 50;
+
+# MIME-tools' limits for file names (MIME::Parser::Filer)
+use constant MAX_NAME  => 80;
+use constant TRIM_ROOT => 14;
+use constant TRIM_EXT  => 3;
+
+# The parts of a header field, for parse_params. These follow
+# MIME::Field::ParamVal, and are set before run() needs them.
+my $SPCZ      = qr/(?:\s|\([^\)]*\))*/;
+my $FIRST     = qr/[^\s;\x00-\x1f\x80-\xff]*/;
+my $PARAMNAME = qr/[^\x00-\x1f\x80-\xff :=]+/;
+my $TOKEN     = qr/[^ \x00-\x1f\x80-\xff()<>\@,;:\\\/\[\]?="]+/;
+my $QUOTED    = qr/"([^\\"]*(?:\\.[^\\"]*)*)"/;
+my $ENCTOKEN  = qr/=\?[^?]*\?[A-Za-z]\?[^?]+\?=/;
+my $BADTOKEN  = qr/[^;]+/;
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+	return $self->_run(@_);
 	}
 
-{package PerlPowerTools::MIME::Parser;
-push @INC, 'MIME::Parser'; # this is old school so -c doesn't complain
+sub new {
+	my( $class, %args ) = @_;
+	require File::Basename;
+	my $self = bless {
+		output_dir => '.',
+		program    => File::Basename::basename($0),
+		stdin      => \*STDIN,
+		stderr     => \*STDERR,
+		status     => EX_SUCCESS,
+		synthesized => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
 
-sub new_body_for
- {
-  my ($parser,$head) = @_;
-  my $outname = $head->recommended_filename;
-  if (defined $outname)
-   {
-    return MIME::Body::File->new($parser->output_path($head));
-   }
-  else
-   {
-    return MIME::Body::Scalar->new;
-   }
- }
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, @files ) = $self->process_arguments(@args);
+	return $self->usage unless defined $options;
+
+	$self->{output_dir} = $options->{d} if defined $options->{d};
+
+	# Check the directory before reading any input, so a typo doesn't
+	# use up standard input
+	my $dh;
+	unless( opendir $dh, $self->{output_dir} ) {
+		$self->error( "$self->{output_dir}: $!" );
+		return $self->{status};
+		}
+	closedir $dh;
+
+	@files = ('-') unless @files;
+	foreach my $file ( @files ) {
+		my $text = $self->read_input($file);
+		next unless defined $text;
+		$self->extract( \$text );
+		}
+
+	return $self->{status};
+	}
+
+# Returns the options hash and the file arguments, or nothing after it
+# shows Getopt::Long's complaint.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	my %options;
+	my @warnings;
+
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(bundling no_ignore_case require_order) ],
+		);
+
+	my( $ok, @files ) = do {
+		local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+		local @ARGV = @args;
+		my $ok = $parser->getoptions( 'd=s' => \$options{d} );
+		( $ok, @ARGV );
+		};
+
+	if( @warnings or ! $ok ) {
+		$self->_print_error( @warnings );
+		return;
+		}
+
+	return( \%options, @files );
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->_print_error( "usage: $self->{program} [-d directory] [file ...]\n" );
+	return EX_USAGE;
+	}
+
+sub _print_error {
+	my $self = shift;
+	print { $self->{stderr} } @_;
+	}
+
+# A problem that makes the exit status EX_FAILURE
+sub error {
+	my( $self, $message ) = @_;
+	$self->{status} = EX_FAILURE;
+	$self->warning( $message );
+	}
+
+sub warning {
+	my( $self, $message ) = @_;
+	$self->_print_error( "$self->{program}: $message\n" );
+	}
+
+# The whole message from FILE, or standard input for -. This is a
+# three-argument open, so a name such as "|cmd" is only a file name.
+sub read_input {
+	my( $self, $file ) = @_;
+
+	my $fh;
+	if( $file eq '-' ) {
+		$fh = $self->{stdin};
+		}
+	elsif( -d $file ) {
+		require POSIX;
+		local $! = POSIX::EISDIR();
+		$self->error( "$file: $!" );
+		return;
+		}
+	elsif( ! open $fh, '<', $file ) {
+		$self->error( "$file: $!" );
+		return;
+		}
+
+	binmode $fh;
+	my $text = do { local $/; <$fh> };
+	close $fh unless $file eq '-';
+
+	return defined $text ? $text : '';
+	}
+
+=begin comment
+
+The parser works like MIME-tools' MIME::Parser, which reads a message
+line by line. A reader knows the boundaries that end what it reads,
+innermost first, and while it reads a header, the blank line that ends
+it. All the readers for one message share the state that says where
+the last read stopped: at the end of the input (EOF), at the end of
+a header (DONE), or at a boundary line ("DELIM b" or "CLOSE b"). A
+stop at a boundary is a DELIM or CLOSE only to the reader whose
+innermost boundary it is. To any other reader, it is EXT.
+
+=end comment
+
+=cut
+
+sub extract {
+	my( $self, $text ) = @_;
+	my $state = { text => $text, pos => 0, eos => 'EOF' };
+	$self->_process_part( $state, _new_reader(), 0 );
+	return;
+	}
+
+sub _new_reader {
+	return { bounds => [], bh => {}, th => {} };
+	}
+
+sub _spawn {
+	my( $reader ) = @_;
+	return {
+		bounds => [ @{ $reader->{bounds} } ],
+		bh     => { %{ $reader->{bh} } },
+		th     => { %{ $reader->{th} } },
+		};
+	}
+
+sub _add_boundary {
+	my( $reader, $bound ) = @_;
+	unshift @{ $reader->{bounds} }, $bound;
+	$reader->{bh}{"--$bound"}   = "DELIM $bound";
+	$reader->{bh}{"--$bound--"} = "CLOSE $bound";
+	return $reader;
+	}
+
+sub _add_terminator {
+	my( $reader, $line ) = @_;
+	$reader->{th}{"$line$_"} = 'DONE' foreach ( '', "\r", "\n", "\r\n", "\n\r" );
+	return $reader;
+	}
+
+sub _eos_type {
+	my( $state, $reader ) = @_;
+	my $eos = $state->{eos};
+	return $1 if $eos =~ m/\A(DONE|EOF)\z/;
+	my( $type, $bound ) = $eos =~ m/\A(DELIM|CLOSE) (.*)\z/s;
+	return( ( @{ $reader->{bounds} } and $bound eq $reader->{bounds}[0] ) ? $type : 'EXT' );
+	}
+
+# The next line of the input, with its line ending
+sub _getline {
+	my( $state ) = @_;
+	my $text = $state->{text};
+	return if $state->{pos} >= length $$text;
+
+	my $newline = index $$text, "\n", $state->{pos};
+	my $end = $newline < 0 ? length $$text : $newline + 1;
+	my $line = substr $$text, $state->{pos}, $end - $state->{pos};
+	$state->{pos} = $end;
+	return $line;
+	}
+
+# Read lines up to a boundary or terminator line, or the end of the
+# input, and add them to OUT if it is defined. The line break before a
+# boundary belongs to the boundary.
+sub _read_chunk {
+	my( $self, $state, $reader, $out, %args ) = @_;
+
+	my( $last, $eos ) = ( '', '' );
+	my $terminators = keys %{ $reader->{th} };
+	while( defined( my $line = _getline($state) ) ) {
+		$line =~ s/(?:\n\r|\r\n|\r)$/\n/ if $args{normalize};
+		if( substr( $line, 0, 2 ) eq '--' ) {
+			( my $maybe = $line ) =~ s/[ \t\r\n]+\z//;
+			if( exists $reader->{bh}{$maybe} ) {
+				$eos = $reader->{bh}{$maybe};
+				last;
+				}
+			}
+		if( $terminators and exists $reader->{th}{$line} ) {
+			$eos = $reader->{th}{$line};
+			last;
+			}
+		$$out .= $last if defined $out;
+		$last = $line;
+		}
+
+	$last =~ s/[\r\n]+\z//
+		if $eos =~ m/\A(?:DELIM|CLOSE)/ and ! ( $args{keep_newline} and $last =~ m/\A[\r\n]\z/ );
+	$$out .= $last if defined $out;
+
+	$state->{eos} = length $eos ? $eos : 'EOF';
+	return;
+	}
+
+sub _process_part {
+	my( $self, $state, $reader, $depth, $retype ) = @_;
+
+	# A boundary where the header should be is an empty part
+	my $head = $self->_process_header( $state, $reader );
+	return unless defined $head;
+
+	my $mime_type = $self->_mime_type( $head, $retype );
+	my( $type, $subtype ) = ( split( m{/}, $mime_type, -1 ), '' );
+
+	if( $depth >= MAX_DEPTH ) {
+		$self->_process_singlepart( $state, $reader, $head );
+		}
+	elsif( $type eq 'multipart' ) {
+		$self->_process_multipart( $state, $reader, $head, $subtype, $depth );
+		}
+	elsif( $self->_is_message( $head, "$type/$subtype" ) ) {
+		$self->_process_part( $state, $reader, $depth + 1 );
+		}
+	else {
+		$self->_process_singlepart( $state, $reader, $head );
+		}
+
+	return;
+	}
+
+# MIME-tools parses these as messages of their own
+sub _is_message {
+	my( $self, $head, $type ) = @_;
+	return 1 if $type eq 'message/rfc822' or $type eq 'message/external-body';
+	return 0 unless $type eq 'message/partial';
+	my $number = $self->_param( $head, 'content-type', 'number' );
+	no warnings 'numeric';
+	return( defined $number and $number == 1 );
+	}
+
+sub _process_header {
+	my( $self, $state, $reader ) = @_;
+
+	my $header_reader = _spawn( $reader );
+	_add_terminator( $header_reader, '' );
+	_add_terminator( $header_reader, "\r" );
+
+	my $header = '';
+	$self->_read_chunk( $state, $header_reader, \$header, normalize => 1 );
+	return if _eos_type( $state, $header_reader ) eq 'DELIM';
+
+	return $self->parse_headers( $header );
+	}
+
+sub _process_multipart {
+	my( $self, $state, $reader, $head, $subtype, $depth ) = @_;
+
+	# The parts of a multipart/digest are messages unless they say
+	# otherwise
+	my $retype = $subtype eq 'digest' ? 'message/rfc822' : undef;
+
+	# Without a boundary, the whole body is one part
+	my $bound = $self->_param( $head, 'content-type', 'boundary' );
+	if( ! defined $bound or $bound =~ m/[\r\n]/ ) {
+		$self->_process_singlepart( $state, $reader, $head );
+		return;
+		}
+
+	my $part_reader = _add_boundary( _spawn( $reader ), $bound );
+
+	# the preamble
+	$self->_read_chunk( $state, $part_reader, undef, keep_newline => 1 );
+
+	my $more = 0;
+	my $eos = _eos_type( $state, $part_reader );
+	if(    $eos eq 'DELIM' ) { $more = 1 }
+	elsif( $eos eq 'CLOSE' ) { $more = 0 }
+	else                     { return }
+
+	while( $more ) {
+		$self->_process_part( $state, $part_reader, $depth + 1, $retype );
+		$eos = _eos_type( $state, $part_reader );
+		if(    $eos eq 'DELIM' ) { $more = 1 }
+		elsif( $eos eq 'CLOSE' ) { $more = 0 }
+		else                     { return }
+		}
+
+	# the epilogue, which ends at the enclosing boundary
+	$self->_read_chunk( $state, $reader, undef );
+
+	return;
+	}
+
+sub _process_singlepart {
+	my( $self, $state, $reader, $head ) = @_;
+
+	my $body = '';
+	if( @{ $reader->{bounds} } ) {
+		$self->_read_chunk( $state, $reader, \$body );
+		}
+	else {
+		$body = substr ${ $state->{text} }, $state->{pos};
+		$state->{pos} = length ${ $state->{text} };
+		$state->{eos} = 'EOF';
+		}
+
+	my $name = $self->recommended_filename( $head );
+	return unless defined $name;
+
+	my $encoding = $self->_mime_encoding( $head );
+	my $decoded  = $self->decode_body( $encoding, \$body );
+
+	my $saved = $self->save( $name, defined $decoded ? $decoded : $body );
+	$self->warning( "$saved: unknown Content-Transfer-Encoding $encoding, saved undecoded" )
+		if defined $saved and ! defined $decoded;
+
+	return;
+	}
+
+# The header fields, in order, as [ lowercase name, value ] pairs.
+# Like Mail::Header, skip lines that aren't fields.
+sub parse_headers {
+	my( $self, $text ) = @_;
+
+	my @fields;
+	my $current;
+	foreach my $line ( split m/^/m, $text ) {
+		if( defined $current and $line =~ m/\A[ \t]/ ) {
+			$current->[1] .= $line;
+			next;
+			}
+
+		if( $line =~ m/\A([^\x00-\x1f\x7f-\xff :]+):(.*)\z/s ) {
+			$current = [ lc $1, $2 ];
+			push @fields, $current;
+			}
+		else {
+			undef $current;
+			}
+		}
+
+	foreach my $field ( @fields ) {
+		$field->[1] =~ s/\n//g;
+		$field->[1] =~ s/\A\s+//;
+		}
+
+	return \@fields;
+	}
+
+# The value of the first field with this name
+sub _header {
+	my( $self, $head, $name ) = @_;
+	foreach my $field ( @$head ) {
+		return $field->[1] if $field->[0] eq $name;
+		}
+	return;
+	}
+
+# A parameter from a field, where _ is the value before the parameters
+sub _param {
+	my( $self, $head, $field, $param ) = @_;
+	return $self->parse_params( $self->_header( $head, $field ) )->{$param};
+	}
+
+sub _mime_type {
+	my( $self, $head, $default ) = @_;
+	my $type = $self->_param( $head, 'content-type', '_' );
+	$type = $default unless $type;
+	$type = 'text/plain' unless $type;
+	return lc $type;
+	}
+
+sub _mime_encoding {
+	my( $self, $head ) = @_;
+	my $encoding = $self->_param( $head, 'content-transfer-encoding', '_' );
+	$encoding = lc( $encoding || '7bit' );
+	$encoding =~ s/\A([78])[ _-]bit\z/${1}bit/;
+	return $encoding;
+	}
+
+# Split a field such as 'type/subtype; a=b; c="d"' into a hash of its
+# lowercase parameter names and their values, with the value before
+# the parameters under _. RFC 2231 continuations are joined, and
+# RFC 2231 charset values turn into RFC 2047 encoded words, as
+# MIME-tools does, for decode_words to handle.
+sub parse_params {
+	my( $self, $raw ) = @_;
+	$raw = '' unless defined $raw;
+	$raw =~ s/\n//g;
+	$raw =~ s/\s+\z//;
+
+	my %params;
+	$raw =~ m/\G$SPCZ($FIRST)$SPCZ/gc or return {};
+	$params{_} = $1;
+
+	my( %pieces, %encoded );
+	while( 1 ) {
+		$raw =~ m/\G[^;]*(?:;$SPCZ)+/gc or last;
+		$raw =~ m/\G($PARAMNAME)\s*=\s*/gc or last;
+		my $name = lc $1;
+		$raw =~ m/\G(?:$QUOTED|($ENCTOKEN)|($TOKEN)|($BADTOKEN))/gc or last;
+		my( $quoted, $enctoken, $token, $badtoken ) = ( $1, $2, $3, $4 );
+
+		$quoted =~ s/\\(.)/$1/g if defined $quoted;
+
+		# Keep only the token characters at the start of a bad value
+		if( defined $badtoken ) {
+			$badtoken =~ s/\A\s+//;
+			$badtoken =~ s/\s+\z//;
+			$badtoken = $badtoken =~ m/\A($TOKEN)/ ? $1 : undef;
+			$badtoken =~ s/\s.*//s if defined $badtoken;
+			}
+
+		my $value = defined $quoted   ? $quoted
+			: defined $enctoken ? $enctoken
+			: defined $badtoken ? $badtoken
+			: $token;
+
+		if( $name =~ m/\*/ and $name =~ m/\A([^*]+)(?:\*([^*]+))?(\*)?\z/s ) {
+			my( $base, $number, $is_encoded ) = ( $1, $2 || 0, $3 );
+			$value = '' unless defined $value;
+			if( defined $is_encoded ) {
+				$value =~ s/%([0-9a-fA-F]{2})/chr hex $1/ge;
+				$encoded{$base} = 1;
+				}
+			$pieces{$base}{$number} .= $value;
+			}
+		else {
+			$params{$name} = $value;
+			}
+		}
+
+	foreach my $base ( keys %pieces ) {
+		no warnings 'numeric';
+		$params{$base} = join '',
+			map { $pieces{$base}{$_} } sort { $a <=> $b } keys %{ $pieces{$base} };
+		next unless $encoded{$base};
+
+		my( $charset, $language, $value );
+		if( $params{$base} =~ m/\A([^']*)'([^']*)'(.*)\z/s ) {
+			( $charset, $language, $value ) = ( $1, $2, $3 );
+			}
+		elsif( $params{$base} =~ m/\A([^']*)'([^']*)\z/s ) {
+			( $charset, $value ) = ( $1, $2 );
+			}
+		next unless defined $charset;
+
+		$value =~ s/([=?_\x00-\x1F\x7F-\xFF])/sprintf '=%02X', ord $1/ge;
+		$value =~ tr/ /_/;
+		$charset .= "*$language" if defined $language and length $language;
+		$params{$base} = "=?$charset?Q?$value?=";
+		}
+
+	return \%params;
+	}
+
+# The name to save the part as, before any cleanup: the first
+# non-blank Content-Disposition filename or Content-Type name
+sub recommended_filename {
+	my( $self, $head ) = @_;
+	foreach my $pair ( [ 'content-disposition', 'filename' ], [ 'content-type', 'name' ] ) {
+		my $value = $self->_param( $head, @$pair );
+		return $self->decode_words( $value )
+			if defined $value and $value ne '' and $value =~ m/\S/;
+		}
+	return;
+	}
+
+# Decode the RFC 2047 encoded words in STRING into a character
+# string, like MIME-tools' UTF-8 word decoder: text outside an encoded
+# word is US-ASCII, other bytes come out as \xHH, and a word in an
+# unknown character set disappears.
+sub decode_words {
+	my( $self, $string ) = @_;
+
+	$string =~ s/(\?=)\s*(=\?)/$1$2/g;
+
+	my $result = '';
+	pos( $string ) = 0;
+	while( pos( $string ) < length $string ) {
+		my( $data, $charset );
+		if( $string =~ m/\G=\?([^?]*)\?([bq])\?([^?]+)\?=/gci ) {
+			my $encoding;
+			( $charset, $encoding, $data ) = ( uc $1, lc $2, $3 );
+			if( $encoding eq 'q' ) {
+				$data =~ tr/_/ /;
+				$data =~ s/=([\da-fA-F]{2})/chr hex $1/ge;
+				}
+			else {
+				require MIME::Base64;
+				$data = MIME::Base64::decode_base64( $data );
+				}
+			$charset =~ s/\*\w+\z//;
+			}
+		elsif( $string =~ m/\G=\?/gc ) {
+			( $data, $charset ) = ( '=?', 'US-ASCII' );
+			}
+		elsif( $string =~ m/\G(.+?)(?==\?|\z)/gcs ) {
+			( $data, $charset ) = ( $1, 'US-ASCII' );
+			}
+		else {
+			last;
+			}
+
+		require Encode;
+		my $encoding = Encode::find_encoding( $charset );
+		$result .= $encoding->decode( $data, Encode::FB_PERLQQ() ) if $encoding;
+		}
+
+	return $result;
+	}
+
+sub decode_body {
+	my( $self, $encoding, $body ) = @_;
+
+	if( $encoding =~ m/\A(?:7bit|8bit|binary|none)\z/ ) {
+		return $$body;
+		}
+	elsif( $encoding eq 'base64' ) {
+		# Like MIME-tools, skip everything but the base64 alphabet,
+		# including padding in the middle
+		( my $clean = $$body ) =~ tr{A-Za-z0-9+/}{}cd;
+		my $extra = length( $clean ) % 4;
+		substr( $clean, -1, 1, '' ) if $extra == 1;
+		$clean .= '=' x ( 4 - $extra ) if $extra > 1;
+		require MIME::Base64;
+		return MIME::Base64::decode_base64( $clean );
+		}
+	elsif( $encoding eq 'quoted-printable' ) {
+		require MIME::QuotedPrint;
+		return MIME::QuotedPrint::decode_qp( $$body );
+		}
+	elsif( $encoding =~ m/\A(?:x-uuencode|x-uu|uuencode|x-uue)\z/ ) {
+		return $self->uudecode( $body );
+		}
+
+	return;
+	}
+
+# Like MIME-tools, decode the first begin ... end block, skip lines
+# whose length doesn't match their count, and give an empty file when
+# there is no begin line.
+sub uudecode {
+	my( $self, $body ) = @_;
+
+	my @lines = split m/^/m, $$body;
+	while( @lines ) {
+		last if shift( @lines ) =~ m/\Abegin/;
+		}
+
+	my $decoded = '';
+	foreach my $line ( @lines ) {
+		last if $line =~ m/\Aend/;
+		next if $line =~ m/[a-z]/;
+		next unless int( ( ( ( ord( $line ) - 32 ) & 077 ) + 2 ) / 3 ) == int( length( $line ) / 4 );
+		$decoded .= unpack 'u', $line;
+		}
+
+	return $decoded;
+	}
+
+# Save DATA under a safe version of NAME in the output directory,
+# without overwriting anything. Returns the name it used.
+sub save {
+	my( $self, $name, $data ) = @_;
+
+	my $safe = $self->safe_filename( $name );
+	my( $fh, $path, $saved ) = $self->_create( $safe );
+	return unless defined $fh;
+
+	binmode $fh;
+	unless( print { $fh } $data and close $fh ) {
+		$self->error( "$path: $!" );
+		return;
+		}
+
+	return $saved;
+	}
+
+# Open a new file for NAME, adding -1, -2, and so on before its first
+# dot until the name is unused. O_EXCL means nothing is ever
+# overwritten, not even through a symbolic link.
+sub _create {
+	my( $self, $name ) = @_;
+
+	require Fcntl;
+	require File::Spec;
+	my $flags = Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL();
+
+	for( my $i = 0; ; $i++ ) {
+		my $suffix = $i ? "-$i" : '';
+		( my $try = $name ) =~ s/\A(.*?)(\.|\z)/$1$suffix$2/;
+		my $path = File::Spec->catfile( $self->{output_dir}, $try );
+		next if -e $path or -l $path;
+
+		my $fh;
+		return( $fh, $path, $try ) if sysopen $fh, $path, $flags;
+		next if $!{EEXIST};
+
+		$self->error( "$path: $!" );
+		return;
+		}
+	}
+
+# NAME if it is safe, else MIME-tools' cleaned-up version of it, and
+# as a last resort a made-up name. A safe name is only one path
+# element.
+sub safe_filename {
+	my( $self, $name ) = @_;
+
+	return $name unless _is_evil( $name );
+
+	my $exorcised = _exorcise( $name );
+	return $exorcised if defined $exorcised and ! _is_evil( $exorcised );
+
+	my $ext = $name =~ m/(\.[A-Za-z0-9_]+)\z/ ? $1 : '.dat';
+	return 'msg-' . ++$self->{synthesized} . $ext;
+	}
+
+# MIME::Parser::Filer's evil_filename
+sub _is_evil {
+	my( $name ) = @_;
+	return 1 if ! defined $name or $name eq '';
+	return 1 if $name =~ m/(?:^\s|\s+\Z)/;
+	return 1 if $name =~ m/^\.+\Z/;
+	return 1 if $name =~ m/[^-A-Za-z0-9_+=.,\@#\$% ]/;
+	return 1 if length $name > MAX_NAME;
+	return 0;
+	}
+
+# MIME::Parser::Filer's exorcise_filename: try the last path element,
+# then a shortened one, then one with the bad characters escaped
+sub _exorcise {
+	my( $name ) = @_;
+
+	( my $last = $name ) =~ s{^.*[/\\]}{};
+	$last =~ s/[\/\\\[\]:]/_/g;
+	return $last if $last and ! _is_evil( $last );
+
+	my( $root, $ext ) = $last =~ m/^(.*)\.([^.]+)\Z/ ? ( $1, $2 ) : ( $last, '' );
+	$root =~ s/^\s+//;
+	$ext  =~ s/\s+$//;
+	$root = substr $root, 0, TRIM_ROOT;
+	$ext  = substr $ext,  0, TRIM_EXT;
+	$ext = 'dat' unless $ext =~ m/^\w+$/;
+
+	my $trunc = $root . ( $ext ? ".$ext" : '' );
+	return $trunc unless _is_evil( $trunc );
+
+	$trunc =~ s/([^-A-Za-z0-9_+=.,\@#\$ ])/sprintf '%%%02X', ord $1/ge;
+	return $trunc unless _is_evil( $trunc );
+
+	return;
+	}
 
 }
 
-my %opt = ( 'd' => '.' );
-
-getopts('d:',\%opt);
-
-my $parser = PerlPowerTools::MIME::Parser->new;
-$parser->output_dir($opt{'d'});
-
-if (@ARGV)
- {
-  foreach my $file (@ARGV)
-   {
-    my $entity = $parser->parse_in($file);
-   }
- }
-else
- {
-  my $entity = $parser->read(\*STDIN);
- }
-
 __END__
+
+=pod
+
+=encoding utf8
 
 =head1 NAME
 
@@ -66,29 +739,93 @@ mimedecode - extract MIME attachments in uudecode-like manner
 
 =head1 SYNOPSIS
 
-  mimedecode [-d directory] < file
-
-  mimedecode [-d directory] file...
+	mimedecode [-d directory] [file ...]
 
 =head1 DESCRIPTION
 
-C<mimedecode> processes mail files using B<MIME::Parser> module.
-It handles "multipart" messages and saves "attached" files
-(i.e. parts with suggested file names) to their suggested names
-in the directory specified after C<-d>, or the current directory if
-C<-d> is not given.
+B<mimedecode> reads mail messages and saves their attachments as
+files. It reads each named file in turn, or standard input if there
+are none. A file argument of C<-> also means standard input.
 
-=head1 BUGS
+It walks every part of a message, including the parts of nested
+multiparts and of forwarded C<message/rfc822> messages, and saves
+each part that suggests a file name. That name comes from the
+C<filename> parameter of C<Content-Disposition>, or else the C<name>
+parameter of C<Content-Type>. Names may use RFC 2231 continuations
+and character sets, or RFC 2047 encoded words. Parts without a name,
+such as the body text, are not saved, and neither are C<begin 644>
+uuencoded blocks inside a text part.
 
-It needs the module installed.
+Each part is decoded according to its C<Content-Transfer-Encoding>:
+C<7bit>, C<8bit>, C<binary>, C<base64>, C<quoted-printable>, and
+C<x-uuencode>. A part with any other encoding is saved as it is, with
+a warning. Files are written exactly, in binary mode.
 
-Should probably consider more of headers in deciding if it really
-is a useful attachment.
+=head2 File names
+
+B<mimedecode> never writes outside the output directory. It follows
+the rules of MIME-tools 5.509, the CPAN module the original
+B<mimedecode> was built on. A name is used as it is if it has only
+the characters C<A-Z>, C<a-z>, C<0-9>, space, and C<-_+=.,@#$%>, does
+not start or end with whitespace, is not only dots, and is no longer
+than 80 characters. Otherwise B<mimedecode> tries, in order:
+
+=over 4
+
+=item * the part after the last C</> or C<\>, with C<[>, C<]>, and
+C<:> turned into C<_>, so F<../escape.txt> becomes F<escape.txt>
+
+=item * that, with the part before the last dot cut to 14 characters
+and the extension cut to 3 (or C<dat> if it has other characters), so
+F<..> becomes F<...dat>
+
+=item * that, with each other character turned into C<%> and its hex
+code, so F<cafE<eacute>.txt> becomes F<caf%E9.txt>
+
+=back
+
+If a file with the name already exists, B<mimedecode> adds C<-1>,
+C<-2>, and so on before the first dot, so F<archive.tar.gz> becomes
+F<archive-1.tar.gz>. It never overwrites a file.
+
+=head1 OPTIONS
+
+=over 4
+
+=item -d directory
+
+Save the files in I<directory> instead of the current directory. The
+directory must already exist.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - every message was read, even if it had nothing to extract
+
+=item * 1 - an input file could not be read, the output directory
+does not exist, or a file could not be written. B<mimedecode> still
+goes on to the next input file.
+
+=item * 2 - an unknown option, or C<-d> without a directory
+
+=back
+
+=head1 SEE ALSO
+
+MIME-tools (L<https://metacpan.org/dist/MIME-tools>), RFC 2045,
+RFC 2046, RFC 2047, RFC 2183, RFC 2231
 
 =head1 AUTHOR
 
-Slapped together by Nick Ing-Simmons <nick@ni-s.u-net.com>
+brian d foy, C<< briandfoy@pobox.com >>
+
+This replaces Nick Ing-Simmons' program, which used MIME-tools.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
 
 =cut
-
-

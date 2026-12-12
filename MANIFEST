@@ -174,6 +174,7 @@ t/lib/common.pl
 t/lib/utils.pm
 t/ls/ls.t
 t/mimedecode/000.basic.t
+t/mimedecode/files.t
 t/nl/nl.t
 t/od/od.t
 t/pom/pom.t

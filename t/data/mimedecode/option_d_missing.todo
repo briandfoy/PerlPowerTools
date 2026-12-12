@@ -1,3 +1,0 @@
-proposed behavior: MIME-tools reference dies with "MIME::Body::File->open
-missing/note.txt: No such file or directory at .../MIME/Body.pm line
-435." and exits 2 when it tries to write the first attachment
