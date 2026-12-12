@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: fold
@@ -228,9 +230,15 @@ but this is not checked for.
 
 =head1 SEE ALSO
 
-expand(1), fmt(1)
+=over 4
 
-=head1 AUTHORS
+=item * expand(1)
+
+=item * fmt(1)
+
+=back
+
+=head1 AUTHOR
 
 Clinton Pierce and Tom Christiansen.
 

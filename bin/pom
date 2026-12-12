@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: pom
@@ -369,7 +371,7 @@ __END__
 
 =head1 NAME
 
-  pom - display the phase of the moon
+pom - display the phase of the moon
 
 =head1 SYNOPSIS
 
@@ -397,10 +399,6 @@ Current options:
 
   -e    Enable enhanced mode.  Turns on the ASCII art feature.
 
-=head1 SEE ALSO
-
-  date(1)
-
 =head1 BUGS
 
 Times must be within the range of the Unix epoch.
@@ -417,6 +415,14 @@ noticeable while debugging.
 The calculations in this version are a few percent different from the
 original pom.
 
+=head1 SEE ALSO
+
+=over 4
+
+=item * date(1)
+
+=back
+
 =head1 ACKNOWLEDGEMENTS
 
 A lot of the documentation was cribbed from the OpenBSD Reference
@@ -425,7 +431,11 @@ Manual.
 The moon phase calculations were ported from pcal, which is available
 from <ftp://www.decus.org/pub/lib/vs0174/pcal/>.
 
-=head1 AUTHOR and COPYRIGHT
+=head1 AUTHOR
+
+Rocco Caputo C<< <troc@netrus.net> >>
+
+=head1 COPYRIGHT and LICENSE
 
 Pom is Copyright 1999 Rocco Caputo <troc@netrus.net>.  All rights
 reserved.  Pom is free software; you may redistribute it and/or modify

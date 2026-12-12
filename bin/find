@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: find
@@ -182,12 +184,6 @@ that end with F<.bak> and have not been accessed in the last 10 days
 
 C<find . -name "*.bak" -atime +10 -exec rm {};>
 
-=head1 SEE ALSO
-
-find
-
-File/Find.pm
-
 =head1 RESTRICTIONS
 
 I<find2perl> may not cover all the options that various versions of
@@ -199,12 +195,25 @@ same restrictions (some have said that find2perl needs updating).
 This manpage should probably include the entire
 I<find> manpage, and perhaps that of I<find2perl> as well.
 
+=head1 SEE ALSO
+
+=over 4
+
+=item * find
+
+=item * File/Find.pm
+
+=back
+
 =head1 AUTHOR
 
-This front-end written by Greg Snow, I<snow@biostat.washington.edu>,
-with many things "borrowed" from the I<awk> front-end by Tom
-Christiansen, I<tchrist@perl.com>.  The I<find2perl> translator was
-written by Larry Wall, I<larry@wall.org>, author of Perl.
+Greg Snow C<< <snow@biostat.washington.edu> >>
+
+With many things "borrowed" from the I<awk> front-end by
+Tom Christiansen C<< <tchrist@perl.com> >>.
+
+The I<find2perl> translator was written by Larry Wall
+C<< <larry@wall.org> >>, author of Perl.
 
 =head1 COPYRIGHT and LICENSE
 

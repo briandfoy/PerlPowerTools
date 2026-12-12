@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: pwd
@@ -62,14 +64,9 @@ I<pwd> takes no options.
 
 The working of I<pwd> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<pwd> has no known bugs.
-
 =head1 AUTHOR
 
-The Perl implementation of I<pwd>
-was written by Kevin Meltzer, I<perlguy@perlguy.com>.
+Kevin Meltzer C<< <perlguy@perlguy.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

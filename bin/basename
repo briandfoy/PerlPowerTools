@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: basename
@@ -83,10 +85,6 @@ I<basename> does not accept any options.
 
 The working of I<basename> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<basename> has no known bugs.
-
 =head1 STANDARDS
 
 This I<basename> implementation is compliant with the B<IEEE Std1003.2-1992>
@@ -97,8 +95,7 @@ B<OpenBSD> implementation.
 
 =head1 AUTHOR
 
-The Perl implementation of I<basename> was written by Abigail,
-I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

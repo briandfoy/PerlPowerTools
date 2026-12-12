@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: tac
@@ -432,8 +434,7 @@ this.
 
 =head1 AUTHOR
 
-The Perl implementation of I<tac> was written by Tim Gim Yee,
-I<tim.gim.yee@gmail.com>.
+Tim Gim Yee C<< <tim.gim.yee@gmail.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

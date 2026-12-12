@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: od
@@ -605,11 +607,15 @@ Show all lines, even if they are identical to the previous line.
 
 =head1 SEE ALSO
 
-od(1)
+=over 4
+
+=item * od(1)
+
+=back
 
 =head1 AUTHOR
 
-Mark Kahn,  I<mkahn@vbe.com>.
+Mark Kahn C<< <mkahn@vbe.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

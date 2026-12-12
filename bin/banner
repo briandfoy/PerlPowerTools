@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: banner
@@ -1115,8 +1117,7 @@ Any new bugs are as yet unknown.
 
 =head1 AUTHOR
 
-The Perl implementation of I<banner> was written by Jonathan Feinberg,
-I<jdf@pobox.com>.
+Jonathan Feinberg C<< <jdf@pobox.com> >>
 
 The C source on which this implementation is based was written by
 Mark Horton.

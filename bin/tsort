@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: tsort
@@ -121,7 +123,7 @@ or the references given below.
 
 =back
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 8
 
@@ -138,17 +140,32 @@ Output is the topologically sorted list of nodes.
 
 =back
 
-=head1 AUTHOR
-
-  Jeffrey S. Haemer
-
 =head1 SEE ALSO
 
-tsort(1), tcsh(1), tchrist(1)
+=over 4
 
-Algorithm stolen from Jon Bentley (I<More Programming Pearls>, pp. 20-23),
+=item * tsort(1)
+
+=item * tcsh(1)
+
+=item * tchrist(1)
+
+=item * Algorithm stolen from Jon Bentley (I<More Programming Pearls>, pp. 20-23),
 who, in turn, stole it from Don Knuth
 (I<Art of Computer Programming, volume 1: Fundamental Algorithms>,
 Section 2.2.3)
+
+=back
+
+=head1 AUTHOR
+
+Jeffrey S. Haemer
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
 
 =cut

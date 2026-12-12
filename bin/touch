@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: touch
@@ -202,18 +204,18 @@ before Jan 1, 1970 or after Jan 19, 2038.
 
 The working of I<touch> is not influenced by any environment variables.
 
+=head1 STANDARDS
+
+This I<touch> implementation is compatible with the B<OpenBSD> implementation.
+
 =head1 BUGS
 
 I<touch> uses C<Time::Local> to translate the time format to epoch
 seconds
 
-=head1 STANDARDS
-
-This I<touch> implementation is compatible with the B<OpenBSD> implementation.
-
 =head1 AUTHOR
 
-The Perl implementation of I<touch> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

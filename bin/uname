@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: uname
@@ -60,7 +62,7 @@ uname [-snrvma]
 uname prints out system identification information.
 It's really just a front end for the system call B<uname(2)>.
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 2
 
@@ -93,10 +95,6 @@ All of the above.
 Multiple arguments print all information requested,
 but always in the order "snrvma".
 
-=head1 AUTHOR
-
-  Jeffrey S. Haemer
-
 =head1 BUGS
 
 There is no standard definition of what actually belongs in these fields.
@@ -104,4 +102,19 @@ What are acceptable values for, for example, "machine type"?
 
 =head1 SEE ALSO
 
-  uname(2)
+=over 4
+
+=item * uname(2)
+
+=back
+
+=head1 AUTHOR
+
+Jeffrey S. Haemer
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.

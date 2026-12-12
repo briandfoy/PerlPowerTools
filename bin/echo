@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: echo
@@ -70,14 +72,9 @@ Do not print a newline after the arguments.
 
 The working of I<echo> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<echo> has no known bugs.
-
 =head1 AUTHOR
 
-The Perl implementation of I<echo>
-was written by Randy Yarger, I<randy.yarger@nextel.com>.
+Randy Yarger C<< <randy.yarger@nextel.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

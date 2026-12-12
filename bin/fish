@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: fish
@@ -262,7 +264,7 @@ User interaction resembles BSD's implementation which is rather...spartan.
 
 =head1 AUTHOR
 
-The Perl implementation of I<fish> was written by Clinton Pierce, I<clintp@geeksalad.org>.
+Clinton Pierce C<< <clintp@geeksalad.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: fortune
@@ -1104,29 +1106,9 @@ Currently there is no installer and the fortunes listed above are not
 included.  Because of this, fortune might not find any files unless you
 specify them on the command line.
 
-=head1 TO DO
-
-Bundle files and possibly make an installer.
-
-=head1 REVISION HISTORY
-
-	Revision 2.1 2006/01/16 mike ciul
-	Enabled a lot of options
-	Fixed known bugs
-	Added -n option
-
-	Revision 1.0.1 1999/06/07 andy murren
-	Small fixes and code clean up
-	FindBin now helps locate the directory of fortunes
-	Will search multiple files for a match
-	Dumped the -g option I tried in the original
-
-	Revision 1.0 1999/04/01 andy murren
-	Initial Revision
-
 =head1 AUTHOR
 
-This Perl implementation of I<fortune> was written by Andy Murren, I<andy@murren.org>.
+Andy Murren C<< <andy@murren.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

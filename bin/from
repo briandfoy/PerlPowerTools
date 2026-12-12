@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: from
@@ -112,8 +114,24 @@ while (<>) {
   }
 }
 
-=encoding utf8
-
 =head1 NAME
 
 from - print names of those who have sent mail
+
+=head1 SYNOPSIS
+
+    from [-n] [mailbox ...]
+
+=head1 DESCRIPTION
+
+B<from> prints the date, sender and subject of each message in each
+MAILBOX. With no MAILBOX, it reads the user's system mailbox. B<-n>
+also prints each message's number.
+
+=head1 AUTHOR
+
+Johan Vromans C<< <jvromans@squirrel.nl> >>
+
+=head1 COPYRIGHT and LICENSE
+
+This program is in the public domain.

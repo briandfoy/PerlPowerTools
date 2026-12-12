@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: cut
@@ -263,20 +265,19 @@ specified, lines with no delimiters are passed through unmodified.
 
 =back
 
-=head1 BUGS
-
-B<cut> does not understand multibyte characters; the C<-c> and C<-b>
-options function identically, and C<-n> does nothing.
-
 =head1 STANDARDS
 
 This B<cut> implementation is compatible with the I<OpenBSD>
 implementation.
 
+=head1 BUGS
+
+B<cut> does not understand multibyte characters; the C<-c> and C<-b>
+options function identically, and C<-n> does nothing.
+
 =head1 AUTHOR
 
-The Perl implementation of B<cut> was written by Rich Lafferty,
-I<rich@alcor.concordia.ca>.
+Rich Lafferty C<< <rich@alcor.concordia.ca> >>
 
 =head1 COPYRIGHT and LICENSE
 

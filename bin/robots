@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: robots
@@ -1433,10 +1435,6 @@ Show the robots version number.
 
 =back
 
-=head1 AUTHOR
-
-John C. Siracusa (siracusa@mindspring.com)
-
 =head1 FILES
 
 /var/games/robots_roll - the score file
@@ -1449,7 +1447,11 @@ program of any kind using curses, so I'm probably not doing things very
 efficiently.  The logic is somewhat spaghetti-like, but not much worse than
 the original C version.  Hey, at least there are no gotos...
 
-=head1 COPYRIGHT
+=head1 AUTHOR
+
+John C. Siracusa C<< <siracusa@mindspring.com> >>
+
+=head1 COPYRIGHT and LICENSE
 
 Copyright(c) 1999 by John C. Siracusa.  All rights reserved.  This program is
 free software; you can redistribute it and/or modify it under the same terms

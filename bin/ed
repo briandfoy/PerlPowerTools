@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: ed
@@ -1178,8 +1180,6 @@ sub edWarn {
 
 __END__
 
-=encoding utf8
-
 =head1 NAME
 
 ed - text editor
@@ -1390,5 +1390,12 @@ Display current line number
 =head1 AUTHOR
 
 Written by George M Jones
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by George M Jones.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License.
 
 =cut

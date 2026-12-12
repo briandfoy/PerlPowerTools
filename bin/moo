@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: moo
@@ -142,13 +144,9 @@ use for the number to guess.
 
 The working of I<moo> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<moo> does not have any known bugs.
-
 =head1 AUTHOR
 
-The Perl implementation of I<moo> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

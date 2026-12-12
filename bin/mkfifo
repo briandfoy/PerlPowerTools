@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: mkfifo
@@ -286,7 +288,7 @@ If no mode is given, create them with mode 0666, modified by the umask.
 
 =back
 
-=head1 OPTIONS AND ARGUMENTS
+=head1 OPTIONS
 
 =over 8
 
@@ -305,12 +307,27 @@ One or more fifo names to create
 
 =back
 
+=head1 SEE ALSO
+
+=over 4
+
+=item * chmod(1)
+
+=item * umask(1)
+
+=item * mkfifo(2)
+
+=back
+
 =head1 AUTHOR
 
 Jeffrey S. Haemer and Louis Krupp
 
-=head1 SEE ALSO
+=head1 COPYRIGHT and LICENSE
 
-  chmod(1) umask(1) mkfifo(2)
+This program is copyright by Jeffrey S. Haemer and Louis Krupp.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
 
 =cut

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: split
@@ -221,13 +223,15 @@ B<split> can only create 17576 files.
 
 =head1 SEE ALSO
 
+=over 4
 
-perlre(1)
+=item * perlre(1)
+
+=back
 
 =head1 AUTHOR
 
-The Perl implementation of B<split> was written by Rich Lafferty,
-I<rich@alcor.concordia.ca>.
+Rich Lafferty C<< <rich@alcor.concordia.ca> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: which
@@ -196,11 +198,7 @@ I<$Commands> under MPW) is used to find the list of directories
 to check for commands.  The variable I<%PATHEXT%> is examined for
 command extensions if it exists.
 
-=head1 BUGS
-
-I<which> has no known bugs.
-
-=head1 COMPATABILITY
+=head1 COMPATIBILITY
 
 Traditionally, I<which> also parses ones F<~/.cshrc> file to look for
 aliases, and reporting the alias when applicable. This version of
@@ -211,7 +209,8 @@ I<which> will examine aliases under MPW (Mac) and symbols under DCL
 
 =head1 AUTHOR
 
-The Perl implementation of I<which> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
+
 Portability enhancements by Peter Prymmer.
 
 =head1 COPYRIGHT and LICENSE

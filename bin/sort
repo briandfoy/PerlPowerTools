@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: sort
@@ -807,38 +809,6 @@ If the options are not listed as implemented above, or are not
 listed in TODO below, they are not in the plan for implementation.
 This includes B<T> and B<z>.
 
-
-=head1 EXAMPLES
-
-Sort file by straight string compare of each line.
-
-    sort file
-
-Sort contents of file by second key in file.
-
-    sort -k 2 file
-
-Sort, in reverse order, contents of file1 and file2, placing
-output in outfile and using second character of second field
-as the sort key.
-
-    sort -r -k 2.2,2.2 -o outfile file1 file2
-
-Same sort but sorting numerically on characters 3 through 5 of
-the fifth field first, and only return records with unique keys.
-
-    sort -u -r -k 5.3,5.5rn -k 2.2,2.2 -o outfile file1 file2
-
-Print passwd(4) file sorted by numeric user ID.
-
-    sort -t : -k 3n /etc/passwd
-
-For the anal sysadmin, check that passwd(4) file is sorted by numeric
-user ID.
-
-    sort -c -t : -k 3n /etc/passwd
-
-
 =head1 ENVIRONMENT
 
 Note that if you change the locale settings after the program has started
@@ -881,6 +851,35 @@ files.  Overridden by B<F> option.
 
 =back
 
+=head1 EXAMPLES
+
+Sort file by straight string compare of each line.
+
+    sort file
+
+Sort contents of file by second key in file.
+
+    sort -k 2 file
+
+Sort, in reverse order, contents of file1 and file2, placing
+output in outfile and using second character of second field
+as the sort key.
+
+    sort -r -k 2.2,2.2 -o outfile file1 file2
+
+Same sort but sorting numerically on characters 3 through 5 of
+the fifth field first, and only return records with unique keys.
+
+    sort -u -r -k 5.3,5.5rn -k 2.2,2.2 -o outfile file1 file2
+
+Print passwd(4) file sorted by numeric user ID.
+
+    sort -t : -k 3n /etc/passwd
+
+For the anal sysadmin, check that passwd(4) file is sorted by numeric
+user ID.
+
+    sort -c -t : -k 3n /etc/passwd
 
 =head1 TODO
 
@@ -898,83 +897,17 @@ files.  Overridden by B<F> option.
 
 =back
 
-
-=head1 HISTORY
+=head1 SEE ALSO
 
 =over 4
 
-=item v1.00, Tuesday, November 13, 2001
+=item * PerlPowerTools
 
-Long overdue release.
+=item * sort(1)
 
-Add O_TRUNC to output open (D'oh!).
+=item * File::Sort
 
-Played with somem of the -k options (Marco A. Romero).
-
-Fix filehandle close test of STDOUT (Gael Marziou).
-
-Some cleanup.
-
-=item v0.68, Saturday, February 12, 2000
-
-Closed all files in test.pl so they could be unlinked on some
-platforms.  (Hubert Toullec)
-
-Documented C<I> option.  (Hubert Toullec)
-
-Removed O_EXCL flag from C<sort_file>.
-
-Fixed bug in sorting multiple files.  (Paul Eckert)
-
-
-=item v0.67 Friday, April 30, 1999
-
-Merged sources back into File::Sort module.
-
-Fixed a few bugs, including accepting input via STDIN if
-no input files given.
-
-
-=item v0.66 Monday, April 5, 1999
-
-Added B<+pos1> B<-pos2>, and B<X> (regex field separator).
-
-More minor fixes to sort subs.
-
-
-=item v0.65 Sunday, April 4, 1999
-
-Added B<b> and B<R> (record separator).
-
-Made more fixes to sort subs.  Seems to be getting pretty stable now,
-after some serious rewriting.  Borrowed several ideas from Albert
-Dvornik's implementation.
-
-Tidied up docs.
-
-Added usage() function.
-
-
-=item v0.60 Saturday, April 3, 1999
-
-Rewrote most of the sort sub stuff to be more efficient and in some
-cases to just make it work right.
-
-Can now use multiple B<k> switches.  Need Getopt::Long 2.17 (comes with
-perl 5.005_02).  Earlier versions of module work?
-
-Still need to go back and implement B<+pos1> B<-pos2> if I feel like it.
-
-
-=item v0.51 Tuesday, March 30, 1999
-
-First round of fixes.
-
-
-=item v0.50 Monday, March 29, 1999
-
-Rewrote much of the code for the PPT project.  Will integrate changes
-back into the original source, the File::Sort module.
+=item * locale
 
 =back
 
@@ -997,24 +930,12 @@ Marco A. Romero C<< <mromero@iglou.com> >>,
 Gurusamy Sarathy C<< <gsar@activestate.com> >>,
 Hubert Toullec C<< <Hubert.Toullec@wanadoo.fr> >>.
 
-
 =head1 AUTHOR
 
-Chris Nandor C<< <pudge@pobox.com> >>, http://pudge.net/
+Chris Nandor C<< <pudge@pobox.com> >>
 
 Copyright (c) 1997-2001 Chris Nandor.  All rights reserved.  This program
 is free software; you can redistribute it and/or modify it under the terms
 of the Artistic License, distributed with Perl.
-
-
-=head1 VERSION
-
-v1.00, Tuesday, November 13, 2001
-
-
-=head1 SEE ALSO
-
-PPT project, <URL:http://sf.net/projects/ppt/>,
-sort(1), File::Sort, locale.
 
 =cut

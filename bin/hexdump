@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: hexdump
@@ -342,7 +344,7 @@ write binary data to a terminal if output is not redirected.
 
 Written by Michael Mikonos.
 
-=head1 COPYRIGHT
+=head1 COPYRIGHT and LICENSE
 
 Copyright (c) 2023 Michael Mikonos.
 

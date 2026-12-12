@@ -4,6 +4,8 @@
 #
 # 2020.10.25 v1.00 jul : first public release
 
+=encoding utf8
+
 =begin metadata
 
 Name: nl
@@ -291,16 +293,11 @@ The following options are supported.
     -v startnum     initial value to number pages (default : 1)
     -w width        line number width (default : 6)
 
-=head1 BUGS
-
-Please report any bugs or feature requests to C<kaldor@cpan.org>, or through
-the web interface at L<https://github.com/briandfoy/PerlPowerTools/issues>.
-
 =head1 AUTHOR
 
-jul, C<kaldor@cpan.org>
+jul C<< <kaldor@cpan.org> >>
 
-=head1 LICENSE AND COPYRIGHT
+=head1 COPYRIGHT and LICENSE
 
 This software is Copyright (c) 2020 by jul.
 

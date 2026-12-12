@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: file
@@ -802,6 +804,11 @@ Follow symbolic links.
 
 =back
 
+=head1 ENVIRONMENT
+
+The environment variable I<MAGIC> can be used to override the default
+location of the magic file.  Command line options still take precedence.
+
 =head1 FILES
 
 The default magic file is I<../share/magic> located in the
@@ -815,11 +822,6 @@ interpret '<' or '>' as a literal character if matching a string, but
 this implementation treats them as an operator.
 
 Multiple levels of sub-tests are supported.
-
-=head1 ENVIRONMENT
-
-The environment variable I<MAGIC> can be used to override the default
-location of the magic file.  Command line options still take precedence.
 
 =head1 BUGS
 
@@ -858,6 +860,10 @@ these magic conditions because it identifies executable scripts
 according to their '#!' line in a special test before considering
 magic.  This is faster and typically more reliable than attempts at
 exact string matching on the first line of the script.
+
+=head1 AUTHOR
+
+dkulp
 
 =head1 COPYRIGHT and LICENSE
 

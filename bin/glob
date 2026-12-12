@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: glob
@@ -189,8 +191,6 @@ sub output_list {
 	print "\n";
 	}
 
-=encoding utf8
-
 =head1 NAME
 
 glob - output pathnames matching a pattern
@@ -274,7 +274,7 @@ zero), then a NUL character ("\0") is used to separate the expanded
 words and/or filenames when printing them to standard output.
 Otherwise a newline is used as the word/filename output separator.
 
-=head1 RETURNS
+=head1 EXIT STATUS
 
 When B<glob> is invoked as a script from the command-line, the exit-status
 returned will be 0 if any files were matched or word-sets were expanded;
@@ -289,34 +289,16 @@ user's home directory is specified using tilde-expansion (e.g., C<~username>)
 but the corresponding username or their home directory cannot be found,
 then the error message "Unknown user: username" is issued.
 
-=head1 COPYRIGHT
+=head1 AUTHOR
+
+Marc Mengel C<< <mengel@fnal.gov> >>
+
+=head1 COPYRIGHT and LICENSE
 
 Copyright (c) 1997-2025 Marc Mengel. All rights reserved.
 
 This library is free software; you can redistribute it and/or modify it under
 the same terms as Perl itself.
-
-=head1 AUTHOR
-
-Marc Mengel E<lt>F<mengel@fnal.gov>E<gt>
-
-=head1 REVISIONS
-
-=over 4
-
-=item brian f foy E<lt>F<briandfoy@pobox.com>E<gt> - v2.1 February 2025
-
-Reimplement this as a thin layer over L<File::Glob::csh_glob>. This
-program was written before that was a core module, but had several
-edge cases where it would crash.
-
-=item Brad Appleton E<lt>F<bradapp@enteract.com>E<gt> - v1.2 March 1999
-
-Modified to use qr// (and some other minor speedups), to explode
-subexpressions in curly braces (a la csh -- rather than using just
-plain alternation), and made callable as a standalone script.
-
-=back
 
 =cut
 

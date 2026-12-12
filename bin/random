@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: random
@@ -78,13 +80,9 @@ Use unbuffered output.
 
 The working of I<random> is not influenced by any environment variables.
 
-=head1 BUGS
-
-There are no known bugs in I<random>.
-
 =head1 AUTHOR
 
-The Perl implementation of I<random> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

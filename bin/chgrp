@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: chgrp
@@ -171,21 +173,9 @@ I<chgrp> can loop forever when symbolic links create cycles.
 
 I<chgrp> uses C<File::Find> to recurse.
 
-=head1 REVISION HISTORY
-
-    $Log: chgrp,v $
-    Revision 1.2  2004/08/05 14:17:43  cwest
-    cleanup, new version number on website
-
-    Revision 1.1  2004/07/23 20:10:01  cwest
-    initial import
-
-    Revision 1.1  1999/03/02 22:34:29  abigail
-    Initial revision
-
 =head1 AUTHOR
 
-The Perl implementation of I<chgrp> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

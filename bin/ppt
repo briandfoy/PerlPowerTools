@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: ppt
@@ -58,8 +60,24 @@ sub usage {
 
 print "----------\n";
 
-=encoding utf8
-
 =head1 NAME
 
 ppt - reformat input as paper tape
+
+=head1 SYNOPSIS
+
+    ppt [-d] [file ...]
+
+=head1 DESCRIPTION
+
+B<ppt> reads FILEs, or standard input, and writes each byte as one row
+of punched paper tape: an C<o> for each 1 bit, a space for each 0 bit,
+and a C<.> for the sprocket hole. Only the low seven bits of each byte
+are punched.
+
+With B<-d>, B<ppt> reads paper tape in that format and writes the bytes
+it encodes.
+
+=head1 AUTHOR
+
+Mark-Jason Dominus C<< <mjd@plover.com> >>

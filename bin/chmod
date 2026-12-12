@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: chmod
@@ -604,31 +606,9 @@ This manual should have been written in Texinfo, LaTeX, or a funky
 SGML application. B<pod2man>, B<pod2html>, B<pod2text> and B<pod2latex>
 are all broken beyond belief.
 
-=head1 STANDARDS
-
-It does not make sense to talk about standards in a chmod manual page.
-
-=head1 REVISION HISTORY
-
-    $Log: chmod,v $
-    Revision 1.2  2004/08/05 14:17:43  cwest
-    cleanup, new version number on website
-
-    Revision 1.1  2004/07/23 20:10:01  cwest
-    initial import
-
-    Revision 1.3  1999/03/09 02:44:57  abigail
-    Fixed SybolicMode -> SymbolicMode typo.
-
-    Revision 1.2  1999/03/08 03:07:28  abigail
-    Major documentation tweaks.
-
-    Revision 1.1  1999/03/07 12:03:54  abigail
-    Initial revision
-
 =head1 AUTHOR
 
-The Perl implementation of B<chmod> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

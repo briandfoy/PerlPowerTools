@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: par
@@ -350,12 +352,19 @@ Renaming or linking B<par> to C<shar> will cause it to create shell scripts:
 
 =head1 SEE ALSO
 
-B<shar>, B<unpar>, B<uuencode>
+=over 4
+
+=item * B<shar>
+
+=item * B<unpar>
+
+=item * B<uuencode>
+
+=back
 
 =head1 AUTHOR
 
-This implementation of I<par> was written by Tim Gim Yee,
-I<tim.gim.yee@gmail.com>.
+Tim Gim Yee C<< <tim.gim.yee@gmail.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

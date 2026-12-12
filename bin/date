@@ -2,11 +2,13 @@
 use strict;
 use subs qw(core_time);
 
+=encoding utf8
+
 =begin metadata
 
 Name: date
 Description: display or set date and time
-Author: brian d foy, brian.d.foy@gmail.com
+Author: brian d foy, briandfoy@pobox.com
 Author: Joshua Gross
 License: artistic2
 
@@ -188,8 +190,6 @@ sub windows_time_zones {
 	return \%hash;
 	}
 
-=encoding utf8
-
 =head1 NAME
 
 date - display date and time
@@ -348,6 +348,19 @@ If you look in the C<date> file, you'll see a simple text list at the end
 that we use for Windows.
 
 =back
+
+=head1 AUTHOR
+
+brian d foy C<< <briandfoy@pobox.com> >>
+
+Joshua Gross
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by brian d foy and Joshua Gross.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the Artistic License 2.0.
 
 =cut
 

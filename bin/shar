@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: shar
@@ -110,13 +112,17 @@ the files they contain.
 
 =head1 SEE ALSO
 
-B<unshar>
+=over 4
+
+=item * B<unshar>
+
+=back
 
 =head1 AUTHOR
 
-Rich Salz | salzr@certo.com | rsalz@osf.org | rsalz@bbn.com
+Rich Salz C<< <salzr@certo.com> >>, C<< <rsalz@osf.org> >>, C<< <rsalz@bbn.com> >>
 
-=head1 COPYRIGHT
+=head1 COPYRIGHT and LICENSE
 
 This code is released to the public domain.
 

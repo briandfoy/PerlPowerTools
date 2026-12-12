@@ -1,10 +1,12 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: cp
 Description: copy files and/or directories
-Author: brian d foy, bdfoy@cpan.org
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -130,8 +132,6 @@ __PACKAGE__;
 
 =pod
 
-=encoding utf8
-
 =head1 NAME
 
 cp - copy files and/or directories
@@ -164,11 +164,6 @@ copy a file onto itself.
 Specifying both B<-f> and B<-i> options is not considered an
 error. The B<-f> option will override the B<-i> option.
 
-=head1 BUGS
-
-B<cp> has no known bugs, but be aware that the current copy mode
-is binary mode.
-
 =head1 EXIT STATUS
 
 =over 4
@@ -179,9 +174,14 @@ is binary mode.
 
 =back
 
+=head1 BUGS
+
+B<cp> has no known bugs, but be aware that the current copy mode
+is binary mode.
+
 =head1 AUTHOR
 
-brian d foy, E<lt>schumacks@att.netE<gt>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

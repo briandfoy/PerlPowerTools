@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: deroff
@@ -148,10 +150,29 @@ Words are considered to start with a letter and contain letters,
 digits or apostrophes (but no trailing apostrophe.)
 Single character words are ignored.
 
-=head1 SEE ALSO
-
-troff, eqn, tbl
-
 =head1 BUGS
 
 B<deroff> is a simpleton and does not attempt to interpret troff constructs.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * troff
+
+=item * eqn
+
+=item * tbl
+
+=back
+
+=head1 AUTHOR
+
+Nathan Scott Thompson C<< <quimby@city-net.com> >>
+
+=head1 COPYRIGHT and LICENSE
+
+Copyright 1999 Nathan Scott Thompson.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License.

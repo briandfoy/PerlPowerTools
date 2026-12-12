@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: mail
@@ -1350,8 +1352,7 @@ sane method like Mail::Mailer.  This was done so that PPT mail(1) could remain
 
 =head1 AUTHOR
 
-The Perl implementation of I<mail> was written by
-Clinton Pierce, I<clintp@geeksalad.org>.
+Clinton Pierce C<< <clintp@geeksalad.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: expr
@@ -433,8 +435,8 @@ The expr utility conforms to IEEE Std1003.2 (``POSIX.2'').
 
 =head1 AUTHOR
 
-The original Perl implementation was written by Michael Robinson,
-I<smrf@sans.vuw.ac.nz>.
+Michael Robinson C<< <smrf@sans.vuw.ac.nz> >>
+
 The current version was written by Michael Mikonos and is based on
 the C version by John T. Conklin.
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: unpar
@@ -105,12 +107,15 @@ Print version info and exit.
 
 =head1 SEE ALSO
 
-B<par>
+=over 4
+
+=item * B<par>
+
+=back
 
 =head1 AUTHOR
 
-This implementation of I<unpar> was written by Tim Gim Yee,
-I<tim.gim.yee@gmail.com>.
+Tim Gim Yee C<< <tim.gim.yee@gmail.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

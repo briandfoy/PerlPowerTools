@@ -6,7 +6,7 @@
 
 Name: rm
 Description: remove directory entries
-Author: brian d foy, bdfoy@cpan.org
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -43,12 +43,12 @@ rm - remove directory entries
 
 =head1 AUTHOR
 
-Copyright (c) brian d foy, bdfoy@cpan.org
+Copyright (c) brian d foy C<< <briandfoy@pobox.com> >>
 
-The original version of this program was written by Steve Kemp,
-steve@steve.org.uk, but almost none of that remains.
+The original version of this program was written by Steve Kemp
+C<< <steve@steve.org.uk> >>, but almost none of that remains.
 
-=head1 LICENCE
+=head1 COPYRIGHT and LICENSE
 
 This program is licensed under the Artistic License 2.0.
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: mkdir
@@ -381,10 +383,6 @@ relative to an initial mode of I<a=rwx>.
 
 The working of B<mkdir> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<mkdir> does not have any known bugs.
-
 =head1 STANDARDS
 
 This implementation of I<mkdir> is compatible with the B<OpenBSD>
@@ -393,7 +391,7 @@ B<IEEE Std1003.2> aka B<POSIX.2> implementation.
 
 =head1 AUTHOR
 
-The Perl implementation of B<mkdir> was written by Abigail, I<perlpowertools@abigail.be>.
+Abigail C<< <perlpowertools@abigail.be> >>
 
 =head1 COPYRIGHT and LICENSE
 

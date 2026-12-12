@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: wc
@@ -325,21 +327,21 @@ uses the I<locale> pragma and this could have an effect on I<-w>
 C<PERLLIB> or C<PERL5LIB> since it uses L<File::Basename>, L<locale>,
 and L<strict> internally.
 
-=head1 SEE ALSO
-
-L<perllocale>.
-
-=head1 BUGS
-
-I<wc> has no known bugs.
-
 =head1 STANDARDS
 
 The I<-a> and I<-p> options are peculiarities of this Perl implementation.
 
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<perllocale>
+
+=back
+
 =head1 AUTHOR
 
-Peter Prymmer I<pvhp@best.com>.
+Peter Prymmer C<< <pvhp@best.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

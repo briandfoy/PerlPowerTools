@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: words
@@ -159,14 +161,9 @@ http://personal.riverusers.com/~thegrendel/software.html.
 
 =back
 
-=head1 BUGS
-
-This implementation of B<words> has no known bugs.
-
 =head1 AUTHOR
 
-This implementation of B<words> in Perl was written by Ronald J Kimball,
-I<rjk-perl@tamias.net>.
+Ronald J Kimball C<< <rjk-perl@tamias.net> >>
 
 =head1 COPYRIGHT and LICENSE
 

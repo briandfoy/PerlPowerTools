@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: hangman
@@ -107,8 +109,6 @@ sub print_noose {
 	print "\n$line_1$line_2$line_3  @y\n$line_4$line_5$line_6";
 }
 
-=encoding utf8
-
 =head1 NAME
 
 hangman - perl version of the game hangman
@@ -132,10 +132,9 @@ in the current directory.
 
 =head1 AUTHOR
 
-Michael E. Schechter
-mschechter@earthlink.net
+Michael E. Schechter C<< <mschechter@earthlink.net> >>
 
-=head1 COPYRIGHT INFORMATION
+=head1 COPYRIGHT and LICENSE
 
 This application is distributed as part of the Perl Power Tools.  Feel
 free to copy, modify, delete, or whatever you would like with this

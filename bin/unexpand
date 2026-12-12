@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: unexpand
@@ -158,18 +160,9 @@ more characters.
 
 =head1 AUTHOR
 
-=for html
-The Perl implementation was written by <A
-href="mailto:thbzcrt@worldnet.fr">Thierry B&eacute;zecourt</A> for the
-<A href="http://language.perl.com/ppt/">Perl Power Tools project</A>,
-March 1999.
+Thierry Bézecourt C<< <thbzcrt@worldnet.fr> >>
 
-=for html <!--
-
-The Perl implementation was written by Thierry Bezecourt,
-I<thbzcrt@worldnet.fr>.  Perl Power Tools project, March 1999.
-
-=for html -->
+Perl Power Tools project, March 1999.
 
 This documentation comes from the BSD expand(1) man page.
 

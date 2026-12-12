@@ -1,6 +1,8 @@
 #!/usr/bin/perl
 use strict;
 
+=encoding utf8
+
 =begin metadata
 
 Name: addbib
@@ -325,14 +327,14 @@ An example C<database> file output is:
 
     promptfile - optional file to define prompting
 
-=head1 AUTHOR
-
-Jeffrey S. Haemer
-
 =head1 BUGS
 
 Also wants both testing and the other bib/refer utilities to go with it.
 Release early and often, that's my motto.
+
+=head1 AUTHOR
+
+Jeffrey S. Haemer
 
 =head1 COPYRIGHT and LICENSE
 

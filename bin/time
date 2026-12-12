@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: time
@@ -48,6 +50,11 @@ The B<time> command prints to standard error the elapsed time during
 the execution of a command, the time spent in the system, and the time
 spent in execution of the command.
 
+=head1 EXIT STATUS
+
+If the command is successfully invoked then B<time> returns
+the exit status of the command.  Otherwise it returns 127.
+
 =head1 BUGS
 
 B<time> has a resolution of seconds for real elapsed time.  The accuracy
@@ -55,10 +62,9 @@ of B<time> is suspect, especially for small time measurements.  Some
 implementations return 126 if command is found but cannot be
 invoked.
 
-=head1 EXIT STATUS
+=head1 AUTHOR
 
-If the command is successfully invoked then B<time> returns
-the exit status of the command.  Otherwise it returns 127.
+dkulp
 
 =head1 COPYRIGHT and LICENSE
 

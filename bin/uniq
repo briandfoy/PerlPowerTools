@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: uniq
@@ -189,16 +191,15 @@ B<-s> switches; some implementations of uniq do not.
 
 =head1 SEE ALSO
 
-sort(1)
+=over 4
 
-=head1 BUGS
+=item * sort(1)
 
-I<uniq> has no known bugs.
+=back
 
 =head1 AUTHOR
 
-The Perl implementation of I<uniq> was written by Jonathan Feinberg,
-I<jdf@pobox.com>.
+Jonathan Feinberg C<< <jdf@pobox.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

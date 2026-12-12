@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: col
@@ -353,10 +355,6 @@ understands are listed in the following table:
     tab              Moves forward to next tab stop (9).
     vertical tab     Reverse line feed (11).
 
-=head1 BUGS
-
-This implementation of B<col> has no known bugs.
-
 =head1 CAVEATS
 
 Reverse line feeds and half reverse line feeds which would move past
@@ -373,8 +371,7 @@ behavior.
 
 =head1 AUTHOR
 
-This implementation of B<col> in Perl was written by Ronald J Kimball,
-I<rjk-perl@tamias.net>
+Ronald J Kimball C<< <rjk-perl@tamias.net> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: du
@@ -183,13 +185,9 @@ not support inodes, and does not always place 0 in the inode field of a
 stat(2) call. In this case B<-l> can be specified to skip the inode check
 and always list all files.
 
-=head1 HISTORY
-
-A B<du> command appeared in Version 6 AT&T UNIX.
-
 =head1 AUTHOR
 
-Greg Hewgill <greg@hewgill.com> 1999-03-07
+Greg Hewgill C<< <greg@hewgill.com> >> 1999-03-07
 
 =head1 COPYRIGHT and LICENSE
 

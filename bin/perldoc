@@ -2,6 +2,8 @@
 #
 # perldoc - perldoc for PerlPowerTools
 
+=encoding utf8
+
 =begin metadata
 
 Name: perldoc

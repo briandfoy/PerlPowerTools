@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: look
@@ -156,16 +158,19 @@ if the former is missing) is  assumed with a collating sequence B<-df>.
 
 =head1 SEE ALSO
 
-sort(1), grep(1), L<perllocale>
+=over 4
 
-=head1 BUGS
+=item * sort(1)
 
-I<look> has no known bugs.
+=item * grep(1)
+
+=item * L<perllocale>
+
+=back
 
 =head1 AUTHOR
 
-The Perl implementation of I<look> was written by Tom Christiansen,
-I<tchrist@perl.com>.
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

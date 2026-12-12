@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: morse
@@ -245,9 +247,9 @@ Encode long-form morse from files.
 
 =head1 AUTHOR
 
-The Perl implementation of I<morse> was written by Abigail,
-I<perlpowertools@abigail.be>. The program was extended by
-Michael Mikonos.
+Abigail C<< <perlpowertools@abigail.be> >>
+
+The program was extended by Michael Mikonos.
 
 =head1 COPYRIGHT and LICENSE
 

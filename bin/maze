@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: maze
@@ -184,7 +186,11 @@ is too small, it will prompt for a replacement.
 
 Large mazes are slow.
 
-=head1 AUTHOR and COPYRIGHT
+=head1 AUTHOR
+
+Rocco Caputo C<< <troc@netrus.net> >>
+
+=head1 COPYRIGHT and LICENSE
 
 Maze is Copyright 1999 Rocco Caputo <troc@netrus.net>.  All rights
 reserved.  Maze is free software; you may redistribute it and/or

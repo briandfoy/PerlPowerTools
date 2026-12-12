@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: asa
@@ -107,7 +109,7 @@ B<asa> interprets these characters.
 
 =back
 
-=head1 EXIT VALUES
+=head1 EXIT STATUS
 
 =over 2
 
@@ -121,10 +123,6 @@ Exit status values chosen from MKS toolkit.
 
 =back
 
-=head1 AUTHOR
-
-Jeffrey S. Haemer
-
 =head1 BUGS
 
 Currently, B<asa> just looks at the readability of its input files
@@ -137,9 +135,24 @@ and there should be a '-i' option to interpret it.
 
 =head1 SEE ALSO
 
-Communications of the ACM, Vol 7, No. 10, p. 606, October
+=over 4
+
+=item * Communications of the ACM, Vol 7, No. 10, p. 606, October
 1964.
 
-NWG/RFC 189, Appendix C
+=item * NWG/RFC 189, Appendix C
+
+=back
+
+=head1 AUTHOR
+
+Jeffrey S. Haemer
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Jeffrey S. Haemer.
+
+This program is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
 
 =cut

@@ -1,5 +1,7 @@
 #!/usr/bin/perl
 
+=encoding utf8
+
 =begin metadata
 
 Name: printf
@@ -130,11 +132,17 @@ See L<perlfunc/sprintf> for details.
 
 =head1 SEE ALSO
 
-printf(3), L<perlfunc/sprintf>
+=over 4
+
+=item * printf(3)
+
+=item * L<perlfunc/sprintf>
+
+=back
 
 =head1 AUTHOR
 
-Tom Christiansen, I<tchrist@perl.com>.
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 
