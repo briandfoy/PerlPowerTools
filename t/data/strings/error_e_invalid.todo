@@ -1,1 +1,0 @@
-bin/strings does not have -e, so it reports an unknown option. bin/strings uses the Getopt::Std messages and its own usage text, not the getopt_long messages and the elftoolchain usage text
