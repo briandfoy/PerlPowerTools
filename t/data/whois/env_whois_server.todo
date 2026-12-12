@@ -1,0 +1,1 @@
+SKIP bin/whois ignores WHOIS_SERVER and its -p picks whois.apnic.net, so this would query the real APNIC server over the network.

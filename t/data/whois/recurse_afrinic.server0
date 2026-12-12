@@ -1,0 +1,3 @@
+% fake server 0
+descr:          region. Please query 127.0.0.1:%PORT1%
+status:  ACTIVE

@@ -1,0 +1,6 @@
+% fake server 0
+domain:  one.example
+status:  ACTIVE
+% fake server 0
+domain:  two.example
+status:  ACTIVE

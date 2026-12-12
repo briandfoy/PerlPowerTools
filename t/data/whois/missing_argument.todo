@@ -1,0 +1,1 @@
+It prints no "whois: option requires an argument -- h" message. Its usage message differs and it exits 1 instead of 64 (EX_USAGE).

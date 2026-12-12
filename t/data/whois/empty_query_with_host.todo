@@ -1,0 +1,1 @@
+bin/whois has no -p port option (its -p picks whois.apnic.net), so -h with -p is an "ambiguous host specification" error. It also rejects an empty query ("empty domain name"), which BSD sends as a bare CRLF.

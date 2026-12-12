@@ -1,0 +1,1 @@
+bin/whois treats -a with -h as an "ambiguous host specification" error; BSD uses the last host option. It also has no -p port option.

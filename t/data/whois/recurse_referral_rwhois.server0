@@ -1,0 +1,3 @@
+% fake server 0
+ReferralServer:  rwhois://127.0.0.1:%PORT1%
+status:  ACTIVE

@@ -1,0 +1,1 @@
+Getopt::Std prints "Unknown option: x" instead of "whois: illegal option -- x". Its usage message differs and it exits 1 instead of 64 (EX_USAGE).

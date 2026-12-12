@@ -1,0 +1,6 @@
+% fake server 0
+domain:  example.com
+status:  ACTIVE
+% fake server 0
+domain:  -Q
+status:  ACTIVE
