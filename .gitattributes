@@ -8,3 +8,6 @@ t/data/bc-experiment/** text eol=lf
 
 # ar archives are binary; CRLF conversion corrupts the magic and headers
 t/data/ar/** binary
+
+# sum's inputs are checksummed byte for byte
+t/data/sum/** binary
