@@ -6,6 +6,7 @@ use Test::More;
 
 require './t/lib/common.pl';
 require './t/bc/lib/harness.pl';
+skip_without_test_data();
 
 delete $ENV{BC_DEBUG};
 

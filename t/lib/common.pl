@@ -183,6 +183,20 @@ sub sanity_test {
 	$rc;
 	}
 
+=item * skip_without_test_data()
+
+The files in F<t/data> are only in the repo, not in the distribution.
+Skip the whole test file, saying to run it from the repo, unless
+F<t/data> is there.
+
+=cut
+
+sub skip_without_test_data {
+	my $dir = catfile( 't', 'data' );
+	return 1 if -d $dir;
+	plan skip_all => "$dir is not in the distribution; run this test from a git clone of the repo";
+	}
+
 =back
 
 =cut

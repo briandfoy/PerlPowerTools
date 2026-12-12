@@ -1,6 +1,9 @@
 use strict;
 use Test::More 1;
 
+require './t/lib/common.pl';
+skip_without_test_data();
+
 my $input_name   = 't/data/uuencoded.uu';
 END { unlink $input_name }
 
