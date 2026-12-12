@@ -8,3 +8,6 @@ t/data/bc-experiment/** text eol=lf
 
 # ar archives are binary; CRLF conversion corrupts the magic and headers
 t/data/ar/** binary
+
+# mimedecode messages and extracted files are compared byte for byte
+t/data/mimedecode/** -text
