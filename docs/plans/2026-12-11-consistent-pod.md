@@ -1,0 +1,112 @@
+# Consistent Pod (issue #3) Implementation Plan
+
+**Goal:** Every program in `bin/` has the same required Pod sections,
+in the same order and with the same heading names, and a test checks
+this. `bin/factor` is the model.
+
+**Issue:** https://github.com/briandfoy/PerlPowerTools/issues/3
+
+**Out of scope:** `--help`/`-h`, Pod::Usage, and Getopt changes. The
+issue discussion says these deserve their own ticket.
+
+## Excluded programs
+
+Do not work on these 12 programs. They are listed in
+https://github.com/briandfoy/PerlPowerTools/issues/4#issuecomment-7302266053
+
+- No author yet: `tar`, `tty`
+- No license yet: `arch`, `dc`, `id`, `kill`, `mimedecode`, `ppt`,
+  `strings`, `sum`, `whois`, `xargs`
+
+## Survey of `bin/` (2026-12-11)
+
+- All 127 files have a `=begin metadata` block with `Name`,
+  `Description`, `Author` and `License`. NAME, AUTHOR and the license
+  text come from that block, so nothing has to be guessed.
+- `rot13`, `perldoc` and `perlpowertools` have no `=head1` at all.
+- There are 43 different `=head1` names. Variants of the same thing:
+  - `COPYRIGHT` (10), `COPYRIGHT INFORMATION`, `AUTHOR and COPYRIGHT`,
+    `LICENSE AND COPYRIGHT`, `LICENSE`, `LICENCE`, beside the usual
+    `COPYRIGHT and LICENSE` (75)
+  - `AUTHORS` beside `AUTHOR`
+  - `TODO` and `TO DO`
+  - `EXIT VALUES` beside `EXIT STATUS`
+  - `RETURNS` and `RETURN VALUES`
+  - `HISTORY`, `REVISIONS` and `REVISION HISTORY`
+  - `COMPATABILITY`, a misspelling of `COMPATIBILITY`
+- `tee` puts OPTIONS as a `=head2` under DESCRIPTION.
+- In `factor`, the metadata says `License: perl`, but the Pod's
+  license text is a different permissive statement. Other programs may
+  have the same mismatch.
+- `t/990.pod.t` (Test::Pod, run at install time) and `xt/pod.t` only
+  check that the Pod is valid, not how it is organized.
+- `bin/ar.bak` looks like a leftover file.
+
+## Proposed template
+
+- Required, in this order: NAME, SYNOPSIS, DESCRIPTION, AUTHOR,
+  COPYRIGHT and LICENSE.
+- Optional: OPTIONS, ENVIRONMENT, FILES, EXIT STATUS, EXAMPLES,
+  DIAGNOSTICS, STANDARDS, NOTES, CAVEATS, BUGS, SEE ALSO, HISTORY.
+  When present, they go between DESCRIPTION and AUTHOR, in that order.
+- NAME line: `prog - <metadata Description>`.
+
+## Tasks
+
+Work on a new branch from `master`, such as `docs/pod-consistency`.
+Each task ends with `prove` passing and a commit, with every commit
+message line under 70 characters.
+
+- [ ] **Task 1: Structure test.** Write `xt/pod-structure.t`. For each
+  program it checks:
+  - the required headings are present and in order
+  - no `=head1` names fall outside the allowed list
+  - NAME matches `/^\Qprog\E - \S/`
+
+  An `@excluded` list holds the 12 excluded programs, which the test
+  skips completely. A separate TODO list holds programs that don't
+  pass yet but will be fixed, so the test passes from the start. No
+  failing test is dropped, and each later task shrinks the TODO list.
+- [ ] **Task 2: Rename heading variants** to the canonical names.
+  This is mechanical, with no change to content.
+- [ ] **Task 3: Add missing AUTHOR and COPYRIGHT and LICENSE
+  sections**, using only the metadata `Author` and `License` fields.
+  If the metadata and the existing Pod disagree, stop and ask. Commit
+  about 10 programs at a time.
+  - Missing AUTHOR (15): `tee`, `file`, `test`, `deroff`, `from`,
+    `comm`, `date`, `rot13`, `time`, `ching`, `perldoc`, `clear`,
+    `uuencode`, `ar`, `perlpowertools`
+  - Missing a license heading (23): `tee`, `mkfifo`, `ping`, `test`,
+    `sort`, `uudecode`, `fmt`, `date`, `uname`, `deroff`, `from`,
+    `ed`, `comm`, `colrm`, `diff`, `rot13`, `clear`, `perldoc`,
+    `tsort`, `uuencode`, `asa`, `fold`, `perlpowertools`
+- [ ] **Task 4: Add missing SYNOPSIS sections** to `from`, `rot13`,
+  `comm`, `perldoc`, `uuencode`, `perlpowertools`. Write each one from
+  the program's real `usage()` and option parsing, and check it by
+  running the program with a bad option.
+- [ ] **Task 5: Write full Pod for `rot13`**, and settle how to handle
+  `perldoc` and `perlpowertools`.
+- [ ] **Task 6: Reorder sections** to match the template, including
+  moving `tee`'s `=head2 OPTIONS` up to a `=head1`.
+- [ ] **Task 7: Finish up.** Empty the TODO list, leaving `@excluded`
+  alone. Run `prove -r t xt`, then open a PR that references #3.
+
+## Risks to check along the way
+
+- Programs whose Pod comes after `__END__` rather than inline
+- Programs with an `=encoding` line before NAME
+- Programs with more than one author
+- Programs whose Pod author differs from the metadata author
+- `t/990.pod.t` must still pass after every edit
+
+## Open decisions
+
+1. Do you accept the required list and the section order?
+2. Should the canonical names be `COPYRIGHT and LICENSE` and `AUTHOR`,
+   even when there are several authors?
+3. Should the new test go in `xt/` (author-only) or in `t/`?
+4. When the metadata `License` and the Pod license text disagree, as
+   in `factor`, which one wins?
+5. Should `perldoc` and `perlpowertools` be exempt? Should
+   `bin/ar.bak` be left alone?
+6. One PR for everything, or one per task?
