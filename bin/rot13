@@ -18,3 +18,33 @@ while ( <> ) {
   tr/A-Za-z/N-ZA-Mn-za-m/;
   print;
 };
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+rot13 - Rotate the Latin letters by 13 positions
+
+=head1 SYNOPSIS
+
+    rot13 [file ...]
+
+=head1 DESCRIPTION
+
+B<rot13> reads FILEs, or standard input, and replaces each Latin letter
+with the letter 13 places after it in the alphabet, wrapping from Z
+back to A and keeping its case. Other characters pass through
+unchanged, so running B<rot13> twice gives back the original text.
+
+=head1 AUTHOR
+
+Mark Rosetta (@marked on GitHub)
+
+=head1 COPYRIGHT and LICENSE
+
+This program is copyright by Mark Rosetta.
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the Artistic License 2.0.

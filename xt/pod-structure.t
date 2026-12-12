@@ -59,12 +59,12 @@ my %excluded = map { $_ => 1 } @excluded;
 
 my %todo = (
 	required => [qw(
-		fmt fold glob ppt rot13 sort test wump
+		fmt fold glob ppt sort test wump
 	)],
 	allowed  => [qw(
 	)],
 	name     => [qw(
-		pom rot13
+		pom
 	)],
 	order    => [qw(
 		addbib apply asa awk basename bc cat ching chmod clear col colrm
