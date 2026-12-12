@@ -58,8 +58,7 @@ sub _run {
 	my $signal = 'TERM';
 
 	if( $args[0] eq '-l' ) {
-		$self->output( $self->signal_list );
-		return EX_SUCCESS;
+		return $self->list_signals( @args[ 1 .. $#args ] );
 		}
 	elsif( $args[0] =~ m/\A-([0-9]+)\z/ ) {
 		$signal = $1;
@@ -185,6 +184,66 @@ sub signal_list {
 	my $text = join( ' ', @names[ 0 .. $first - 1 ] ) . "\n";
 	$text .= join( ' ', @names[ $first .. $#names ] ) . "\n" if $first < @names;
 	return $text;
+	}
+
+# kill -l with no argument lists the signals. With one, it's an exit
+# status, such as $? from a shell, or a signal number: like FreeBSD,
+# take 128 from anything 128 or more, and print the signal's name.
+sub list_signals {
+	my( $self, @args ) = @_;
+
+	return $self->usage if @args > 1;
+	unless( @args ) {
+		$self->output( $self->signal_list );
+		return EX_SUCCESS;
+		}
+
+	my( $arg ) = @args;
+	return $self->usage unless $arg =~ m/\A[0-9]/;
+	unless( $arg =~ m/\A[0-9]+\z/ ) {
+		$self->error( "invalid signal number: $arg" );
+		return EX_USAGE;
+		}
+
+	my $number = $arg + 0;
+	$number -= 128 if $number >= 128;
+
+	my $text = $self->sig2str($number);
+	return $self->unknown_signal($arg) unless defined $text;
+	$self->output( "$text\n" );
+	return EX_SUCCESS;
+	}
+
+# FreeBSD's sig2str: the text for signal NUMBER, or nothing if there
+# is no such signal. A listed number is its name, the realtime range
+# is RTMIN, RTMIN+n up to the middle, RTMAX-n after it, and RTMAX,
+# and any other number up to the largest is itself.
+sub sig2str {
+	my( $self, $number ) = @_;
+	my $table = $self->{signals};
+
+	return if $number < 1 or $number > $table->{max};
+	return $table->{canonical}{$number} if exists $table->{canonical}{$number};
+
+	my( $rtmin, $rtmax ) = @$table{ qw(rtmin rtmax) };
+	if( defined $rtmin and $number >= $rtmin and $number <= $rtmax ) {
+		return 'RTMIN' if $number == $rtmin;
+		return 'RTMAX' if $number == $rtmax;
+		return 'RTMIN+' . ( $number - $rtmin )
+			if $number <= int( ( $rtmin + $rtmax ) / 2 );
+		return 'RTMAX-' . ( $rtmax - $number );
+		}
+
+	return $number;
+	}
+
+# FreeBSD's nosig: say the signal is unknown and list the ones there
+# are, all on standard error.
+sub unknown_signal {
+	my( $self, $name ) = @_;
+	$self->error( "unknown signal $name; valid signals:" );
+	print { $self->{error_fh} } $self->signal_list;
+	return EX_USAGE;
 	}
 
 sub output {
