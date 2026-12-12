@@ -601,8 +601,9 @@ The original version of I<xtail> was written by Chip Rosenthal.
 
 =head1 AUTHOR
 
-The Perl implementation was written by Thierry Bezecourt,
-I<thbzcrt@worldnet.fr>. Perl Power Tools project, March 1999.
+Thierry Bezecourt C<< <thbzcrt@worldnet.fr> >>
+
+Perl Power Tools project, March 1999.
 
 This documentation comes from the BSD tail(1) man page and from the
 xtail man page. The integration of xtail was Tom Christiansen's idea.

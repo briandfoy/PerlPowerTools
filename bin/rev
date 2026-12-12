@@ -109,8 +109,7 @@ I<rev> has no known bugs.
 
 =head1 AUTHOR
 
-This Perl implementation of I<rev> was written by Andy Murren,
-I<andy@murren.org>.
+Andy Murren C<< <andy@murren.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

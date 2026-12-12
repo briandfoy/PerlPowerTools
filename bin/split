@@ -226,8 +226,7 @@ perlre(1)
 
 =head1 AUTHOR
 
-The Perl implementation of B<split> was written by Rich Lafferty,
-I<rich@alcor.concordia.ca>.
+Rich Lafferty C<< <rich@alcor.concordia.ca> >>
 
 =head1 COPYRIGHT and LICENSE
 

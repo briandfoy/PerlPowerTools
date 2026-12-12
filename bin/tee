@@ -117,7 +117,7 @@ tee exits 0 on success, and >0 to indicate an error
 
 =head1 AUTHOR
 
-Tom Christiansen, tchrist@perl.com
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -149,7 +149,7 @@ I<tr> has no known bugs.
 
 =head1 AUTHOR
 
-Tom Christiansen, I<tchrist@perl.com>.
+Tom Christiansen C<< <tchrist@perl.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

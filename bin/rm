@@ -43,10 +43,10 @@ rm - remove directory entries
 
 =head1 AUTHOR
 
-Copyright (c) brian d foy, briandfoy@pobox.com
+Copyright (c) brian d foy C<< <briandfoy@pobox.com> >>
 
-The original version of this program was written by Steve Kemp,
-steve@steve.org.uk, but almost none of that remains.
+The original version of this program was written by Steve Kemp
+C<< <steve@steve.org.uk> >>, but almost none of that remains.
 
 =head1 COPYRIGHT and LICENSE
 

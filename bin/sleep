@@ -71,8 +71,7 @@ I<sleep> has no known bugs.
 
 =head1 AUTHOR
 
-The Perl implementation of I<sleep>
-was written by Randy Yarger, I<randy.yarger@nextel.com>.
+Randy Yarger C<< <randy.yarger@nextel.com> >>
 
 =head1 COPYRIGHT and LICENSE
 
