@@ -153,7 +153,7 @@ Tabs are set at the specific column numbers B<tab1>, B<tab2> and so on.
 
 =head1 AUTHOR
 
-Thierry BE<eacute>zecourt C<< <thbzcrt@worldnet.fr> >>
+Thierry Bézecourt C<< <thbzcrt@worldnet.fr> >>
 
 Perl Power Tools project, March 1999.
 
