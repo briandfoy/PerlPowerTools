@@ -4,15 +4,258 @@
 
 Name: strings
 Description: extract strings
-Author: Nathan Scott Thompson, quimby at city-net dot com
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
+use strict;
+use warnings;
 
-# Copyright 1999 Nathan Scott Thompson <quimby at city-net dot com>
+STRINGS: {
+package PerlPowerTools::strings;
+
+our $VERSION = '0.001';
+
+use constant EX_SUCCESS => 0;
+use constant EX_FAILURE => 1;   # a file failed, or the usage text
+use constant EX_USAGE   => 64;  # only for a bad -n value
+
+use constant DEFAULT_MIN_LENGTH => 4;
+use constant BLOCK_SIZE         => 8192;
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $@;
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	$self->warnx( "internal error: $error" );
+	return EX_FAILURE;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		min_length    => 0,
+		encoding      => 's',
+		unit_size     => 1,
+		radix         => undef,
+		show_filename => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $status, @files ) = $self->process_arguments(@args);
+	return $status if defined $status;
+
+	$self->{min_length} = DEFAULT_MIN_LENGTH unless $self->{min_length};
+
+	binmode $self->output_fh;
+
+	unless( @files ) {
+		my $fh = $self->input_fh;
+		binmode $fh;
+		$self->find_strings( $fh, '<stdin>' );
+		return EX_SUCCESS;
+		}
+
+	my $status_so_far = EX_SUCCESS;
+	foreach my $file ( @files ) {
+		my $file_status = $self->handle_file($file);
+		$status_so_far = $file_status if $file_status;
+		}
+
+	return $status_so_far;
+	}
+
+# Returns an exit status if the program should stop now, and
+# otherwise undef and the file operands.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	require Getopt::Std;
+	our( $opt_a, $opt_f, $opt_o, $opt_n, $opt_t );
+	local( $opt_a, $opt_f, $opt_o, $opt_n, $opt_t );
+	local @ARGV = @args;
+
+	Getopt::Std::getopts( 'afon:t:' ) or return $self->usage;
+
+	if( defined $opt_n ) {
+		if( $opt_n !~ m/\A[0-9]+\z/ or $opt_n == 0 ) {
+			$self->warnx( "invalid minimum string length '$opt_n'" );
+			return EX_FAILURE;
+			}
+		$self->{min_length} = $opt_n;
+		}
+
+	if( $opt_o ) {
+		$self->{radix} = 'o';
+		}
+	elsif( defined $opt_t ) {
+		return $self->usage unless $opt_t =~ m/\A[dox]\z/;
+		$self->{radix} = $opt_t;
+		}
+
+	$self->{show_filename} = 1 if $opt_f;
+
+	return( undef, @ARGV );
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->error( "usage: strings [-afo] [-n length] [-t {d|o|x}] [file ...]\n" );
+	return EX_FAILURE;
+	}
+
+sub warnx {
+	my( $self, $message ) = @_;
+	$self->error( "strings: $message\n" );
+	}
+
+sub input_fh  { $_[0]{input_fh}  || \*STDIN  }
+sub output_fh { $_[0]{output_fh} || \*STDOUT }
+sub error_fh  { $_[0]{error_fh}  || \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
+
+sub handle_file {
+	my( $self, $name ) = @_;
+
+	my $fh;
+	unless( open $fh, '<', $name ) {
+		$self->warnx( "Can't open '$name': $!" );
+		exit EX_FAILURE;
+		}
+	binmode $fh;
+
+	$self->find_strings( $fh, $name );
+	close $fh;
+
+	return EX_SUCCESS;
+	}
+
+# The scanner from elftoolchain's strings.c. It reads min_length
+# units into a candidate. A unit that isn't printable drops the
+# candidate, and the next one starts after that unit. A full
+# candidate prints, along with every printable unit after it, and
+# then a newline. The unit that ends a string is used up but not
+# printed. Input that ends before a candidate is full prints nothing.
+sub find_strings {
+	my( $self, $fh, $name ) = @_;
+
+	my $reader = {
+		fh     => $fh,
+		buffer => '',
+		units  => [],
+		eof    => 0,
+		};
+
+	my $offset = 0;
+	my $size   = $self->{unit_size};
+
+	CANDIDATE: while( 1 ) {
+		my $start = $offset;
+		my $candidate = '';
+
+		while( length $candidate < $self->{min_length} ) {
+			my $unit = $self->next_unit($reader);
+			last CANDIDATE unless defined $unit;
+			$offset += $size;
+			next CANDIDATE unless $unit->[1];
+			$candidate .= $unit->[0];
+			}
+
+		my $string = $candidate;
+		while( 1 ) {
+			my $unit = $self->next_unit($reader);
+			last unless defined $unit;
+			$offset += $size;
+			last unless $unit->[1];
+			$string .= $unit->[0];
+			}
+
+		$self->output( $self->format_prefix( $name, $start ), $string, "\n" );
+		}
+
+	return;
+	}
+
+# The next unit as an array reference of the character to print and
+# whether it's printable, or undef at the end of the input. A partial
+# unit at the end of the input counts as the end.
+sub next_unit {
+	my( $self, $reader ) = @_;
+
+	unless( @{ $reader->{units} } ) {
+		return if $reader->{eof};
+
+		my $read = read $reader->{fh}, $reader->{buffer}, BLOCK_SIZE, length $reader->{buffer};
+		unless( $read ) {
+			$reader->{eof} = 1;
+			return;
+			}
+
+		my $size  = $self->{unit_size};
+		my $whole = length( $reader->{buffer} ) - length( $reader->{buffer} ) % $size;
+		my $bytes = substr $reader->{buffer}, 0, $whole, '';
+		$reader->{units} = [ unpack 'C*', $bytes ];
+		return $self->next_unit($reader) unless @{ $reader->{units} };
+		}
+
+	my $value = shift @{ $reader->{units} };
+	return [ chr $value, $self->is_printable($value) ];
+	}
+
+# Tab or isprint in the C locale.
+sub is_printable {
+	my( $self, $value ) = @_;
+	return( $value == 0x09 || ( $value >= 0x20 && $value <= 0x7e ) );
+	}
+
+sub format_prefix {
+	my( $self, $name, $offset ) = @_;
+
+	my $prefix = '';
+	$prefix .= "$name:" if $self->{show_filename};
+	$prefix .= sprintf "%07$self->{radix} ", $offset if defined $self->{radix};
+	return $prefix;
+	}
+}
+
+1;
+
+__END__
+
+=pod
+
+=encoding utf8
 
 =head1 NAME
 
@@ -24,117 +267,39 @@ strings - extract strings
 
 =head1 DESCRIPTION
 
-C<strings> prints strings gleaned from the given files
-(or from standard input.)  By default strings of less than 4 characters
-are ignored.  A string is considered to be any sequence of graphical ASCII
-characters (plus space and tab).
+This is a rewrite of PerlPowerTools' F<bin/strings>. It aims to act
+like FreeBSD's strings, which is elftoolchain's, down to its output,
+its error messages, and its exit status.
 
-Options:
+It prints each sequence of at least four printable characters in each
+file, or in standard input if there are no files. A printable
+character is a tab or a character from space to tilde.
 
-  -f            Print the file name with each string.
+=head1 EXIT STATUS
 
-  -n length     Set the minimum length of strings to print; 4 by default.
+=over 4
 
-  -o            Print each string with the octal offset in the file.
-                (Same as -to).
+=item * 0 - no error
 
-  -t {d|o|x}    Print each string with the offset in the file;
-                specify decimal, octal or hexadecimal respectively.
+=item * 1 - a file could not be read, or a bad option
 
-The -a option is included for compatibility with older versions but does
-nothing.
+=back
 
-=head1 BUGS
+=head1 SEE ALSO
 
-  Things are seldom what they seem,
-  Skim milk masquerades as cream;
-  Highlows pass as patent leathers;
-  Jackdaws strut in peacock's feathers.
+=over 4
+
+=item * FreeBSD's strings, F<contrib/elftoolchain/strings/strings.c>
+in L<https://github.com/freebsd/freebsd-src>
+
+=back
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
 
 =cut
-
-use strict;
-
-use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
-
-use vars qw($opt_a $opt_f $opt_o $opt_n $opt_t);
-
-use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;
-
-my $Program = basename($0);
-
-sub usage {
-	warn "usage: $Program [-afo] [-n length] [-t {d|o|x}] [file ...]\n";
-	exit EX_FAILURE;
-	}
-
-getopts( 'afon:t:' ) or usage();
-if (defined $opt_n) {
-    if ($opt_n !~ m/\A[0-9]+\Z/ || $opt_n == 0) {
-        warn "$Program: invalid minimum string length '$opt_n'\n";
-        exit EX_FAILURE;
-    }
-} else {
-    $opt_n = 4;
-}
-
-if ($opt_o) {
-    $opt_t = 'o';
-} elsif (defined $opt_t) {
-    my %EXPECT = (
-        'd' => 1,
-        'o' => 1,
-        'x' => 1,
-    );
-    usage() unless $EXPECT{$opt_t};
-}
-my $offset_format = "\%07$opt_t ";
-
-# Consider all graphic characters plus space and tab to be printable.
-# Escape all punctuation characters out of paranoia.
-
-my $punctuation = join '\\', split //, q/`~!@#$%^&*()-+={}|[]\:";'<>?,.\//;
-my $printable = '\w \t' . $punctuation;
-my $chunksize = 4096; # whatever
-
-for my $filename ( @ARGV )
-{
-    next if -d $filename;
-    my $in;
-    unless (open $in, '<', $filename) {
-        warn "$Program: Can't open '$filename': $!\n";
-        exit EX_FAILURE;
-    }
-    binmode $in;
-    scanfile($in, $filename);
-    close $in;
-}
-unless (@ARGV) {
-    scanfile(*STDIN, '<stdin>');
-}
-exit EX_SUCCESS;
-
-sub scanfile {
-    my ($fh, $filename) = @_;
-    my $offset = 0;
-
-    while ($_ or read($fh, $_, $chunksize))
-    {
-        $offset += length($1) if s/^([^$printable]+)//o;
-        my $string = '';
-
-	do {
-            $string .= $1 if s/^([$printable]+)//o;
-        } until ($_ or !read($fh, $_, $chunksize));
-
-        if ( length($string) >= $opt_n )
-        {
-            print $filename, ':' if $opt_f;
-            printf $offset_format, $offset if $opt_t;
-            print $string, "\n";
-        }
-        $offset += length($string);
-    }
-}
