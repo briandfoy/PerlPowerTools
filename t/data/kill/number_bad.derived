@@ -1,0 +1,1 @@
+kill.c -NUM calls str2sig, which fails on 9x; macOS says "illegal signal number: 9x"

@@ -1,0 +1,1 @@
+kill -l ignores its argument and always prints the whole numbered list; a realtime signal prints as RTMIN, RTMIN+n, RTMAX-n, or RTMAX

@@ -1,0 +1,2 @@
+kill: unknown signal {NUM:ZERO}; valid signals:
+{SIGNAL_LIST}

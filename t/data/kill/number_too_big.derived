@@ -1,0 +1,1 @@
+kill.c -NUM calls str2sig, which rejects numbers past SIGRTMAX; macOS sends it and kill(2) fails with EINVAL, exit 1

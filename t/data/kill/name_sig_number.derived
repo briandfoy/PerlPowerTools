@@ -1,0 +1,1 @@
+sig2str.c: str2sig drops a SIG prefix before it reads a number; macOS says "unknown signal SIG9"

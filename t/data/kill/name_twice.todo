@@ -1,0 +1,1 @@
+a bad process ID is "failed to parse argument" with exit 1 instead of "illegal process id" with exit 2; the second signal option is a process ID

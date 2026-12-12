@@ -1,0 +1,1 @@
+a process ID too big for pid_t goes to kill(2) instead of being an illegal process ID with exit 2

@@ -1,0 +1,1 @@
+kill -l ignores its argument and always prints the whole numbered list; an argument that is not a number is a usage error
