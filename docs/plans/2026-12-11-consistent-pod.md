@@ -23,6 +23,9 @@ tape, by Mark-Jason Dominus), so it is in scope. Its metadata license
 is still empty, so do not write its license section until one is
 settled; it stays on the test's TODO list for that check.
 
+Also do not work on `factor`, which will be handled separately. It is
+still the model for the template, but nothing in this plan edits it.
+
 ## Survey of `bin/` (2026-12-11)
 
 - All 127 files have a `=begin metadata` block with `Name`,
@@ -68,9 +71,10 @@ message line under 70 characters.
   - no `=head1` names fall outside the allowed list
   - NAME matches `/^\Qprog\E - \S/`
 
-  An `@excluded` list holds the 12 excluded programs, which the test
-  skips completely. A separate TODO list holds programs that don't
-  pass yet but will be fixed, so the test passes from the start. No
+  An `@excluded` list holds the excluded programs above, including
+  `factor`, which the test skips completely. A separate TODO list
+  holds programs that don't pass yet but will be fixed, so the test
+  passes from the start. No
   failing test is dropped, and each later task shrinks the TODO list.
 - [ ] **Task 2: Rename heading variants** to the canonical names.
   This is mechanical, with no change to content.
