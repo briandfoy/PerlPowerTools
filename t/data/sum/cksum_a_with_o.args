@@ -1,0 +1,5 @@
+-a
+md5
+-o
+1
+t/data/sum/input/hello.txt

@@ -1,0 +1,3 @@
+cksum: illegal option -- x
+usage: cksum [-a alg | -o 1 | 2 | 3] [file ...]
+       sum [file ...]
