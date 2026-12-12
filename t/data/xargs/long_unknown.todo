@@ -1,0 +1,1 @@
+bin/xargs does not have the BSD message and usage for an unknown long option, and exits 255 instead of 1

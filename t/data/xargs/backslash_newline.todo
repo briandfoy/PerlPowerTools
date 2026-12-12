@@ -1,0 +1,1 @@
+bin/xargs drops the text before a backslash-newline instead of keeping the newline in the argument

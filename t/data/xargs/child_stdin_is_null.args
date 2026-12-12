@@ -1,0 +1,3 @@
+PERL
+-e
+my @l = <STDIN>; print scalar(@l), qq( lines\n)

@@ -1,0 +1,3 @@
+PERL
+-e
+print scalar(@ARGV), qq(\n)

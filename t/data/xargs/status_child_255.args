@@ -1,0 +1,5 @@
+-n
+1
+PERL
+-e
+$| = 1; print qq(@ARGV\n); exit 255
