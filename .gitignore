@@ -40,6 +40,7 @@ Changes*[123456789]
 
 /test/
 /scratch/
+/docs/
 output.txt
 .DS_Store
 fatpacker.trace
