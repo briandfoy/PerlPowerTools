@@ -1,1 +1,0 @@
-bin/strings stops looking for options at the first file name, but the FreeBSD getopt_long finds options anywhere
