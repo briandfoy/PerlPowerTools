@@ -1,0 +1,29 @@
+From: alice@example.com
+To: bob@example.com
+Subject: several attachments
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=simple
+
+--simple
+Content-Type: text/plain
+
+Three files follow.
+
+--simple
+Content-Type: text/plain; name="first.txt"
+Content-Disposition: attachment; filename="first.txt"
+
+first file
+--simple
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="second.txt"
+Content-Transfer-Encoding: base64
+
+SGVsbG8sIGJhc2U2NCB3b3JsZC4K
+--simple
+Content-Type: text/csv
+Content-Disposition: attachment; filename="third.csv"
+Content-Transfer-Encoding: base64
+
+bmFtZSxjb3VudAphcHBsZXMsMwpwZWFycyw1Cg==
+--simple--

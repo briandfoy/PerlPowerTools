@@ -1,0 +1,26 @@
+From: alice@example.com
+To: bob@example.com
+Subject: alternative body inside mixed
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset=us-ascii
+
+Plain version.
+--inner
+Content-Type: text/html; charset=us-ascii
+
+<p>HTML version.</p>
+--inner--
+
+--outer
+Content-Type: text/csv; name="report.csv"
+Content-Disposition: attachment; filename="report.csv"
+Content-Transfer-Encoding: base64
+
+bmFtZSxjb3VudAphcHBsZXMsMwpwZWFycyw1Cg==
+--outer--

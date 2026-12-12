@@ -1,0 +1,16 @@
+From: alice@example.com
+To: bob@example.com
+Subject: message read from standard input
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+
+Body text.
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="from-stdin.txt"
+
+came in on standard input
+--b--

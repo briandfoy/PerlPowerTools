@@ -1,0 +1,22 @@
+From: alice@example.com
+To: bob@example.com
+Subject: attachment without a file name
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+
+The next part has no suggested name.
+--b
+Content-Type: application/octet-stream
+Content-Disposition: attachment
+Content-Transfer-Encoding: base64
+
+AAECDQp/gMj+/4lQTkc=
+--b
+Content-Type: image/gif; name="   "
+Content-Transfer-Encoding: base64
+
+ZmFrZSBnaWYgZGF0YQo=
+--b--

@@ -1,0 +1,21 @@
+From: alice@example.com
+To: bob@example.com
+Subject: Content-Disposition filename versus Content-Type name
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain; name="from-type.txt"
+Content-Disposition: attachment; filename="from-disposition.txt"
+
+Both headers name this part; Content-Disposition wins.
+--b
+Content-Type: text/plain; name="type-only.txt"
+
+Only Content-Type names this part.
+--b
+Content-Type: text/plain
+Content-Disposition: inline; filename=unquoted.txt
+
+An unquoted filename parameter.
+--b--

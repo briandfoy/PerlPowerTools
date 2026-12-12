@@ -1,0 +1,9 @@
+From: alice@example.com
+To: bob@example.com
+Subject: single-part text with a file name
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Disposition: attachment; filename="note.txt"
+Content-Transfer-Encoding: 7bit
+
+A single-part message whose body is the attachment.
