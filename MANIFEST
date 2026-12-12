@@ -189,6 +189,9 @@ t/robots/000.basic.t
 t/rot13/rot13.t
 t/seq/seq.t
 t/sort/sort.t
+t/strings/files.t
+t/strings/posixly_correct.t
+t/strings/unreadable.t
 t/sum/files.t
 t/sum/large.t
 t/tar/create.t
