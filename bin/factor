@@ -4,8 +4,8 @@
 
 Name: factor
 Description: factor a number
-Author: Peter John Acklam, pjacklam@gmail.com
-License: perl
+Author: brian d foy, briandfoy@pobox.com
+License: artistic2
 
 =end metadata
 
@@ -26,7 +26,7 @@ BEGIN {
     Math::BigInt->import(@lib);
 }
 
-my $VERSION = '1.003';
+my $VERSION = '2.000';
 
 # FreeBSD's errx() uses the program name, so messages say "factor".
 
@@ -361,40 +361,104 @@ factor - factor a number
 
 =head1 SYNOPSIS
 
-	% factor [I<number ...>]
+	% factor [-h] [number ...]
 
 =head1 DESCRIPTION
 
-The factor utility will factor positive integers. The maximum allowed
-input is system-dependent. When a number is factored, it is printed,
-followed by a ``:'', and the list of factors on a single line. Factors are
-listed in ascending order, and are preceded by a space. If a factor
-divides a value more than once, the factor will be printed more than once.
+I<factor> prints the prime factors of each number. It follows FreeBSD's
+I<factor>, quirks included, and handles numbers of any size.
 
-When factor is invoked with one or more arguments, each argument will be
-factored.
+For each number, it prints the number, a colon, and the factors, each
+after a space. A factor that divides the number more than once is
+printed more than once:
 
-When factor is invoked with no arguments, factor reads numbers, one
-per line, from standard input, until end of file or error.  Leading
-white-space and empty lines are ignored.  Numbers may be preceded by a
-single C<+>.  Numbers are terminated by a non-digit character
-(such as a new-line).  After a number is read, it is factored.
+	% factor 900
+	900: 2 2 3 3 5 5
 
-=head1 BUGS
+The number 1 prints as C<1: 1>.
 
-I<factor> has no known bugs.
+With arguments, I<factor> factors each one in turn. Without them, it
+reads numbers from standard input, one per line, until end of file.
+It ignores blanks at the start of a line and lines that are empty.
+Standard input arrives in pieces of at most 2047 bytes, as with
+FreeBSD's C<fgets>, so a longer line is read as more than one number.
 
-Dana Jacobson provided a fix for numbers close to perfect squares.
+=head2 Input
+
+A number may start with a single C<+>. Its digits end at the first
+character that can't be part of it, and the rest is ignored, so
+C<12xyz> is 12.
+
+A number is hexadecimal if it starts with C<0x> or C<0X>, or if its
+leading run of hexadecimal digits has any of the letters C<a> to C<f>
+in it, in either case. So C<0xff>, C<ff>, and C<1e5> are all
+hexadecimal, while C<123> is decimal.
+
+Any other number that starts with C<0> is an error, so C<0> and C<010>
+are not accepted. A value of 0 (such as C<0x0>) stops I<factor> at
+once, without printing anything and without an error.
+
+=head2 Factors
+
+Factors up to 65537 come out in ascending order. Larger factors come
+from Pollard's p-1 method, in the order that it finds them, which isn't
+always ascending:
+
+	% factor 51542032387
+	51542032387: 786433 65539
+
+I<factor> uses Math::BigInt::GMP for big numbers when it's installed,
+and the pure-Perl Math::BigInt backend otherwise.
+
+=head1 OPTIONS
+
+=over 4
+
+=item * -h
+
+Print the numbers and factors in hexadecimal, with a C<0x> prefix. As
+with FreeBSD, the number and any factors larger than 65537 use
+uppercase letters, and smaller factors use lowercase letters:
+
+	% factor -h 2748
+	0xABC: 0x2 0x2 0x3 0xe5
+
+=back
+
+=head1 EXIT STATUS
+
+I<factor> exits with 0 when it has factored every number, or when it
+reads a value of 0. It exits with 1 at the first error, without
+factoring the numbers after it.
+
+=head1 DIAGNOSTICS
+
+=over 4
+
+=item * factor: negative numbers aren't permitted.
+
+A number started with C<->.
+
+=item * factor: STRING: illegal numeric format.
+
+A number had no digits, or started with C<0> without an C<x>. STRING
+is what's left of the input after any C<+>, C<0>, or C<0x>. From
+standard input, it includes the line's newline.
+
+=item * factor: illegal option -- X
+
+An argument started with C<-> but wasn't C<-h>. Use C<--> before
+anything else that starts with C<->. I<factor> also prints its usage
+line.
+
+=back
 
 =head1 AUTHOR
 
-The Perl implementation of I<factor> was written by Peter John Acklam,
-I<pjacklam@gmail.com>.
+Written by brian d foy, based on FreeBSD factor.
 
-=head1 COPYRIGHT and LICENSE
+=head1 COPYRIGHT
 
-This program is copyright (c) Peter John Acklam (2024).
+Copyright (c) 2026 brian d foy.
 
-This program is free and open software. You may use, modify, distribute,
-and sell this program (and any modified variants) in any way you wish,
-provided you do not restrict others from doing the same.
+This code is licensed under the Artistic License 2.
