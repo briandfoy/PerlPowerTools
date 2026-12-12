@@ -394,7 +394,197 @@ kill - send signals to a process
 
 =head1 DESCRIPTION
 
-B<kill> sends a signal to each process ID.
+B<kill> sends a signal to each process ID, or lists the signals. It
+follows FreeBSD's kill(1). The signal is TERM unless an option says
+otherwise.
+
+kill knows the signals that the perl running it knows, from C<sig_name>
+and C<sig_num> in C<%Config>. It has no list of its own.
+
+=head1 OPTIONS
+
+Only the first argument can be an option, so options don't combine.
+
+=over 4
+
+=item B<-s> I<signal_name>
+
+Send I<signal_name>, which may also be a number (see L</SIGNALS>).
+
+=item B<->I<signal_name>, B<->I<signal_number>
+
+The same, for any first argument that starts with a single C<->, such
+as C<-HUP>, C<-SIGHUP>, C<-hup>, or C<-9>. A lone C<-> is an unknown
+signal.
+
+=item B<-l>
+
+List the signal names, separated by spaces, on two lines.
+
+=item B<-l> I<exit_status>
+
+Print the name of one signal. I<exit_status> is a signal number, or an
+exit status such as C<$?> from a shell for a process that a signal
+ended: 128 is taken from anything 128 or more. It must be all digits.
+
+=item B<-->
+
+After any signal option, skip one argument that starts with C<-->.
+Use it to give a negative process ID:
+
+	kill -- -1234
+	kill -HUP -- -1234
+
+=back
+
+=head1 SIGNALS
+
+A signal argument is read the way FreeBSD's str2sig(3) reads it:
+
+=over 4
+
+=item * A leading C<SIG> in any case is ignored, so C<SIGHUP> and
+C<HUP> are the same.
+
+=item * C<RTMIN>, C<RTMAX>, C<RTMIN+>I<n>, and C<RTMAX->I<n> name the
+realtime signals, on systems that have them.
+
+=item * A decimal number from 1 to the largest signal number is that
+signal, whether or not it has a name.
+
+=item * Otherwise it's one of the names that C<kill -l> lists, in any
+case. Other names for the same signal, such as C<IOT> or C<CLD>, are
+unknown signals, as they are in FreeBSD.
+
+=item * C<0>, alone, is signal 0. It sends nothing, but checks that
+the process exists and that kill may signal it.
+
+=back
+
+=head1 PROCESS IDS
+
+A process ID is a decimal number. Like strtol(3), kill allows leading
+white space and a C<+> or C<->, but nothing after the digits. The
+number must fit in a 32-bit C<pid_t>.
+
+As in kill(2), some process IDs are special:
+
+=over 4
+
+=item * 0 signals every process in kill's process group.
+
+=item * -1 signals every process kill may signal.
+
+=item * Any other negative number signals that process group. Give it
+after C<-->, or as the argument after a signal option.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item C<0>
+
+Every signal was sent, or C<-l> printed what it was asked for.
+
+=item C<1>
+
+At least one signal couldn't be sent. kill still tries every process
+ID.
+
+=item C<2>
+
+A usage error, an unknown signal, a bad number for C<-l>, or an
+illegal process ID. kill stops at once, so an illegal process ID stops
+it before the process IDs after it, but after the ones before it.
+
+=back
+
+=head1 DIAGNOSTICS
+
+All messages go to standard error.
+
+=over 4
+
+=item C<kill: unknown signal NAME; valid signals:>
+
+The signal list follows.
+
+=item C<kill: invalid signal number: ARG>
+
+The argument to C<-l> starts with a digit but isn't all digits.
+
+=item C<kill: illegal process id: ARG>
+
+=item C<kill: option requires an argument -- s>
+
+The usage message follows.
+
+=item C<kill: ARG: MESSAGE>
+
+kill(2) failed for process ID I<ARG>, for the reason in I<MESSAGE>.
+
+=back
+
+=head1 PLATFORM NOTES
+
+=head2 macOS
+
+macOS kill is an older FreeBSD kill with Apple's own signal parsing,
+so it differs from this kill, which follows FreeBSD:
+
+=over 4
+
+=item * macOS says C<illegal signal number> for C<-l 9x> and C<-9x>,
+where this kill says C<invalid signal number> for C<-l 9x> and
+C<unknown signal> for C<-9x>.
+
+=item * macOS doesn't take numbers with C<-s>, or after C<-SIG>.
+
+=item * macOS sends numbers past the largest signal, and kill(2)
+fails. This kill says it's an unknown signal.
+
+=back
+
+=head2 Windows
+
+Windows has no signals. Perl emulates C<kill> there, and this kill
+can't do more than Perl's C<kill> does with core modules:
+
+=over 4
+
+=item * Signal 0 checks that kill can open the process.
+
+=item * INT sends a Ctrl-C event, and TERM and BREAK send a Ctrl-Break
+event, to a console process group. That works only for a process that
+shares kill's console, so TERM, the default, often fails.
+
+=item * Every other signal ends the process, with the signal number as
+its exit code.
+
+=item * C<-l> lists only the signals that perl knows on Windows. BREAK
+isn't listed, since C<%Config> calls 21 QUIT, but kill takes it as a
+signal name there.
+
+=item * There are no process groups. A negative process ID names a
+pseudo-process from Perl's fork emulation in the perl running kill,
+so it's never found.
+
+=item * Every failure is C<Invalid argument>, even for a process that
+doesn't exist.
+
+=back
+
+=head1 HISTORY
+
+This is a new implementation by brian d foy, following FreeBSD's
+F<bin/kill/kill.c> and its libc str2sig(3) and sig2str(3). It replaces
+an earlier PerlPowerTools kill by Theo Van Dinter.
+
+=head1 SEE ALSO
+
+csh(1), ps(1), kill(2), sigaction(2)
 
 =head1 AUTHOR
 
