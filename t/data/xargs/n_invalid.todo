@@ -1,1 +1,0 @@
-bin/xargs's errors for bad numbers are not BSD's "-n 0: too small" and "-n abc: invalid"

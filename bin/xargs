@@ -4,101 +4,830 @@
 
 Name: xargs
 Description: construct argument list(s) and execute utility
-Author: Gurusamy Sarathy, gsar@umich.edu
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-#
-# An xargs clone.
-#
-# Gurusamy Sarathy <gsar@umich.edu>
-#
-
 use strict;
+use warnings;
 
-use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
-use Text::ParseWords qw(quotewords);
+XARGS: {
+package PerlPowerTools::xargs;
 
-use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;
+our $VERSION = '0.001';
 
-my $Program = basename($0);
+use constant EX_SUCCESS  => 0;
+use constant EX_FAILURE  => 1;    # input errors, failed commands, 255, signals
+use constant EX_USAGE    => 1;
+use constant EX_NOEXEC   => 126;
+use constant EX_NOTFOUND => 127;
 
-my %o;
-getopts('0tn:L:s:I:', \%o) or die <<USAGE;
-Usage:
-	$Program [-0t] [-n num] [-L num] [-s size] [-I repl] [prog [args ...]]
+# FreeBSD's _PATH_ECHO, the default utility
+use constant ECHO => '/bin/echo';
 
-	-0	expect NUL characters as separators instead of spaces
-	-t	trace execution (prints commands to STDERR)
-	-n num	pass at most 'num' arguments in each invocation of 'prog'
-	-L num	pass at most 'num' lines of STDIN as 'args' in each invocation
-	-s size	pass 'args' amounting at most to 'size' bytes in each invocation
-	-I repl	for each line in STDIN, replace all 'repl' strings in 'args'
-		  before execution
+use constant INT_MAX => 2147483647;
+use constant INT_MIN => -2147483648;
+
+use constant IS_WINDOWS => $^O eq 'MSWin32';
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+	my $caught = $@;
+
+	return $caught->status
+		if ref $caught and eval { $caught->isa('PerlPowerTools::xargs::Exit') };
+
+	$caught = 'unknown error' unless defined $caught and length $caught;
+	chomp $caught;
+	$self->error( "$self->{program}: internal error: $caught\n" );
+	return EX_FAILURE;
+	}
+
+# The defaults are FreeBSD's. The flag names are FreeBSD's too, so
+# the code is easy to compare with xargs.c.
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		program  => 'xargs',
+		eofstr   => '',       # -E
+		Iflag    => 0,        # -I
+		Jflag    => 0,        # -J
+		Lflag    => 0,        # -L
+		nargs    => 5000,     # -n
+		nflag    => 0,
+		oflag    => 0,        # -o
+		maxprocs => 1,        # -P
+		pflag    => 0,        # -p
+		Rflag    => 0,        # -R
+		Sflag    => 0,        # -S
+		nline    => undef,    # -s
+		tflag    => 0,        # -t
+		xflag    => 0,        # -x
+		zflag    => 0,        # -0
+		replstr  => undef,    # -I or -J
+		rval     => EX_SUCCESS,
+		pids     => {},
+		childerr => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	$self->{arg_max} = $self->arg_max;
+	$self->{nline}   = $self->default_size( $self->{arg_max} );
+
+	my @utility = $self->process_arguments(@args);
+	$self->validate_options;
+	$self->setup_command(@utility);
+
+	return $self->parse_input;
+	}
+
+# FreeBSD's option string is "+0E:I:J:L:n:oP:pR:S:s:rtx", and
+# getopt_long adds the long names. Options stop at the first
+# argument that isn't one, so the utility's options are its own.
+# Each callback does what FreeBSD's switch does, in the order the
+# options come, and the first problem ends xargs.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	my @problems;
+
+	my $number = sub {
+		my( $letter, $value, $min, $max ) = @_;
+		my( $n, $error ) = $self->parse_number( $value, $min, $max );
+		return $n unless defined $error;
+		push @problems, [ error => "-$letter $value: $error" ];
+		return;
+		};
+
+	my %callbacks = (
+		'0|null'            => sub { $self->{zflag} = 1 },
+		'E=s'               => sub { $self->{eofstr} = $_[1] },
+		'I=s'               => sub {
+			@{$self}{qw(Jflag Iflag Lflag replstr)} = ( 0, 1, 1, $_[1] );
+			},
+		'J=s'               => sub {
+			@{$self}{qw(Iflag Jflag replstr)} = ( 0, 1, $_[1] );
+			},
+		'L=s'               => sub {
+			my $n = $number->( 'L', $_[1], 1, INT_MAX );
+			$self->{Lflag} = $n if defined $n;
+			},
+		'n|max-args=s'      => sub {
+			$self->{nflag} = 1;
+			my $n = $number->( 'n', $_[1], 1, $self->{arg_max} );
+			$self->{nargs} = $n if defined $n;
+			},
+		'o'                 => sub { $self->{oflag} = 1 },
+		'P|max-procs=s'     => sub {
+			my $n = $number->( 'P', $_[1], 0, INT_MAX );
+			return unless defined $n;
+			# FreeBSD uses RLIMIT_NPROC for 0, but core Perl can't read
+			# it, so 0 means no limit.
+			$self->{maxprocs} = $n == 0 ? INT_MAX : $n;
+			},
+		'p|interactive'     => sub { $self->{pflag} = 1 },
+		'R=s'               => sub {
+			my $n = $number->( 'R', $_[1], INT_MIN, INT_MAX );
+			return unless defined $n;
+			if( $n == 0 ) {
+				push @problems, [ error => "-R $_[1]: must be non-zero" ];
+				return;
+				}
+			$self->{Rflag} = $n;
+			},
+		'r|no-run-if-empty' => sub { },    # GNU compatibility
+		'S=s'               => sub {
+			my $n = $number->( 'S', $_[1], 0, INT_MAX );
+			$self->{Sflag} = $n if defined $n;
+			},
+		's|max-chars=s'     => sub {
+			my $n = $number->( 's', $_[1], 0, INT_MAX );
+			$self->{nline} = $n if defined $n;
+			},
+		't|verbose'         => sub { $self->{tflag} = 1 },
+		'x|exit'            => sub { $self->{xflag} = 1 },
+		);
+
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(bundling no_ignore_case require_order prefix_pattern=(--|-)) ],
+		);
+
+	my @utility = do {
+		local @ARGV = @args;
+		# Getopt::Long has just shifted the argument it complains about
+		local $SIG{__WARN__} = sub {
+			my $current = $args[ @args - @ARGV - 1 ];
+			push @problems, [ usage => $self->_getopt_message( $_[0], $current ) ];
+			};
+		$parser->getoptions(%callbacks);
+		@ARGV;
+		};
+
+	if( @problems ) {
+		my( $type, $message ) = @{ $problems[0] };
+		$self->error( "$self->{program}: $message\n" );
+		$self->usage if $type eq 'usage';
+		$self->_exit(EX_FAILURE);
+		}
+
+	return @utility;
+	}
+
+# Turn a Getopt::Long warning into what FreeBSD's getopt_long, built
+# with GNU_COMPATIBLE, says. CURRENT is the argument it was looking at.
+sub _getopt_message {
+	my( $self, $warning, $current ) = @_;
+	chomp $warning;
+
+	$current = '' unless defined $current;
+	my( $long, $name ) = $current =~ m/\A--(([^=]*).*)\z/s;
+
+	if( $warning =~ m/\AUnknown option: (.*)\z/s ) {
+		return "unrecognized option `--$long'" if defined $long;
+		my $word = exists $ENV{POSIXLY_CORRECT} ? 'illegal' : 'invalid';
+		return "$word option -- $1";
+		}
+	elsif( $warning =~ m/\AOption (\S+) requires an argument/ ) {
+		return "option `--$long' requires an argument" if defined $long;
+		return "option requires an argument -- $1";
+		}
+	elsif( $warning =~ m/\AOption (\S+) is ambiguous/ ) {
+		return "option `--" . ( defined $name ? $name : $1 ) . "' is ambiguous";
+		}
+	elsif( $warning =~ m/\AOption (\S+) does not take an argument/ ) {
+		return "option `--" . ( defined $name ? $name : $1 ) . "' doesn't allow an argument";
+		}
+
+	return $warning;
+	}
+
+# Like FreeBSD's strtonum(3): VALUE is a base-10 integer from
+# MIN to MAX, with optional leading whitespace and sign, as strtoll
+# reads it. Returns the number, or undef and the error.
+sub parse_number {
+	my( $self, $value, $min, $max ) = @_;
+
+	return ( undef, 'invalid' )
+		unless defined $value and $value =~ m/\A[\t\n\x0b\f\r ]*([+-]?)0*([0-9]+)\z/;
+	my( $sign, $digits ) = ( $1, $2 );
+
+	# Anything this long is out of range for every option
+	return ( undef, $sign eq '-' ? 'too small' : 'too large' )
+		if length $digits > 18;
+
+	my $n = $sign eq '-' ? -$digits : 0 + $digits;
+	return ( undef, 'too small' ) if $n < $min;
+	return ( undef, 'too large' ) if $n > $max;
+	return ( $n, undef );
+	}
+
+# FreeBSD's checks after the options, in its order
+sub validate_options {
+	my( $self ) = @_;
+
+	$self->usage if ! $self->{Iflag} and $self->{Rflag};
+	$self->usage if ! $self->{Iflag} and $self->{Sflag};
+	$self->{Rflag} = 5   if $self->{Iflag} and ! $self->{Rflag};
+	$self->{Sflag} = 255 if $self->{Iflag} and ! $self->{Sflag};
+	$self->usage if $self->{xflag} and ! $self->{nflag};
+	$self->{xflag} = 1 if $self->{Iflag} or $self->{Lflag};
+	$self->_errx( 'replstr may not be empty' )
+		if defined $self->{replstr} and $self->{replstr} eq '';
+
+	return 1;
+	}
+
+# The utility and its arguments come off the size, each with its
+# NUL, but the default utility counts without one. With -J, the
+# arguments after the first replstr go after the input arguments.
+sub setup_command {
+	my( $self, @utility ) = @_;
+
+	$self->{argc} = @utility;
+
+	my( @av, @jargs );
+	my $cnt = 0;
+	if( ! @utility ) {
+		push @av, ECHO;
+		$cnt = length ECHO;
+		}
+	else {
+		while( @utility ) {
+			my $word = shift @utility;
+			if( $self->{Jflag} and $word eq $self->{replstr} ) {
+				$self->{jfound} = 1;
+				@jargs = @utility;
+				$cnt += length($_) + 1 foreach @jargs;
+				last;
+				}
+			push @av, $word;
+			$cnt += length($word) + 1;
+			}
+		}
+
+	$self->{av}    = \@av;
+	$self->{jargs} = \@jargs;
+
+	$self->{nline} -= $cnt;
+	$self->_errx( 'insufficient space for command' ) if $self->{nline} <= 0;
+
+	# The buffer for the input arguments: FreeBSD's ebp is the last
+	# byte, and p and argp are offsets into it.
+	$self->{ebp} = $self->{nline} - 1;
+
+	return 1;
+	}
+
+# ARG_MAX, from sysconf where there is one
+sub arg_max {
+	my( $self ) = @_;
+
+	my $max = eval { require POSIX; POSIX::sysconf( POSIX::_SC_ARG_MAX() ) };
+	return $max if defined $max and $max > 0;
+	return 32767 if IS_WINDOWS;    # the longest Windows command line
+	$self->_errx( 'sysconf(_SC_ARG_MAX) failed' );
+	}
+
+# FreeBSD's default size: ARG_MAX less 4096, and less each
+# environment entry with its NUL and its pointer
+sub default_size {
+	my( $self, $arg_max ) = @_;
+
+	require Config;
+	my $pointer = do { no warnings 'once'; $Config::Config{ptrsize} } || 4;
+
+	my $size = $arg_max - 4 * 1024;
+	foreach my $key ( keys %ENV ) {
+		my $value = defined $ENV{$key} ? $ENV{$key} : '';
+		$size -= length("$key=$value") + 1 + $pointer;
+		}
+
+	return $size;
+	}
+
+# FreeBSD's parse_input, one character at a time, with the same state
+# and the same choices about when to run the utility. Returns the exit
+# status at the end of the input.
+sub parse_input {
+	my( $self ) = @_;
+
+	$self->{in} = $self->input_fh;
+	if( IS_WINDOWS ) {
+		# run_command points STDIN at the null device for each child,
+		# so read the input from a handle of our own
+		open my $dup, '<&', $self->{in} or $self->_errx( "can't dup stdin: $!" );
+		$self->{in} = $dup;
+		}
+
+	@{$self}{qw(count insingle indouble wasquoted p arg)} = ( 0, 0, 0, 0, 0, '' );
+	$self->{xp}      = [];
+	$self->{inpline} = undef;
+	$self->{ibuf}    = '';
+	$self->{ipos}    = 0;
+
+	while( 1 ) {
+		my $ch = $self->_getchar;
+		my $done;
+
+		if( ! defined $ch ) {
+			# Nothing since the last run
+			return $self->_finish if $self->{p} == 0;
+			$done = $self->_end_argument( $ch, 1 );
+			}
+		elsif( $ch eq ' ' or $ch eq "\t" ) {
+			# Quotes escape blanks
+			if( $self->{insingle} or $self->{indouble} or $self->{zflag} ) {
+				$self->_add_char($ch);
+				}
+			else {
+				$done = $self->_end_argument( $ch, 0 );
+				}
+			}
+		elsif( $ch eq "\0" ) {
+			if( $self->{zflag} ) {
+				# With -0, a NUL also ends a line, for -I and -L
+				$self->{count}++;
+				$done = $self->_end_argument( $ch, 0 );
+				}
+			else {
+				$self->_add_char($ch);
+				}
+			}
+		elsif( $ch eq "\n" ) {
+			if( $self->{zflag} ) {
+				$self->_add_char($ch);
+				}
+			else {
+				$self->{count}++;    # the end of a line, for -L
+				# Quotes don't escape newlines
+				$done = $self->_end_argument( $ch, 1 );
+				}
+			}
+		elsif( $ch eq "'" ) {
+			if( $self->{indouble} or $self->{zflag} ) {
+				$self->_add_char($ch);
+				}
+			else {
+				$self->{insingle}  = ! $self->{insingle};
+				$self->{wasquoted} = 1;
+				}
+			}
+		elsif( $ch eq '"' ) {
+			if( $self->{insingle} or $self->{zflag} ) {
+				$self->_add_char($ch);
+				}
+			else {
+				$self->{indouble}  = ! $self->{indouble};
+				$self->{wasquoted} = 1;
+				}
+			}
+		elsif( $ch eq "\\" ) {
+			# A backslash escapes anything, and quotes escape it
+			if( ! $self->{zflag} and ! $self->{insingle} and ! $self->{indouble} ) {
+				$ch = $self->_getchar;
+				$self->_xexit( 'backslash at EOF' ) unless defined $ch;
+				}
+			$self->_add_char($ch);
+			}
+		else {
+			$self->_add_char($ch);
+			}
+
+		return $self->_finish if $done;
+		}
+	}
+
+sub _getchar {
+	my( $self ) = @_;
+
+	if( $self->{ipos} >= length $self->{ibuf} ) {
+		return if $self->{ieof};
+		my $read = read $self->{in}, $self->{ibuf}, 65536;
+		$self->{ipos} = 0;
+		unless( $read ) {
+			$self->{ieof} = 1;
+			$self->{ibuf} = '';
+			return;
+			}
+		}
+
+	return substr $self->{ibuf}, $self->{ipos}++, 1;
+	}
+
+# FreeBSD's arg1 and arg2: the end of an argument, whether or not it
+# made one. CH is undef at the end of the input. With QUOTE_CHECK, an
+# open quote is an error. Returns true when xargs is done.
+sub _end_argument {
+	my( $self, $ch, $quote_check ) = @_;
+
+	$self->_xexit( 'unterminated quote' )
+		if $quote_check and ( $self->{insingle} or $self->{indouble} );
+
+	my $arg = $self->{arg};
+	my $foundeof = length $self->{eofstr} && $arg eq $self->{eofstr};
+
+	# Don't make empty arguments unless they were quoted
+	if( ( length $arg or $self->{wasquoted} ) and ! $foundeof ) {
+		$self->{p}++;    # its NUL
+		push @{ $self->{xp} }, $arg;
+		if( $self->{Iflag} ) {
+			$self->{inpline} = ( defined $self->{inpline} and length $self->{inpline} )
+				? "$self->{inpline} $arg"
+				: $arg;
+			}
+		}
+
+	# Run if there are enough arguments, the buffer is full, the input
+	# is done, -L has enough lines, or this is the -E string. Without
+	# -L, Lflag is 0, so -x runs after every argument end.
+	if( @{ $self->{xp} } == $self->{nargs}
+			or $self->{p} > $self->{ebp}
+			or ! defined $ch
+			or ( $self->{Lflag} <= $self->{count} and $self->{xflag} )
+			or $foundeof ) {
+		$self->_xexit( 'insufficient space for arguments' )
+			if $self->{xflag} and @{ $self->{xp} } != $self->{nargs} and $self->{p} > $self->{ebp};
+
+		$self->prerun( $self->_command );
+		return 1 if ! defined $ch or $foundeof;
+
+		$self->{p}     = 0;
+		$self->{xp}    = [];
+		$self->{count} = 0;
+		}
+
+	$self->{arg}       = '';
+	$self->{wasquoted} = 0;
+	return 0;
+	}
+
+# FreeBSD's addch: add a character to the current argument, or run
+# the utility to make room for it
+sub _add_char {
+	my( $self, $ch ) = @_;
+
+	if( $self->{p} < $self->{ebp} ) {
+		$self->{arg} .= $ch;
+		$self->{p}++;
+		return;
+		}
+
+	# Even one argument doesn't fit
+	$self->_xexit( 'insufficient space for argument' ) unless @{ $self->{xp} };
+	# The arguments didn't reach -n
+	$self->_xexit( 'insufficient space for arguments' ) if $self->{xflag};
+
+	$self->prerun( $self->_command );
+
+	# The partial argument moves to the start of the buffer
+	$self->{xp}   = [];
+	$self->{arg} .= $ch;
+	$self->{p}    = length $self->{arg};
+	return;
+	}
+
+sub _command {
+	my( $self ) = @_;
+	return (
+		@{ $self->{av} },
+		@{ $self->{xp} },
+		( $self->{jfound} ? @{ $self->{jargs} } : () ),
+		);
+	}
+
+# With -I, replace replstr in the utility's arguments, but not the
+# utility itself, in at most -R arguments (all of them if -R is
+# negative). Then run it. Without -I, or without a utility, the
+# command runs as it is.
+sub prerun {
+	my( $self, @argv ) = @_;
+
+	my $repls = $self->{Rflag};
+	my $argc  = $self->{argc};
+
+	return $self->run_command(@argv) if $argc == 0 or $repls == 0;
+
+	my @tmp = ( $argv[0] );
+	foreach my $arg ( @argv[ 1 .. $argc - 1 ] ) {
+		if( $repls and index( $arg, $self->{replstr} ) >= 0 ) {
+			my( $new, $error ) = strnsubst( $arg, $self->{replstr}, $self->{inpline}, $self->{Sflag} );
+			$self->_xexit( 'command line cannot be assembled, too long' ) if $error;
+			push @tmp, $new;
+			$repls-- if $repls > 0;
+			}
+		else {
+			push @tmp, $arg;
+			}
+		}
+
+	$self->run_command(@tmp);
+	$self->{inpline} = undef;
+	return 1;
+	}
+
+# FreeBSD's strnsubst: replace every MATCH in STRING with REPLACEMENT,
+# as long as the result stays under MAXSIZE bytes, counting its NUL.
+# Returns the new string and whether it was too long. Like FreeBSD,
+# a STRING exactly MAXSIZE long is copied as strlcpy would, which
+# drops its last byte.
+sub strnsubst {
+	my( $s1, $match, $replacement, $maxsize ) = @_;
+
+	if( $maxsize == 0 ) {
+		$match   = undef;
+		$maxsize = length($s1) + 1;
+		}
+	$replacement = '' unless defined $replacement;
+
+	if( ! defined $match or $maxsize == length $s1 ) {
+		return ( substr( $s1, 0, $maxsize - 1 ), 0 );
+		}
+
+	my $s2 = '';
+	while( ( my $at = index $s1, $match ) >= 0 ) {
+		if( length($s2) + length($s1) + length($replacement) - length($match) + 1 > $maxsize ) {
+			return ( substr( $s2 . $s1, 0, $maxsize - 1 ), 1 );
+			}
+		$s2 .= substr( $s1, 0, $at ) . $replacement;
+		$s1  = substr( $s1, $at + length $match );
+		}
+
+	return ( $s2 . $s1, 0 );
+	}
+
+# FreeBSD's run: show the command for -t or -p, ask for -p, then start
+# it with its standard input from the null device (or the terminal
+# for -o), and wait unless -P allows more children.
+sub run_command {
+	my( $self, @argv ) = @_;
+
+	if( $self->{tflag} or $self->{pflag} ) {
+		$self->error( join ' ', @argv );
+		my $answer = $self->{pflag} ? $self->prompt : 2;
+		return if $answer == 0;
+		# Without a terminal, -p acts like -t
+		$self->error( "\n" ) if $answer == 2;
+		}
+
+	if( $argv[0] eq ECHO and ! -x ECHO ) {
+		$self->echo( @argv[ 1 .. $#argv ] );
+		return 1;
+		}
+
+	$self->{childerr} = 0;
+	my $pid = IS_WINDOWS ? $self->_spawn_windows(@argv) : $self->_spawn(@argv);
+	$self->{pids}{$pid} = 1;
+	$self->wait_children( $argv[0], 0 );
+	return 1;
+	}
+
+# Fork and exec, as FreeBSD's vfork and execvp do. Perl has no vfork,
+# so the child sends exec's errno through a pipe that closes on exec.
+sub _spawn {
+	my( $self, @argv ) = @_;
+
+	pipe my $reader, my $writer or $self->_xexit( "pipe: $!" );
+
+	my $pid = fork;
+	unless( defined $pid ) {
+		$self->error( "$self->{program}: vfork: $!\n" );
+		$self->_xexit;
+		}
+
+	if( $pid == 0 ) {
+		require POSIX;
+		close $reader;
+		# dup2 leaves the parent's buffered input alone, where closing
+		# STDIN could move the shared file offset
+		my $path = $self->{oflag} ? $self->tty_path : $self->null_path;
+		if( open my $fh, '<', $path ) {
+			POSIX::dup2( fileno $fh, 0 ) if fileno $fh > 0;
+			}
+		elsif( $self->{oflag} ) {
+			print { $self->error_fh } "$self->{program}: can't open $path: $!\n";
+			POSIX::_exit(1);
+			}
+
+		{ no warnings; exec { $argv[0] } @argv; }
+		print {$writer} $! + 0;
+		close $writer;
+		POSIX::_exit(1);
+		}
+
+	close $writer;
+	my $errno = do { local $/; <$reader> };
+	close $reader;
+	$self->{childerr} = ( defined $errno and length $errno ) ? $errno + 0 : 0;
+
+	return $pid;
+	}
+
+# Windows has no fork and exec of its own, so spawn the command with
+# its arguments quoted for the C runtime, with STDIN pointed at the
+# null device (or the console for -o) while it starts.
+sub _spawn_windows {
+	my( $self, @argv ) = @_;
+
+	open my $saved, '<&', \*STDIN or $self->_xexit( "can't dup stdin: $!" );
+	my $path = $self->{oflag} ? $self->tty_path : $self->null_path;
+	unless( open STDIN, '<', $path ) {
+		$self->_xexit( "can't open $path: $!" ) if $self->{oflag};
+		}
+
+	my $pid = system 1, map { _win32_quote($_) } @argv;
+	my $errno = $! + 0;
+
+	open STDIN, '<&', $saved;
+
+	if( ! defined $pid or $pid <= 0 ) {
+		# Nothing started, so remember why and report it like a child
+		$self->{childerr} = $errno || 2;
+		$self->error( "$self->{program}: $argv[0]: " . _strerror( $self->{childerr} ) . "\n" );
+		$self->wait_children( $argv[0], 1 );
+		$self->_exit( _not_found( $self->{childerr} ) ? EX_NOTFOUND : EX_NOEXEC );
+		}
+
+	return $pid;
+	}
+
+# Quote an argument so the Microsoft C runtime reads it back as it is
+sub _win32_quote {
+	my( $arg ) = @_;
+	$arg =~ s/(\\*)"/$1$1\\"/g;
+	$arg =~ s/(\\+)\z/$1$1/;
+	return qq("$arg");
+	}
+
+# FreeBSD's waitchildren: reap children, all of them with WAITALL or
+# when -P is full. A child that couldn't exec, was killed by a signal,
+# or exited 255 stops xargs once the other children are done.
+sub wait_children {
+	my( $self, $name, $waitall ) = @_;
+
+	require POSIX;
+	my $cause_exit = 0;
+	my $pid;
+
+	while( 1 ) {
+		last unless keys %{ $self->{pids} };
+		my $block = $waitall || keys( %{ $self->{pids} } ) >= $self->{maxprocs};
+		$pid = waitpid -1, $block ? 0 : POSIX::WNOHANG();
+		last if $pid <= 0;
+		next unless delete $self->{pids}{$pid};
+		my $status = $?;
+
+		if( $self->{childerr} and ! $cause_exit ) {
+			$waitall = 1;
+			$cause_exit = _not_found( $self->{childerr} ) ? EX_NOTFOUND : EX_NOEXEC;
+			$self->error( "$self->{program}: $name: " . _strerror( $self->{childerr} ) . "\n" );
+			}
+		elsif( $status & 127 ) {
+			$waitall = $cause_exit = 1;
+			$self->error( sprintf "%s: %s: terminated with signal %d; aborting\n",
+				$self->{program}, $name, $status & 127 );
+			}
+		elsif( ( $status >> 8 ) == 255 ) {
+			$waitall = $cause_exit = 1;
+			$self->error( "$self->{program}: $name: exited with status 255; aborting\n" );
+			}
+		elsif( $status >> 8 ) {
+			$self->{rval} = EX_FAILURE;
+			}
+		}
+
+	$self->_exit($cause_exit) if $cause_exit;
+	return 1;
+	}
+
+sub _not_found {
+	my( $errno ) = @_;
+	require Errno;
+	return $errno == Errno::ENOENT();
+	}
+
+sub _strerror {
+	my( $errno ) = @_;
+	local $! = $errno;
+	return "$!";
+	}
+
+# -p: show "?..." and run the command if the answer from the terminal
+# matches the locale's yes pattern. Returns 1 to run, 0 not to, and 2
+# if there is no terminal.
+sub prompt {
+	my( $self ) = @_;
+
+	open my $tty, '<', $self->tty_path or return 2;
+	$self->error( '?...' );
+	my $response = <$tty>;
+	close $tty;
+	return 0 unless defined $response;
+
+	my $yes = eval {
+		require I18N::Langinfo;
+		I18N::Langinfo::langinfo( I18N::Langinfo::YESEXPR() );
+		};
+	$yes = '^[yY]' unless defined $yes and length $yes;
+
+	return( ( eval { $response =~ m/$yes/ } ) ? 1 : 0 );
+	}
+
+# Without /bin/echo, as on Windows, the default utility is this,
+# which prints the arguments the way echo does
+sub echo {
+	my( $self, @args ) = @_;
+
+	my $newline = "\n";
+	if( @args and $args[0] eq '-n' ) {
+		shift @args;
+		$newline = '';
+		}
+
+	$self->output( join( ' ', @args ), $newline );
+	require IO::Handle;
+	$self->output_fh->flush;
+	return 1;
+	}
+
+# The end of the input: wait for every child, then exit with 1 if any
+# of them failed
+sub _finish {
+	my( $self ) = @_;
+	$self->wait_children( $self->{av}[0], 1 );
+	return $self->{rval};
+	}
+
+sub input_fh  { \*STDIN  }
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub null_path { require File::Spec; File::Spec->devnull }
+sub tty_path  { IS_WINDOWS ? 'CON' : '/dev/tty' }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+sub error {
+	my $self = shift;
+	print { $self->error_fh } @_;
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->error( <<"USAGE" );
+usage: xargs [-0opt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
+             [-J replstr] [-L number] [-n number [-x]] [-P maxprocs]
+             [-s size] [utility [argument ...]]
 USAGE
+	$self->_exit(EX_USAGE);
+	}
 
-for my $opt (qw( L n s )) {
-    next unless (defined $o{$opt});
-    if (!length($o{$opt}) || $o{$opt} =~ m/\D/) {
-	warn "$Program: option $opt: invalid number '$o{$opt}'\n";
-	exit EX_FAILURE;
-    }
-    if ($o{$opt} == 0) {
-	warn "$Program: option $opt: number must be > 0\n";
-	exit EX_FAILURE;
-    }
+# FreeBSD's errx(1, ...): before there are any children
+sub _errx {
+	my( $self, $message ) = @_;
+	$self->error( "$self->{program}: $message\n" );
+	$self->_exit(EX_FAILURE);
+	}
+
+# FreeBSD's xexit: an optional warning, then wait for the children
+# and exit 1
+sub _xexit {
+	my( $self, $message ) = @_;
+	$self->error( "$self->{program}: $message\n" ) if defined $message;
+	$self->wait_children( $self->{av} ? $self->{av}[0] : $self->{program}, 1 );
+	$self->_exit(EX_FAILURE);
+	}
+
+sub _exit {
+	my( $self, $status ) = @_;
+	die PerlPowerTools::xargs::Exit->new($status);
+	}
 }
-my @args = ();
 
-$o{I} ||= '{}' if exists $o{I};
-$o{'L'} = 1 if $o{'I'};
-my $sep = $o{'0'} ? '\0+' : '\s+';
-my $eof = 0;
-while (!$eof || @args) {
-    my $line = "";
-    my $totlines = 0;
-    while (!$eof && defined($_ = <STDIN>)) {
-	$eof = eof;
-	chomp;
-	next unless (length && m/\S/);
-	$line .= $_ if $o{I};
-	$totlines++;
-	my @words = quotewords($sep, 1, $_);
-	push @args, grep { defined && length } @words;
-	last if $o{n} and @args >= $o{n};
-	last if $o{s} and length("@args") >= $o{s};
-	last if $o{'L'} and $totlines >= $o{'L'};
-    }
-    my @run = @ARGV;
-    push @run, 'echo' unless (@run);
-    if ($o{I}) {
-	exit(EX_SUCCESS) unless length $line;
-	for (@run) { s/\Q$o{I}\E/$line/g; }
-    }
-    elsif ($o{n}) {
-	exit(EX_SUCCESS) unless @args;
-	push @run, splice(@args, 0, $o{n});
-    }
-    else {
-	exit(EX_SUCCESS) unless @args;
-	push @run, @args;
-	@args = ();
-    }
-    if ($o{t}) { local $" = "', '"; warn "exec '@run'\n"; }
-    my $rc = system @run;
-    if ($rc == -1) {
-	warn "$Program: $run[0]: $!\n";
-	exit EX_FAILURE;
-    }
-    if ($rc && $rc >> 8 == 255) {
-	warn "$Program: $run[0]: exited with status 255\n";
-	exit EX_FAILURE;
-    }
+EXIT: {
+package PerlPowerTools::xargs::Exit;
+
+sub new    { bless { status => $_[1] }, $_[0] }
+sub status { $_[0]{status} }
 }
 
 =encoding utf8
@@ -109,50 +838,178 @@ xargs - construct argument list(s) and execute utility
 
 =head1 SYNOPSIS
 
-xargs [-0t] [-n num] [-L num] [-s size] [-I repl] [prog [args ...]]
+	xargs [-0opt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
+	      [-J replstr] [-L number] [-n number [-x]] [-P maxprocs]
+	      [-s size] [utility [argument ...]]
 
 =head1 DESCRIPTION
 
-xargs runs a specified program, or the echo command if none is given.
-Arguments passed to the target program are read from standard input and are generally separated by spaces.
-The program is run repeatedly until all arguments have been used up.
-The number of arguments taken by each invocation of the program can be controlled with various options.
+B<xargs> reads arguments from standard input and runs I<utility> with
+its own I<arguments> followed by as many of them as fit, as many times
+as it takes to use them all. The default I<utility> is F</bin/echo>.
+
+Blanks (spaces and tabs) and newlines separate the arguments. Single
+and double quotes group characters, including blanks, and each kind
+of quote is literal inside the other. A backslash outside of quotes
+makes the next character literal, even a newline. An empty argument
+only comes from quotes, such as C<''>. A newline inside quotes, or the
+end of the input inside quotes or right after a backslash, is an
+error.
+
+Options end at the first argument that isn't one, so the options
+after I<utility> belong to I<utility>.
+
+This follows FreeBSD's B<xargs>, including its quirks.
 
 =head2 OPTIONS
 
-The following options are supported:
-
 =over 4
 
-=item -0
+=item -0, --null
 
-Expect NUL characters as separators instead of spaces.
-This is useful in cases where arguments may contain a space, e.g. a filename.
+A NUL character ends each argument and each line, and quotes,
+backslashes, blanks, and newlines are ordinary characters. This goes
+with C<find -print0>.
+
+=item -E eofstr
+
+An argument that is exactly I<eofstr>, after quotes are removed, is
+the end of the input. The arguments before it still run, and the
+utility runs even if there are none.
 
 =item -I replstr
 
-Read input one line at a time, replacing all occurrences of the string replstr in the initial arguments with the line read.
+Run I<utility> once for each line of input, replacing I<replstr> in
+each of the first five of I<utility>'s arguments (see C<-R>) with the
+line. The line is its arguments joined by single spaces, so its
+leading and trailing blanks go away and its quotes are processed.
+I<utility> itself is never replaced. A blank line replaces
+I<replstr> with nothing. This turns on C<-x> and C<-L 1>, and turns
+off C<-J>.
 
-=item -L NUMBER
+=item -J replstr
 
-Pass a maximum NUMBER of non-empty lines to the program per invocation.
+Put the input arguments where the first argument that is exactly
+I<replstr> is, instead of at the end. This turns off C<-I>.
 
-=item -n NUMBER
+=item -L number
 
-Set a maximum NUMBER of arguments to be passed to the program per invocation.
+Run I<utility> after every I<number> lines of input. Every newline
+counts, even on a blank line, so a blank line can run I<utility> with
+no input arguments. This turns on C<-x>.
 
-=item -s SIZE
+=item -n number, --max-args=number
 
-Pass a maximum of SIZE bytes of arguments to the program per invocation.
+Use at most I<number> input arguments for each run. The default is
+5000. With C<-L>, whichever limit comes first runs I<utility>.
 
-=item -t
+=item -o
 
-Write a listing of the command arguments to standard error before each invocation of the program.
+Give I<utility> the terminal as its standard input, instead of the
+null device.
+
+=item -P maxprocs, --max-procs=maxprocs
+
+Run up to I<maxprocs> commands at once. 0 means no limit.
+
+=item -p, --interactive
+
+Show each command on standard error, followed by C<?...>, and run it
+only if the answer from the terminal matches the locale's yes
+pattern. Without a terminal, this is like C<-t>.
+
+=item -R replacements
+
+With C<-I>, replace I<replstr> in at most I<replacements> arguments.
+A negative number means no limit. The default is 5.
+
+=item -r, --no-run-if-empty
+
+This does nothing, since B<xargs> never runs I<utility> for empty
+input. It is here for GNU compatibility.
+
+=item -S replsize
+
+With C<-I>, the most bytes an argument may grow to, counting a NUL
+byte, before it's an error. The default is 255.
+
+=item -s size, --max-chars=size
+
+The most bytes for the command line, counting a NUL byte after each
+argument. The default is ARG_MAX less 4096 bytes and the size of the
+environment.
+
+=item -t, --verbose
+
+Show each command on standard error before it runs.
+
+=item -x, --exit
+
+Exit if the input arguments don't fit in the C<-s> size before
+reaching the C<-n> number. This needs C<-n>. Without C<-L>, it also
+runs I<utility> at the end of every argument, and a second blank in a
+row runs it with no input arguments.
 
 =back
 
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - every command exited 0, or nothing ran
+
+=item * 1 - a bad option or bad input, a command exited 1 to 255, or a signal killed a command
+
+=item * 126 - I<utility> was found but couldn't run
+
+=item * 127 - I<utility> wasn't found
+
+=back
+
+When I<utility> exits 255, a signal kills it, or it can't run,
+B<xargs> reads no more input, waits for the other commands, and
+exits.
+
+=head1 ENVIRONMENT
+
+With C<POSIXLY_CORRECT> set, the message for an unknown option says
+"illegal" instead of "invalid".
+
+=head1 COMPATIBILITY
+
+=over 4
+
+=item * Where there is no F</bin/echo>, as on Windows, B<xargs> prints
+the arguments itself when there is no I<utility>, and C<-t> still
+shows F</bin/echo>.
+
+=item * On Windows, B<xargs> quotes each argument for the C runtime,
+since the command is a single string there.
+
+=item * FreeBSD uses the process limit for C<-P 0>, but core Perl can't
+read it, so this has no limit.
+
+=item * The options are parsed with L<Getopt::Long>, so C<--n>, C<--s>,
+and C<--P> work like the short options, and C<--max-args=> with an
+empty value is a missing argument instead of an invalid number.
+
+=back
+
+=head1 SEE ALSO
+
+FreeBSD's xargs(1), L<https://man.freebsd.org/cgi/man.cgi?query=xargs>
+
 =head1 AUTHOR
 
-Written by Gurusamy Sarathy, gsar@umich.edu
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 ACKNOWLEDGEMENTS
+
+This program follows FreeBSD's F<usr.bin/xargs/xargs.c> and
+F<strnsubst.c>.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
 
 =cut
