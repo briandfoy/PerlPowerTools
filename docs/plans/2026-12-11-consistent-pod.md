@@ -110,14 +110,16 @@ message line under 70 characters.
 - Programs whose Pod author differs from the metadata author
 - `t/990.pod.t` must still pass after every edit
 
-## Open decisions
+## Decisions (answered 2026-12-11)
 
-1. Do you accept the required list and the section order?
-2. Should the canonical names be `COPYRIGHT and LICENSE` and `AUTHOR`,
-   even when there are several authors?
-3. Should the new test go in `xt/` (author-only) or in `t/`?
-4. When the metadata `License` and the Pod license text disagree, as
-   in `factor`, which one wins?
-5. Should `perldoc` and `perlpowertools` be exempt? Should
-   `bin/ar.bak` be left alone?
-6. One PR for everything, or one per task?
+1. The required list and the section order are accepted as written.
+2. The canonical names are `COPYRIGHT and LICENSE` and `AUTHOR`, even
+   when there are several authors. `AUTHORS` becomes `AUTHOR`.
+3. The new test goes in `xt/`, as `xt/pod-structure.t`.
+4. When the metadata `License` and the Pod license text disagree, stop
+   and ask each time, and leave the existing text alone.
+5. `perldoc` and `perlpowertools` are exempt: they go in `@excluded`,
+   and Tasks 3 to 5 skip them. Leave `bin/ar.bak` alone.
+6. One PR per task.
+7. In metadata, `License: perl` means Perl's own terms ("the same
+   terms as Perl itself"), not the short permissive PPT text.
