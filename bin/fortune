@@ -1104,10 +1104,6 @@ Currently there is no installer and the fortunes listed above are not
 included.  Because of this, fortune might not find any files unless you
 specify them on the command line.
 
-=head1 TODO
-
-Bundle files and possibly make an installer.
-
 =head1 HISTORY
 
 	Revision 2.1 2006/01/16 mike ciul
