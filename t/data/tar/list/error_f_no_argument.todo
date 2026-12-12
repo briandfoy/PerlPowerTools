@@ -1,1 +1,0 @@
-bin/tar prints its own usage message instead of "Option -f requires an argument" and bsdtar's usage message

@@ -1,1 +1,0 @@
-bin/tar does not read pax extended headers, and lists them as files. bin/tar's -tv line differs: no type letter or link count, uid/gid instead of names, a 12-wide size, the time and year, and no link targets

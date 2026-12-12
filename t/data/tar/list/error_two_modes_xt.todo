@@ -1,1 +1,0 @@
-bin/tar does not check for conflicting modes, and checks for -f first

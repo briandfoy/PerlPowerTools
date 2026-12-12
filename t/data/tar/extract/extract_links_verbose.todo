@@ -1,1 +1,0 @@
-bin/tar makes symlinks and hard links as empty regular files. bin/tar -xv prints a long listing to stdout instead of "x NAME" lines on stderr

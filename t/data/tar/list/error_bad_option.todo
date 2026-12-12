@@ -1,1 +1,0 @@
-bin/tar prints Getopt::Std's "Unknown option" and its own usage message instead of bsdtar's usage message

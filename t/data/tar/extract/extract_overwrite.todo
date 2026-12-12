@@ -1,1 +1,0 @@
-bin/tar ignores the file arguments to -t and -x. bin/tar treats directory entries as files ("Cannot open dir/") and does not restore directory times

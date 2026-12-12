@@ -1,1 +1,0 @@
-bin/tar says "Cannot open FILE: ERROR" instead of bsdtar's message

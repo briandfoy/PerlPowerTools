@@ -132,7 +132,6 @@ subtest 'absolute path' => sub {
 
 	my $r = run_tar( perl_tar(), [ '-cf', $out, $hello, $hello ], '', $root );
 
-	local $TODO = 'bin/tar does not implement -c';
 	is $r->{exit}, 0, 'exit status is 0';
 	is newlines( $r->{stderr} ), "tar: Removing leading '/' from member names\n",
 		'stderr says it removed the leading / once';

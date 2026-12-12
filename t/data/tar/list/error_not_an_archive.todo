@@ -1,1 +1,0 @@
-bin/tar reads any file as an archive, prints its contents as names, and warns about each bad field
