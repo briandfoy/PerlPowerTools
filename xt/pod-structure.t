@@ -73,7 +73,6 @@ my %todo = (
 		fmt fold ppt sort test
 	)],
 	allowed  => [qw(
-		sort
 	)],
 	name     => [qw(
 	)],
