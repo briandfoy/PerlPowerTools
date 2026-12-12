@@ -40,10 +40,6 @@ If no string is given, I<y> is printed.
 
 The working of I<yes> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<yes> has no known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

@@ -203,10 +203,6 @@ will be in this range. The default range is B<10>.
 
 The working of B<arithmetic> is not influenced by any environment variables.
 
-=head1 BUGS
-
-None known.
-
 =head1 HISTORY
 
     $Log: arithmetic,v $

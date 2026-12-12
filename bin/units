@@ -919,8 +919,6 @@ This enables, for example, a conversation between -40C and F.
     -f           Use specified definition file
     --version    Display version information
 
-=head1 BUGS
-
 =head1 AUTHOR
 
 Mark-Jason Dominus C<< <mjd-perl-units@plover.com> >>

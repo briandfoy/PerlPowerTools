@@ -65,10 +65,6 @@ The argument is taken as a decimal number with no fractional part.
 
 The working of I<sleep> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<sleep> has no known bugs.
-
 =head1 AUTHOR
 
 Randy Yarger C<< <randy.yarger@nextel.com> >>

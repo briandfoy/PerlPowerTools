@@ -154,10 +154,6 @@ if the former is missing) is  assumed with a collating sequence B<-df>.
 
 /usr/share/dict/words
 
-=head1 BUGS
-
-I<look> has no known bugs.
-
 =head1 SEE ALSO
 
 sort(1), grep(1), L<perllocale>

@@ -367,10 +367,6 @@ incorrectly.  This implementation of B<col> does not emulate that bug.
 The B<col> utilities on other systems may have further differences in
 behavior.
 
-=head1 BUGS
-
-This implementation of B<col> has no known bugs.
-
 =head1 AUTHOR
 
 Ronald J Kimball C<< <rjk-perl@tamias.net> >>

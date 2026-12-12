@@ -140,10 +140,6 @@ The working of B<ln> is not influenced by any environment variables.
 B<ln> will not do much on platforms that do not know the concept of
 links. B<ln -s> will not do much on platforms that do know symbolic links.
 
-=head1 BUGS
-
-There are no known bugs in this implementation of B<ln>.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

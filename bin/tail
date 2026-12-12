@@ -584,11 +584,6 @@ Since I<tail -f> or I<xtail> catches the INT signals (CTRL-C), the
 program must be stopped a QUIT signal (CTRL-D) or by some other means,
 for instance CTRL-Pause on Windows.
 
-=head1 BUGS
-
-This implementation of I<tail> and I<xtail> has no known bugs. However
-it has not been completely tested on all systems (yet).
-
 =head1 SEE ALSO
 
 cat(1), head(1), sed(1)

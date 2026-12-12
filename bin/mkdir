@@ -387,10 +387,6 @@ This implementation of I<mkdir> is compatible with the B<OpenBSD>
 implementation, and is expected to be compatible with the
 B<IEEE Std1003.2> aka B<POSIX.2> implementation.
 
-=head1 BUGS
-
-I<mkdir> does not have any known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

@@ -107,10 +107,6 @@ values:
     1-125      An error occurred in env.
     127        There was an error running the command specified.
 
-=head1 BUGS
-
-I<env> has no known bugs.
-
 =head1 AUTHOR
 
 Matthew Bafford C<< <dragons@scescape.net> >>

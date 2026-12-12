@@ -329,10 +329,6 @@ and L<strict> internally.
 
 The I<-a> and I<-p> options are peculiarities of this Perl implementation.
 
-=head1 BUGS
-
-I<wc> has no known bugs.
-
 =head1 SEE ALSO
 
 L<perllocale>.

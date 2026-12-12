@@ -150,10 +150,6 @@ specification, also known as B<POSIX.2>.
 
 This I<head> implementation is compatible with the B<OpenBSD> implementation.
 
-=head1 BUGS
-
-I<head> has no known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

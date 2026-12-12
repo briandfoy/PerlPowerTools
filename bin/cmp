@@ -283,10 +283,6 @@ in decimal, and the byte values are given in octal.
 
 No environment variables affect the execution of I<cmp>.
 
-=head1 BUGS
-
-No known bugs.
-
 =head1 AUTHOR
 
 D Roland Walker C<< <walker@pobox.com> >>

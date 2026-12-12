@@ -48,10 +48,6 @@ printenv [name]
 printenv displays the current environment. If an argument is supplied, only the
 value of that variable is displayed.
 
-=head1 BUGS
-
-I<printenv> has no known bugs.
-
 =head1 AUTHOR
 
 Randy Yarger C<< <randy.yarger@nextel.com> >>

@@ -159,10 +159,6 @@ http://personal.riverusers.com/~thegrendel/software.html.
 
 =back
 
-=head1 BUGS
-
-This implementation of B<words> has no known bugs.
-
 =head1 AUTHOR
 
 Ronald J Kimball C<< <rjk-perl@tamias.net> >>

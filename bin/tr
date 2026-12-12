@@ -143,10 +143,6 @@ This command is implemented using Perl's C<tr> operator.
 See the documentation in L<perlop> for details on its
 operation.
 
-=head1 BUGS
-
-I<tr> has no known bugs.
-
 =head1 AUTHOR
 
 Tom Christiansen C<< <tchrist@perl.com> >>

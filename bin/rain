@@ -50,10 +50,6 @@ I<rain> does not accept options.
 The working of I<rain> is not influenced by any
 environment variables.
 
-=head1 BUGS
-
-I<rain> does not have any known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

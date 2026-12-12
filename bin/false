@@ -33,10 +33,6 @@ I<false> exits unsuccesfully.
 
 The working of I<false> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<false> has no known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

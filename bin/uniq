@@ -187,10 +187,6 @@ synonyms for B<-f> I<fields> and B<-s> I<chars>, respectively.
 This version accepts 0 as a valid argument for the B<-f> and
 B<-s> switches; some implementations of uniq do not.
 
-=head1 BUGS
-
-I<uniq> has no known bugs.
-
 =head1 SEE ALSO
 
 sort(1)

@@ -205,10 +205,6 @@ I<which> does not do that, because there are more shells than I<csh>.
 I<which> will examine aliases under MPW (Mac) and symbols under DCL
 (VMS).
 
-=head1 BUGS
-
-I<which> has no known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

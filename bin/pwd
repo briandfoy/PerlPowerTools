@@ -62,10 +62,6 @@ I<pwd> takes no options.
 
 The working of I<pwd> is not influenced by any environment variables.
 
-=head1 BUGS
-
-I<pwd> has no known bugs.
-
 =head1 AUTHOR
 
 Kevin Meltzer C<< <perlguy@perlguy.com> >>

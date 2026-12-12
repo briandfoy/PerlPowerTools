@@ -132,10 +132,6 @@ B<test2.c:>
 B<a.out;>
         B<$Revision>B<: 1.15 $>
 
-=head1 BUGS
-
-B<what> has no known bugs.
-
 =head1 AUTHOR
 
 Ken Schumack C<< <schumacks@att.net> >>

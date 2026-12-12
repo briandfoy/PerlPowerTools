@@ -291,11 +291,6 @@ The following options are supported.
     -v startnum     initial value to number pages (default : 1)
     -w width        line number width (default : 6)
 
-=head1 BUGS
-
-Please report any bugs or feature requests to C<kaldor@cpan.org>, or through
-the web interface at L<https://github.com/briandfoy/PerlPowerTools/issues>.
-
 =head1 AUTHOR
 
 jul C<< <kaldor@cpan.org> >>

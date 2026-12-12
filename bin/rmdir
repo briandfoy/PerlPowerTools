@@ -95,10 +95,6 @@ This I<rmdir> implementation is compatible with the B<OpenBSD> implementation,
 which is expected to be compatible with the B<IEEE Std1003.2-1992>
 (aka B<POSIX.2>) standard.
 
-=head1 BUGS
-
-I<rmdir> does not have any known bugs.
-
 =head1 AUTHOR
 
 Abigail C<< <perlpowertools@abigail.be> >>

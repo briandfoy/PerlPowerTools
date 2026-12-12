@@ -76,10 +76,6 @@ specification, also known as B<POSIX.2>.
 This I<dirname> implementation is compatible with the
 B<OpenBSD> implementation.
 
-=head1 BUGS
-
-I<dirname> has no known bugs.
-
 =head1 AUTHOR
 
 This implementation of I<dirname> was adapted by Michael Mikonos.
