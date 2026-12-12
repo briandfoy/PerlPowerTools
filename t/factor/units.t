@@ -1,13 +1,10 @@
 use strict;
 use warnings;
 
-BEGIN {
-	*CORE::GLOBAL::exit = sub { 1 }
-	}
-
 use Test::More 0.95;
 
 require './t/lib/common.pl';
+require './t/factor/lib/run_status.pl';
 
 my $class   = 'PerlPowerTools::factor';
 my $program = 'bin/factor';
@@ -140,6 +137,12 @@ subtest formats => sub {
 	is f( 'format_big', $big->(-1),     0 ), ' -1',      'negative big factor';
 	};
 
+subtest usage_message => sub {
+	can_ok( $class, 'usage_message' ) or return;
+	like $class->usage_message, qr/\Ausage: \S+ \[-h\] \[value \.\.\.\]\n\z/,
+		'usage line';
+	};
+
 subtest factor_line => sub {
 	can_ok( $class, 'factor_line' ) or return;
 	my @table = (
@@ -163,7 +166,7 @@ subtest factor_line => sub {
 
 subtest 'Math::BigInt before 1.68' => sub {
 	# is_neg arrived in Math::BigInt 1.68; Perl 5.8.0 to 5.8.2 have older
-	no warnings 'redefine';
+	no warnings qw(once redefine);
 	local *Math::BigInt::is_neg = sub { die "no is_neg before 1.68\n" };
 	is f( 'factor_line', Math::BigInt->new( 12 ), 0 ), "12: 2 2 3\n",
 		'factor_line works without is_neg';
@@ -286,7 +289,8 @@ subtest run => sub {
 			( my $stderr = $r->{stderr} ) =~ s/\r\n/\n/g;
 			is $stdout,    $t->{stdout}, 'stdout';
 			is $stderr,    $t->{stderr}, 'stderr';
-			is $r->{exit}, $t->{exit},   'exit status';
+			is $r->{exit}, 0, 'exits 0';
+			is run_status( $t->{args}, $t->{stdin} ), $t->{exit}, "run returns FreeBSD's status";
 			};
 		}
 	};

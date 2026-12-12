@@ -1,13 +1,19 @@
 use 5.006;
 use strict;
 
-BEGIN {
-	*CORE::GLOBAL::exit = sub { 1 }
-	}
-
 use Test::More 0.95;
 
 my $class = 'PerlPowerTools::factor';
+
+# Run factor with ARGS and return what it prints.
+sub output_of {
+	my @args = @_;
+	open my $fh, '>', \ my $string;
+	no warnings 'redefine';
+	local *PerlPowerTools::factor::output_fh = sub { $fh };
+	$class->run( @args );
+	return $string;
+	}
 
 subtest setup => sub {
 	use lib qw(.);
@@ -15,19 +21,17 @@ subtest setup => sub {
 	can_ok( $class, 'run' );
 	};
 
-subtest with_filehandle => sub {
-	open my $fh, '>', \ my $string;
+subtest with_output_fh => sub {
 	my @numbers = qw( 137 138 );
-	$class->run( $fh, @numbers );
+	my $string = output_of( @numbers );
 	like( $string, qr/137: 137/, 'Factors 137 correctly' );
 	like( $string, qr/138: 2 3 23/, 'Factors 138 correctly' );
 	};
 
 subtest 'factor 899 (RT #98849)' => sub {
 	# https://rt.cpan.org/Ticket/Display.html?id=98849
-	open my $fh, '>', \ my $string;
 	my @numbers = qw( 899 );
-	$class->run( $fh, @numbers );
+	my $string = output_of( @numbers );
 	like( $string, qr/899: 29 31/, 'Factors 899 correctly' );
 	};
 
@@ -41,8 +45,7 @@ subtest 'first 1000 primes' => sub {
 		}
 
 	foreach my $number ( @numbers ) {
-		open my $fh, '>', \ my $string;
-		$class->run( $fh, $number );
+		my $string = output_of( $number );
 		chomp $string;
 		is( $string, "$number: $number", "Factors $number correctly" );
 		}
@@ -68,8 +71,7 @@ foreach my $row ( @tests ) {
 	my $regex = qr/$number: @$factors/;
 
 	subtest "factor $number" => sub {
-		open my $fh, '>', \ my $string;
-		$class->run( $fh, $number );
+		my $string = output_of( $number );
 		like( $string, $regex, "Factors $number correctly" );
 		};
 	}

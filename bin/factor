@@ -14,23 +14,14 @@ License: artistic2
 package PerlPowerTools::factor;
 
 use strict;
+use File::Basename qw(basename);
 $|++;
 
-# Use the GMP library for big numbers when Math::BigInt::GMP is there,
-# and the core pure-Perl backend otherwise. Old versions of Math::BigInt
-# don't have the "try" option, so check by hand.
-
-BEGIN {
-    my @lib = eval { require Math::BigInt::GMP; 1 } ? (lib => 'GMP') : ();
-    require Math::BigInt;
-    Math::BigInt->import(@lib);
-}
+use Math::BigInt try => 'GMP';
 
 my $VERSION = '2.000';
 
-# FreeBSD's errx() uses the program name, so messages say "factor".
-
-my $NAME = 'factor';
+my $PROGRAM_NAME = basename($0);
 
 # FreeBSD reads standard input with fgets() into a LINE_MAX (2048)
 # buffer, so a longer line arrives in pieces of at most 2047 bytes.
@@ -52,138 +43,45 @@ my @MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41);
 my @MR_EXTRA = (43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97);
 my $MR_LIMIT = Math::BigInt->new('3317044064679887385961981');
 
-# run if called directly, indirectly, directly par-packed, undirectly par-packed
-exit __PACKAGE__->run( \*STDOUT, @ARGV ) if !caller() || caller(0) =~ /^(PerlPowerTools::Packed|PAR)$/ || caller(1) eq 'PAR'; # modulino
-
-# Factor each operand, or each number on standard input, and print the
-# results to FH. Like FreeBSD factor, stop at the first error, or
-# quietly at a value of 0. Return the exit status.
+__PACKAGE__->run(@ARGV) unless caller;
 
 sub run {
-    my ($class, $fh, @args) = @_;
-    $fh = \*STDOUT unless defined $fh;
+    my ($class, @args) = @_;
 
     my ($hex, @operands) = eval { parse_options(\@args) };
     if (my $error = $@) {
-        print STDERR "$NAME: $error", "usage: $NAME [-h] [value ...]\n";
+        $class->error("$PROGRAM_NAME: $error", $class->usage_message);
         return 1;
     }
 
-    my $next = @operands ? sub { shift @operands } : stdin_reader(\*STDIN);
+    my $next = @operands ? sub { shift @operands } : $class->stdin_reader;
 
     while (defined(my $string = $next->())) {
         my $n = eval { parse_number($string) };
         if (my $error = $@) {
-            print STDERR "$NAME: $error";
+            $class->error("$PROGRAM_NAME: $error");
             return 1;
         }
 
         # Historical practice: 0 just exits.
         return 0 if $n->is_zero;
 
-        print {$fh} factor_line($n, $hex) or die "$NAME: print failed: $!\n";
+        $class->output(factor_line($n, $hex))
+            or die "$PROGRAM_NAME: print failed: $!\n";
     }
 
     return 0;
 }
 
-# Remove the options from ARGS the way BSD getopt("h") does, and return
-# the hex flag and the operands. Die with getopt's message for an
-# unknown option.
-
-sub parse_options {
-    my ($args) = @_;
-    my @args = @$args;
-    my $hex = 0;
-
-    while (@args and $args[0] =~ /\A-./s) {
-        my $arg = shift @args;
-        last if $arg eq '--';
-        foreach my $c (split //, substr($arg, 1)) {
-            die "illegal option -- $c\n" unless $c eq 'h';
-            $hex = 1;
-        }
-    }
-
-    return ($hex, @args);
+sub big_hex {
+    my ($n) = @_;
+    (my $hex = $n->as_hex) =~ s/\A(-?)0x/$1/;
+    return uc $hex;
 }
 
-# Return a sub that returns the next number string from FH, or undef at
-# end of file. Like FreeBSD, skip leading blanks and blank lines, and
-# keep the newline, which can show up in an error message.
+sub error  { my $class = shift; print {$class->error_fh}  @_ }
 
-sub stdin_reader {
-    my ($in) = @_;
-    binmode $in;
-    my @pending;
-
-    return sub {
-        while (1) {
-            unless (@pending) {
-                defined(my $line = readline $in) or return;
-                @pending = stdin_pieces($line);
-            }
-            my $piece = shift @pending;
-            $piece =~ s/\A[ \t]+//;
-            next if $piece eq '' or $piece =~ /\A\n/;
-            return $piece;
-        }
-    };
-}
-
-# Split LINE into the pieces that FreeBSD's fgets() would read.
-
-sub stdin_pieces {
-    my ($line) = @_;
-    return unpack "(a$PIECE_MAX)*", $line;
-}
-
-# True if STRING's leading run of hex digits has a letter in it, as in
-# FreeBSD's is_hex_str().
-
-sub is_hex_str {
-    my ($string) = @_;
-    my ($run) = $string =~ /\A([0-9a-fA-F]*)/;
-    return $run =~ /[a-fA-F]/ ? 1 : 0;
-}
-
-# Return the number at the start of STRING in RADIX (10 or 16) as a
-# Math::BigInt, or undef if there are no digits. Like OpenSSL's
-# BN_dec2bn() and BN_hex2bn(), allow a leading minus sign and ignore
-# anything after the digits.
-
-sub leading_number {
-    my ($string, $radix) = @_;
-    my $digit = $radix == 16 ? qr/[0-9a-fA-F]/ : qr/[0-9]/;
-
-    my ($sign, $digits) = $string =~ /\A(-?)($digit+)/ or return undef;
-
-    my $n = Math::BigInt->new($radix == 16 ? "0x$digits" : $digits);
-    $n->bneg if $sign;
-    return $n;
-}
-
-# Turn STRING into a Math::BigInt as FreeBSD's convert_str2bn() does,
-# or die with its message.
-
-sub parse_number {
-    my ($p) = @_;
-
-    $p =~ s/\A\+//;
-    die "negative numbers aren't permitted.\n" if $p =~ /\A-/;
-
-    my $n;
-    if ($p =~ s/\A0//) {
-        $n = leading_number($p, 16) if $p =~ s/\A[xX]//;
-    } else {
-        $n = leading_number($p, is_hex_str($p) ? 16 : 10);
-    }
-
-    die "$p: illegal numeric format.\n" unless defined $n;
-    return $n;
-}
-
-# Return the output line for N, a Math::BigInt, with its newline.
+sub error_fh  { \*STDERR }
 
 sub factor_line {
     my ($n, $hex) = @_;
@@ -229,55 +127,28 @@ sub factor_line {
     return "$line\n";
 }
 
-# Return the primes up to 65537, sieving them the first time.
-
-sub table_primes {
-    return @TABLE if @TABLE;
-
-    my $composite = '';
-    foreach my $i (2 .. $TABLE_MAX) {
-        next if vec($composite, $i, 1);
-        push @TABLE, $i;
-        for (my $j = $i * $i; $j <= $TABLE_MAX; $j += $i) {
-            vec($composite, $j, 1) = 1;
-        }
-    }
-
-    return @TABLE;
+sub format_big {
+    my ($n, $hex) = @_;
+    return $hex ? ' 0x' . big_hex($n) : " $n";
 }
-
-# N, a Math::BigInt, the way OpenSSL's BN_print_fp() shows it: in
-# uppercase hex without leading zeros or a 0x, after any minus sign.
-
-sub big_hex {
-    my ($n) = @_;
-    (my $hex = $n->as_hex) =~ s/\A(-?)0x/$1/;
-    return uc $hex;
-}
-
-# The number at the start of an output line.
 
 sub format_header {
     my ($n, $hex) = @_;
     return $hex ? '0x' . big_hex($n) : "$n";
 }
 
-# A factor from the prime table, printed with " %lu" or " 0x%lx".
-
 sub format_small {
     my ($p, $hex) = @_;
     return $hex ? sprintf(' 0x%x', $p) : " $p";
 }
 
-# A factor larger than the table, printed by OpenSSL.
+sub input_fh  { \*STDIN }
 
-sub format_big {
-    my ($n, $hex) = @_;
-    return $hex ? ' 0x' . big_hex($n) : " $n";
+sub is_hex_str {
+    my ($string) = @_;
+    my ($run) = $string =~ /\A([0-9a-fA-F]*)/;
+    return $run =~ /[a-fA-F]/ ? 1 : 0;
 }
-
-# True if N, a Math::BigInt, is prime, by the Miller-Rabin test with
-# @MR_BASES, plus @MR_EXTRA at or above $MR_LIMIT.
 
 sub is_probable_prime {
     my ($n) = @_;
@@ -287,8 +158,6 @@ sub is_probable_prime {
         return 1 if $n == $p;
         return 0 if ($n % $p)->is_zero;
     }
-
-    # Write n - 1 as d * 2**s with d odd.
 
     my $n_minus_1 = $n->copy->bdec;
     my $d = $n_minus_1->copy;
@@ -313,11 +182,54 @@ sub is_probable_prime {
     return 1;
 }
 
-# The prime factors of N, a Math::BigInt, in the order that FreeBSD's
-# pollard_pminus1() finds them. That's not always ascending, so this
-# follows FreeBSD's code step for step: for bases 2, 3, ..., raise the
-# base to the 2nd, 3rd, 4th, ... power modulo N, and look for a
-# factor in gcd(base - 1, N).
+sub leading_number {
+    my ($string, $radix) = @_;
+    my $digit = $radix == 16 ? qr/[0-9a-fA-F]/ : qr/[0-9]/;
+
+    my ($sign, $digits) = $string =~ /\A(-?)($digit+)/ or return undef;
+
+    my $n = Math::BigInt->new($radix == 16 ? "0x$digits" : $digits);
+    $n->bneg if $sign;
+    return $n;
+}
+
+sub output { my $class = shift; print {$class->output_fh} @_ }
+
+sub output_fh { \*STDOUT }
+
+sub parse_number {
+    my ($p) = @_;
+
+    $p =~ s/\A\+//;
+    die "negative numbers aren't permitted.\n" if $p =~ /\A-/;
+
+    my $n;
+    if ($p =~ s/\A0//) {
+        $n = leading_number($p, 16) if $p =~ s/\A[xX]//;
+    } else {
+        $n = leading_number($p, is_hex_str($p) ? 16 : 10);
+    }
+
+    die "$p: illegal numeric format.\n" unless defined $n;
+    return $n;
+}
+
+sub parse_options {
+    my ($args) = @_;
+    my @args = @$args;
+    my $hex = 0;
+
+    while (@args and $args[0] =~ /\A-./s) {
+        my $arg = shift @args;
+        last if $arg eq '--';
+        foreach my $c (split //, substr($arg, 1)) {
+            die "illegal option -- $c\n" unless $c eq 'h';
+            $hex = 1;
+        }
+    }
+
+    return ($hex, @args);
+}
 
 sub pollard_pminus1 {
     my ($val) = @_;
@@ -350,6 +262,48 @@ sub pollard_pminus1 {
         }
     }
 }
+
+sub stdin_pieces {
+    my ($line) = @_;
+    return unpack "(a$PIECE_MAX)*", $line;
+}
+
+sub stdin_reader {
+    my ($class) = @_;
+    my $in = $class->input_fh;
+    binmode $in;
+    my @pending;
+
+    return sub {
+        while (1) {
+            unless (@pending) {
+                defined(my $line = readline $in) or return;
+                @pending = stdin_pieces($line);
+            }
+            my $piece = shift @pending;
+            $piece =~ s/\A[ \t]+//;
+            next if $piece eq '' or $piece =~ /\A\n/;
+            return $piece;
+        }
+    };
+}
+
+sub table_primes {
+    return @TABLE if @TABLE;
+
+    my $composite = '';
+    foreach my $i (2 .. $TABLE_MAX) {
+        next if vec($composite, $i, 1);
+        push @TABLE, $i;
+        for (my $j = $i * $i; $j <= $TABLE_MAX; $j += $i) {
+            vec($composite, $j, 1) = 1;
+        }
+    }
+
+    return @TABLE;
+}
+
+sub usage_message { "usage: $PROGRAM_NAME [-h] [value ...]\n" }
 
 1;
 
@@ -435,9 +389,12 @@ uppercase letters, and smaller factors use lowercase letters:
 
 =head1 EXIT STATUS
 
-I<factor> exits with 0 when it has factored every number, or when it
-reads a value of 0. It exits with 1 at the first error, without
-factoring the numbers after it.
+I<factor> always exits with 0, even after an error, while FreeBSD's
+I<factor> exits with 1 at the first error. To catch an error, look
+for a message on standard error.
+
+Like FreeBSD's, it stops at the first error without factoring the
+numbers after it, and stops quietly at a value of 0.
 
 =head1 DIAGNOSTICS
 
