@@ -37,6 +37,9 @@ use constant QNICHOST_TAIL => '.whois-servers.net';
 use constant ANICHOST  => 'whois.arin.net';
 use constant DENICHOST => 'whois.denic.de';
 use constant DKNICHOST => 'whois.dk-hostmaster.dk';
+use constant FNICHOST  => 'whois.afrinic.net';
+use constant LNICHOST  => 'whois.lacnic.net';
+use constant PNICHOST  => 'whois.apnic.net';
 use constant RNICHOST  => 'whois.ripe.net';
 use constant VNICHOST  => 'whois.verisign-grs.com';
 
@@ -77,6 +80,17 @@ our @REFERRAL_PREFIXES = (
 	'ReferralServer:  rwhois://',            # ARIN
 	'descr:          region. Please query',  # AfriNIC
 	);
+
+# Lines that mean "ask ARIN", from actually_arin[] in whois.c. Only a
+# bare LF ending counts.
+our @ACTUALLY_ARIN = (
+	"netname:        ERX-NETBLOCK\n",                        # APNIC
+	"netname:        NON-RIPE-NCC-MANAGED-ADDRESS-BLOCK\n",  # RIPE
+	);
+
+# The regional registries, in the order whois tries them when a
+# referral goes back to one it already asked, from try_rir[] in whois.c
+our @RIRS = ( ANICHOST, RNICHOST, PNICHOST, FNICHOST, LNICHOST );
 
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
@@ -122,6 +136,9 @@ sub _run {
 
 	# whois stops at the first error, so a failed name stops the rest
 	foreach my $name ( @names ) {
+		# the RIRs asked so far, which starts over for each name
+		$self->{rirs_asked} = {};
+
 		my $host = $self->server_for($name);
 		die $self->_error( EX_SOFTWARE, 'no default whois server' )
 			unless defined $host;
@@ -194,6 +211,8 @@ sub whois {
 
 		if( $self->{recurse} and ! defined $next_host ) {
 			( $next_host, $next_port ) = $self->find_referral($line);
+			( $next_host, $next_port ) = ( ANICHOST, $self->{port} )
+				if $self->is_actually_arin($line);
 			}
 
 		if( ! $spam and $self->is_last_update($line) ) {
@@ -238,10 +257,40 @@ sub find_referral {
 	return;
 	}
 
-# Where to go after asking HOST: the referral, if any, unless it's
-# HOST again, ignoring case and the port.
+# whois.c checks with strncmp( LINE, PATTERN, length LINE ), so LINE
+# has to be the start of one of the patterns. A line with a newline
+# has to be all of it, and a CRLF line can't match.
+sub is_actually_arin {
+	my( $self, $line ) = @_;
+	foreach my $pattern ( @ACTUALLY_ARIN ) {
+		return 1 if length $line and index( $pattern, $line ) == 0;
+		}
+	return 0;
+	}
+
+# Where to go after asking HOST: the referral, if any. This remembers
+# when HOST is an RIR. A referral to an RIR already asked goes to the
+# first RIR not asked yet, with the -p port, instead. A referral to
+# HOST itself, ignoring case and the port, goes nowhere. All of these
+# compare hostnames ignoring case, as whois.c does.
 sub next_server {
 	my( $self, $host, $next_host, $next_port ) = @_;
+	my $asked = $self->{rirs_asked} ||= {};
+
+	my $replace = 0;
+	foreach my $rir ( @RIRS ) {
+		$asked->{$rir} = 1 if lc $rir eq lc $host;
+		if( $asked->{$rir} and defined $next_host and lc $rir eq lc $next_host ) {
+			( $next_host, $next_port ) = ();
+			$replace = 1;
+			}
+		}
+
+	if( $replace ) {
+		my( $rir ) = grep { ! $asked->{$_} } @RIRS;
+		( $next_host, $next_port ) = ( $rir, $self->{port} ) if defined $rir;
+		}
+
 	return unless defined $next_host;
 	return if lc $next_host eq lc $host;
 	return( $next_host, $next_port );
