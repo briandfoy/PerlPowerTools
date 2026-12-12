@@ -161,6 +161,14 @@ subtest factor_line => sub {
 		}
 	};
 
+subtest 'Math::BigInt before 1.68' => sub {
+	# is_neg arrived in Math::BigInt 1.68; Perl 5.8.0 to 5.8.2 have older
+	no warnings 'redefine';
+	local *Math::BigInt::is_neg = sub { die "no is_neg before 1.68\n" };
+	is f( 'factor_line', Math::BigInt->new( 12 ), 0 ), "12: 2 2 3\n",
+		'factor_line works without is_neg';
+	};
+
 subtest backend => sub {
 	my $have_gmp = eval { require Math::BigInt::GMP; 1 };
 	is( Math::BigInt->config()->{lib},

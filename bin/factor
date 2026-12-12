@@ -195,7 +195,7 @@ sub factor_line {
     # FreeBSD's BN_mod_word() ignores the sign, so a negative value
     # (only possible as 0x-N) factors like its absolute value.
 
-    my $negative = $n->is_neg;
+    my $negative = $n->is_negative;
     my $r = $n->copy->babs;
 
     # FreeBSD tries every table prime, but stopping once p*p > r prints
