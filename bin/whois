@@ -4,87 +4,706 @@
 
 Name: whois
 Description: internet domain name and network number directory service
-Author: Yiorgos Adamopoulos, adamo@ieee.org
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-# Sample whois(1) client for PPT.
-#
-# Yiorgos Adamopoulos, adamo@ieee.org, Mon Mar 22 15:28:05 EET 1999
-#                                      Mon Mar 22 16:24:23 EET 1999
-#
-# The command line switches are taken from the FreeBSD whois(1) page
-# Added a -6 switch for 6BONE (whois.6bone.net)
-# Added a -g switch for .gov (whois.nic.gov)
-
 use strict;
+use warnings;
 
-use Getopt::Std qw(getopts);
-use IO::Socket;
+WHOIS: {
+package PerlPowerTools::whois;
 
-use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;
+our $VERSION = '0.001';
 
-my (%opt, $host);
-getopts('6adprgh:', \%opt) or usage();
-usage() unless @ARGV;
+use constant EX_SUCCESS  => 0;
+use constant EX_USAGE    => 64;
+use constant EX_NOHOST   => 68;
+use constant EX_SOFTWARE => 70;
+use constant EX_OSERR    => 71;
 
-set_host('whois.arin.net')     if $opt{'a'};
-set_host('whois.nic.mil')      if $opt{'d'};
-set_host('whois.apnic.net')    if $opt{'p'};
-set_host('whois.ripe.net')     if $opt{'r'};
-set_host('whois.nic.gov')      if $opt{'g'};
-set_host('whois.6bone.net')    if $opt{'6'};
-set_host($opt{'h'})            if $opt{'h'};
-set_host('whois.internic.net') unless defined $host;
+# FreeBSD connects to the "whois" service. If the services file
+# doesn't have it, use its port.
+use constant DEFAULT_PORT        => 'whois';
+use constant DEFAULT_PORT_NUMBER => 43;
 
-$| = 1;
+# -c TLD picks TLD.whois-servers.net
+use constant QNICHOST_TAIL => '.whois-servers.net';
 
-foreach my $domain (@ARGV) {
-    whois($domain);
-}
-exit EX_SUCCESS;
+# Servers that get special treatment
+use constant ANICHOST  => 'whois.arin.net';
+use constant DENICHOST => 'whois.denic.de';
+use constant DKNICHOST => 'whois.dk-hostmaster.dk';
+use constant FNICHOST  => 'whois.afrinic.net';
+use constant LNICHOST  => 'whois.lacnic.net';
+use constant PNICHOST  => 'whois.apnic.net';
+use constant RNICHOST  => 'whois.ripe.net';
+use constant VNICHOST  => 'whois.verisign-grs.com';
 
+# The notice that ends many answers, before the legal text
+use constant CHOPSPAM => '>>> Last update of WHOIS database:';
+
+# The option letters that pick a server, and the servers they pick
+our %OPTION_HOST = (
+	a => 'whois.arin.net',      A => 'whois.apnic.net',
+	b => 'whois.abuse.net',     f => 'whois.afrinic.net',
+	g => 'whois.nic.gov',       i => 'whois.internic.net',
+	I => 'whois.iana.org',      k => 'whois.krnic.net',
+	l => 'whois.lacnic.net',    m => 'whois.ra.net',
+	P => 'whois.peeringdb.com', r => 'whois.ripe.net',
+	);
+
+# The default server for a name, from whoiswhere[] in whois.c: the
+# first suffix that ends the name wins, ignoring case, but only if the
+# name is longer than the suffix. Nominet doesn't refer to JANET, so
+# .ac.uk and .gov.uk names go there first.
+our @WHOISWHERE = (
+	[ '-ARIN',   'whois.arin.net'        ],
+	[ '-NICAT',  'at' . QNICHOST_TAIL    ],
+	[ '-NORID',  'no' . QNICHOST_TAIL    ],
+	[ '-RIPE',   'whois.ripe.net'        ],
+	[ '.ac.uk',  'ac.uk' . QNICHOST_TAIL ],
+	[ '.gov.uk', 'ac.uk' . QNICHOST_TAIL ],
+	[ '',        'whois.iana.org'        ],
+	);
+
+# The starts of lines that refer to another server, from
+# whois_referral[] in whois.c. Only the first one that matches counts.
+our @REFERRAL_PREFIXES = (
+	'whois:',                                # IANA
+	'Whois Server:',                         # Verisign and more
+	'Registrar WHOIS Server:',               # registrars
+	'ReferralServer:  whois://',             # ARIN
+	'ReferralServer:  rwhois://',            # ARIN
+	'descr:          region. Please query',  # AfriNIC
+	);
+
+# Lines that mean "ask ARIN", from actually_arin[] in whois.c. Only a
+# bare LF ending counts.
+our @ACTUALLY_ARIN = (
+	"netname:        ERX-NETBLOCK\n",                        # APNIC
+	"netname:        NON-RIPE-NCC-MANAGED-ADDRESS-BLOCK\n",  # RIPE
+	);
+
+# The regional registries, in the order whois tries them when a
+# referral goes back to one it already asked, from try_rir[] in whois.c
+our @RIRS = ( ANICHOST, RNICHOST, PNICHOST, FNICHOST, LNICHOST );
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $self->_as_error($@);
+	$self->error( 'whois: ', $error->message, "\n" );
+	return $error->status;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless { %args }, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $options, @names ) = $self->process_arguments(@args);
+	return $self->usage unless $options and @names;
+	$self->{options} = $options;
+
+	# print the server's CRLF as it is, even on Windows
+	binmode $self->output_fh;
+
+	my $port = defined $options->{port} ? $options->{port} : DEFAULT_PORT;
+	$self->{port} = $port;
+
+	# Follow referrals only when nothing chose a server and there's no
+	# -Q, or with -R, which wins over -Q. A server from the environment
+	# counts as chosen.
+	my $chosen = grep { defined } $options->{country}, $options->{host},
+		@ENV{ qw(WHOIS_SERVER RA_SERVER) };
+	$self->{recurse} = ( $options->{R} or ( ! $chosen and ! $options->{Q} ) ) ? 1 : 0;
+
+	# whois stops at the first error, so a failed name stops the rest
+	foreach my $name ( @names ) {
+		# the RIRs asked so far, which starts over for each name
+		$self->{rirs_asked} = {};
+
+		my $host = $self->server_for($name);
+		die $self->_error( EX_SOFTWARE, 'no default whois server' )
+			unless defined $host;
+		$self->whois( $name, $host, $port );
+		}
+
+	return EX_SUCCESS;
+	}
+
+# The server for NAME: -c, then an option that picks a server, then
+# WHOIS_SERVER, then RA_SERVER, then the default for NAME, if any.
+sub server_for {
+	my( $self, $name ) = @_;
+	my $options = $self->{options} || {};
+
+	return $options->{country} . QNICHOST_TAIL if defined $options->{country};
+	return $options->{host}    if defined $options->{host};
+	return $ENV{WHOIS_SERVER}  if defined $ENV{WHOIS_SERVER};
+	return $ENV{RA_SERVER}     if defined $ENV{RA_SERVER};
+	return $self->choose_server($name);
+	}
+
+# The default server for NAME, or nothing.
+sub choose_server {
+	my( $self, $name ) = @_;
+
+	foreach my $row ( @WHOISWHERE ) {
+		my( $suffix, $server ) = @$row;
+		next unless length $name > length $suffix;
+		my $end = substr $name, length($name) - length($suffix);
+		return $server if lc $end eq lc $suffix;
+		}
+
+	return;
+	}
+
+# One lookup: send QUERY to HOST and print the answer, each line as it
+# came, CR and all. Unless -S is on, Nominet's "-- " line ends the
+# answer, and so does the "Last update" notice, after a newline. ARIN
+# and RIPE answers lose the comments before the first other line, and
+# the next comment ends them. With referrals on, the first printed
+# line that refers to another server sends the same query there next.
 sub whois {
-    my $domain = shift;
-    if (length($domain) == 0 || $domain !~ m/\S/) {
-        warn "empty domain name\n";
-        exit EX_FAILURE;
-    }
-    my $sock = IO::Socket::INET->new(
-        PeerAddr => $host,
-        PeerPort => 43,
-        Proto => 'tcp',
-    );
-    unless ($sock) {
-        warn "$host: $IO::Socket::errstr\n";
-        exit EX_FAILURE;
-    }
-    print {$sock} "$domain\r\n";
-    while (my $line = <$sock>) {
-        print $line;
-    }
-    close $sock;
-}
+	my( $self, $query, $host, $port ) = @_;
+
+	my( $fh, $canonical ) = $self->open_connection( $host, $port );
+	print {$fh} $self->query_line( $query, $host, $canonical );
+
+	my $spam = $self->{options}{S};
+
+	# 2 skips comments, 1 stops at the next one, 0 does neither
+	my $comment = ( ! $spam and ( lc $host eq ANICHOST or lc $host eq RNICHOST ) ) ? 2 : 0;
+
+	my( $next_host, $next_port );
+
+	local $/ = "\n";
+	while( defined( my $line = readline $fh ) ) {
+		last if ! $spam and $self->is_nominet_end($line);
+
+		if( $comment == 1 ) {
+			last if $line =~ m/\A#/;
+			}
+		elsif( $comment == 2 ) {
+			# whois.c's strchr("#%\r\n", buf[0]) matches a NUL too
+			next if $line =~ m/\A[#%\r\n\0]/;
+			$comment = 1;
+			}
+
+		$self->output($line);
+
+		if( $self->{recurse} and ! defined $next_host ) {
+			( $next_host, $next_port ) = $self->find_referral($line);
+			( $next_host, $next_port ) = ( ANICHOST, $self->{port} )
+				if $self->is_actually_arin($line);
+			}
+
+		if( ! $spam and $self->is_last_update($line) ) {
+			$self->output("\n");
+			last;
+			}
+		}
+	close $fh;
+
+	( $next_host, $next_port ) = $self->next_server( $host, $next_host, $next_port );
+	return unless defined $next_host;
+
+	$self->output( "# $next_host\n\n" );
+	$self->whois( $query, $next_host, $next_port );
+
+	return;
+	}
+
+# The (HOST, PORT) that LINE refers to, or nothing. After any spaces,
+# the line starts with one of the prefixes, ignoring case, then any
+# spaces and the host. A colon after the host and 1 to 5 digits is
+# the port, but anything else after a colon means no referral. Without
+# a port, the referral uses the -p port or the default, not the
+# current one.
+sub find_referral {
+	my( $self, $line ) = @_;
+
+	( my $rest = $line ) =~ s/\A +//;
+	foreach my $prefix ( @REFERRAL_PREFIXES ) {
+		next unless lc substr( $rest, 0, length $prefix ) eq lc $prefix;
+
+		$rest = substr $rest, length $prefix;
+		$rest =~ s/\A +//;
+		return unless $rest =~ m/\A([A-Za-z0-9.\-]+)(:?)([0-9]*)/;
+		my( $host, $colon, $digits ) = ( $1, $2, $3 );
+
+		return( $host, $self->{port} ) unless length $colon;
+		return( $host, $digits ) if length $digits >= 1 and length $digits <= 5;
+		return;
+		}
+
+	return;
+	}
+
+# whois.c checks with strncmp( LINE, PATTERN, length LINE ), so LINE
+# has to be the start of one of the patterns. A line with a newline
+# has to be all of it, and a CRLF line can't match.
+sub is_actually_arin {
+	my( $self, $line ) = @_;
+	foreach my $pattern ( @ACTUALLY_ARIN ) {
+		return 1 if length $line and index( $pattern, $line ) == 0;
+		}
+	return 0;
+	}
+
+# Where to go after asking HOST: the referral, if any. This remembers
+# when HOST is an RIR. A referral to an RIR already asked goes to the
+# first RIR not asked yet, with the -p port, instead. A referral to
+# HOST itself, ignoring case and the port, goes nowhere. All of these
+# compare hostnames ignoring case, as whois.c does.
+sub next_server {
+	my( $self, $host, $next_host, $next_port ) = @_;
+	my $asked = $self->{rirs_asked} ||= {};
+
+	my $replace = 0;
+	foreach my $rir ( @RIRS ) {
+		$asked->{$rir} = 1 if lc $rir eq lc $host;
+		if( $asked->{$rir} and defined $next_host and lc $rir eq lc $next_host ) {
+			( $next_host, $next_port ) = ();
+			$replace = 1;
+			}
+		}
+
+	if( $replace ) {
+		my( $rir ) = grep { ! $asked->{$_} } @RIRS;
+		( $next_host, $next_port ) = ( $rir, $self->{port} ) if defined $rir;
+		}
+
+	return unless defined $next_host;
+	return if lc $next_host eq lc $host;
+	return( $next_host, $next_port );
+	}
+
+sub is_nominet_end {
+	my( $self, $line ) = @_;
+	return $line eq "-- \r\n";
+	}
+
+# A line of at least as many bytes as CHOPSPAM that starts with it, or
+# with what comes after its ">>> ", ignoring case.
+sub is_last_update {
+	my( $self, $line ) = @_;
+	return 0 if length $line < length CHOPSPAM;
+	my $start = lc substr $line, 0, length CHOPSPAM;
+	my $short = lc substr CHOPSPAM, 4;
+	return( $start eq lc CHOPSPAM or substr( $start, 0, length $short ) eq $short );
+	}
+
+# The line to send to HOST for QUERY. Unless -S is on, some servers
+# get more than the query, checked in the same order as whois.c. Most
+# compare HOST, ignoring case, but Verisign is by the canonical name,
+# so com.whois-servers.net gets it too.
+sub query_line {
+	my( $self, $query, $host, $canonical ) = @_;
+	my $line = $query;
+	my $is = sub { lc $host eq lc $_[0] };
+
+	if( $self->{options}{S} ) {
+		}
+	elsif( $is->(DENICHOST) or $is->( 'de' . QNICHOST_TAIL ) ) {
+		my $ace = $query =~ m/[^\x00-\x7f]/ ? '' : ',ace';
+		$line = "-T dn$ace $query";
+		}
+	elsif( $is->(DKNICHOST) or $is->( 'dk' . QNICHOST_TAIL ) ) {
+		$line = "--show-handles $query";
+		}
+	elsif( index( $query, ' ' ) >= 0 ) {
+		}
+	elsif( $is->(ANICHOST) ) {
+		$line = $query =~ m/\AAS([0-9]*)\z/i ? "+ a $1" : "+ $query";
+		}
+	elsif( defined $canonical and lc $canonical eq VNICHOST ) {
+		$line = "domain $query";
+		}
+
+	return "$line\r\n";
+	}
+
+# Resolve HOST and PORT and connect to the first address that takes
+# the connection. This returns the socket and HOST's canonical name.
+# Like FreeBSD, a name that doesn't resolve is EX_NOHOST, with the
+# text of FreeBSD's gai_strerror, and a failed connection is always
+# EX_OSERR with ETIMEDOUT, even when it was refused.
+sub open_connection {
+	my( $self, $host, $port ) = @_;
+
+	my $number = $self->port_number($port);
+	die $self->_error( EX_NOHOST, "$host: Service was not recognized for socket type" )
+		unless defined $number;
+
+	my( $socket, $canonical ) = $self->_has_ip
+		? $self->_connect_ip( $host, $number )
+		: $self->_connect_inet( $host, $number );
+
+	unless( $socket ) {
+		require Errno;
+		my $text = do { local $! = Errno::ETIMEDOUT(); "$!" };
+		die $self->_error( EX_OSERR, "connect(): $text" );
+		}
+
+	binmode $socket;
+	return( $socket, $canonical );
+	}
+
+# IO::Socket::IP, which can use IPv6, is core since v5.20. Older
+# perls use IO::Socket::INET, which is IPv4 only.
+sub _has_ip {
+	return eval {
+		require IO::Socket::IP;
+		require Socket;
+		Socket->can('getaddrinfo');
+		} ? 1 : 0;
+	}
+
+sub _connect_ip {
+	my( $self, $host, $number ) = @_;
+
+	my( $error, @addresses ) = Socket::getaddrinfo( $host, $number, {
+		socktype => Socket::SOCK_STREAM(),
+		flags    => Socket::AI_CANONNAME(),
+		} );
+	die $self->_error( EX_NOHOST, "$host: Name does not resolve" )
+		if $error or ! @addresses;
+
+	# some getaddrinfos have no canonical name for a numeric host,
+	# but FreeBSD's uses the numeric string
+	my $canonical = defined $addresses[0]{canonname} ? $addresses[0]{canonname} : $host;
+
+	my $socket = IO::Socket::IP->new( PeerAddrInfo => \@addresses );
+	return( $socket, $canonical );
+	}
+
+sub _connect_inet {
+	my( $self, $host, $number ) = @_;
+	require IO::Socket::INET;
+
+	my( $name, undef, undef, undef, @addresses ) = gethostbyname $host;
+	die $self->_error( EX_NOHOST, "$host: Name does not resolve" )
+		unless @addresses;
+
+	foreach my $address ( @addresses ) {
+		my $socket = IO::Socket::INET->new(
+			PeerAddr => Socket::inet_ntoa($address),
+			PeerPort => $number,
+			Proto    => 'tcp',
+			) or next;
+		return( $socket, defined $name ? $name : $host );
+		}
+
+	return;
+	}
+
+# PORT is a number or a service name. This returns the number, or
+# nothing if it isn't a port.
+sub port_number {
+	my( $self, $port ) = @_;
+
+	if( $port =~ m/\A[0-9]+\z/ ) {
+		return( ( length $port <= 5 and $port <= 65535 ) ? $port + 0 : () );
+		}
+
+	my $number = getservbyname( $port, 'tcp' );
+	return $number if defined $number;
+	return DEFAULT_PORT_NUMBER if $port eq DEFAULT_PORT;
+	return;
+	}
+
+# Getopt::Std stops at the first argument that isn't an option, as
+# BSD getopt does. Every option that picks a server sets the same
+# thing, so the last one wins, but -c is separate, and -c with any of
+# them is a usage error, whatever the order. This returns nothing for
+# a usage error, and otherwise the options and the names.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	require Getopt::Std;
+	tie my %seen, 'PerlPowerTools::whois::OptionOrder';
+	local @ARGV = @args;
+	my $ok    = Getopt::Std::getopts( 'aAbc:fgh:iIklmp:PQrRS', \%seen );
+	my @order = ( tied %seen )->order;
+	my @names = @ARGV;
+	untie %seen;
+	return unless $ok;
+
+	my %options;
+	foreach my $option ( @order ) {
+		my( $letter, $value ) = @$option;
+		if( exists $OPTION_HOST{$letter} ) { $options{host}    = $OPTION_HOST{$letter} }
+		elsif( $letter eq 'h' )            { $options{host}    = $value }
+		elsif( $letter eq 'c' )            { $options{country} = $value }
+		elsif( $letter eq 'p' )            { $options{port}    = $value }
+		elsif( $letter =~ m/\A[QRS]\z/ )   { $options{$letter} = 1 }
+		# Getopt::Std takes "-:" as an option, since ':' is in its spec
+		else                               { return }
+		}
+
+	return if defined $options{country} and defined $options{host};
+
+	return( \%options, @names );
+	}
+
+sub output_fh { \*STDOUT }
+sub error_fh  { \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
 
 sub usage {
-    warn "usage: whois [-6adprg] [-h host] domain...\n";
-    exit EX_FAILURE;
+	my( $self ) = @_;
+	$self->error( "usage: whois [-aAbfgiIklmPQrRS] [-c country-code | -h hostname] [-p port] name ...\n" );
+	return EX_USAGE;
+	}
+
+sub _error {
+	my( $self, $status, $message ) = @_;
+	return PerlPowerTools::whois::Error->new( status => $status, message => $message );
+	}
+
+# Anything that isn't one of our errors is a bug in this program.
+# Report it rather than let it escape from run.
+sub _as_error {
+	my( $self, $error ) = @_;
+	return $error if ref $error and eval { $error->isa('PerlPowerTools::whois::Error') };
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	return $self->_error( EX_SOFTWARE, "internal error: $error" );
+	}
 }
 
-sub set_host {
-    if (defined $host) {
-        warn "ambiguous host specification\n";
-        exit EX_FAILURE;
-    }
-    $host = shift;
+ERROR: {
+package PerlPowerTools::whois::Error;
+
+sub new {
+	my( $class, %args ) = @_;
+	return bless { %args }, $class;
+	}
+
+sub status  { $_[0]{status} }
+sub message { $_[0]{message} }
 }
+
+ORDER: {
+# Getopt::Std puts the options in a hash, which loses their order, so
+# process_arguments gives it one of these, which remembers each
+# option and its value in the order they came.
+package PerlPowerTools::whois::OptionOrder;
+# The program runs before this block does, so set @ISA at compile time
+use Tie::Hash ();
+BEGIN { our @ISA = ( 'Tie::ExtraHash' ) }
+
+sub TIEHASH { bless [ {}, [] ], $_[0] }
+
+sub STORE {
+	my( $self, $key, $value ) = @_;
+	push @{ $self->[1] }, [ $key, $value ];
+	$self->[0]{$key} = $value;
+	}
+
+sub order { @{ $_[0][1] } }
+}
+
+1;
+
+__END__
+
+=pod
 
 =encoding utf8
 
 =head1 NAME
 
-whois - Internet domain name and network number directory service
+whois - internet domain name and network number directory service
+
+=head1 SYNOPSIS
+
+	whois [-aAbfgiIklmPQrRS] [-c TLD | -h host] [-p port] [--] name ...
+
+=head1 DESCRIPTION
+
+B<whois> looks up records in the databases that domain registries,
+registrars, and network registries keep, and prints what the server
+says. This program acts like the whois in current FreeBSD.
+
+Without an option that picks a server, it starts with the Internet
+Assigned Numbers Authority (IANA), F<whois.iana.org>, and follows the
+referrals in each answer to the server that has the record. A few
+kinds of names go elsewhere first: names that end in C<-ARIN>,
+C<-NICAT>, C<-NORID>, or C<-RIPE> go to that registry, and names
+that end in F<.ac.uk> or F<.gov.uk> go to F<ac.uk.whois-servers.net>.
+
+=head1 OPTIONS
+
+=over 4
+
+=item * -a
+
+Use the American Registry for Internet Numbers (ARIN), F<whois.arin.net>.
+
+=item * -A
+
+Use the Asia/Pacific Network Information Centre (APNIC), F<whois.apnic.net>.
+
+=item * -b
+
+Use the Network Abuse Clearinghouse, F<whois.abuse.net>.
+
+=item * -c TLD
+
+Use the country-code server for TLD, F<TLD.whois-servers.net>. This
+can't go with any option that picks a server.
+
+=item * -f
+
+Use the African Network Information Centre (AfriNIC), F<whois.afrinic.net>.
+
+=item * -g
+
+Use the US non-military government server, F<whois.nic.gov>.
+
+=item * -h HOST
+
+Use HOST, a hostname or an IP address.
+
+=item * -i
+
+Use the Network Solutions Registry for Internet Numbers, F<whois.internic.net>.
+
+=item * -I
+
+Use the Internet Assigned Numbers Authority (IANA), F<whois.iana.org>.
+
+=item * -k
+
+Use the National Internet Development Agency of Korea (KRNIC), F<whois.krnic.net>.
+
+=item * -l
+
+Use the Latin American and Caribbean IP address Regional Registry
+(LACNIC), F<whois.lacnic.net>.
+
+=item * -m
+
+Use the Route Arbiter Database (RADB), F<whois.ra.net>.
+
+=item * -p PORT
+
+Connect to PORT, a number or a service name, instead of the whois
+port, 43.
+
+=item * -P
+
+Use PeeringDB, F<whois.peeringdb.com>.
+
+=item * -Q
+
+Don't follow referrals.
+
+=item * -r
+
+Use the Réseaux IP Européens (RIPE) server, F<whois.ripe.net>.
+
+=item * -R
+
+Follow referrals, even with an option or environment variable that
+picks a server. This wins over C<-Q>.
+
+=item * -S
+
+Send the query and print the answer as they are. Without this, the
+query changes for a few servers (ARIN, DENIC, DK Hostmaster, and
+Verisign) and the boilerplate at the ends of some answers goes away.
+
+=back
+
+When more than one option picks a server, the last one wins.
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item * WHOIS_SERVER
+
+The server to use when no option picks one. This turns off referrals,
+as C<-h> does, unless C<-R> turns them back on.
+
+=item * RA_SERVER
+
+The server to use when no option and no C<WHOIS_SERVER> picks one.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - every name was looked up, whatever the servers said
+
+=item * 64 - a bad option, no names, or C<-c> with an option that picks a server
+
+=item * 68 - the server's name or the port didn't resolve
+
+=item * 70 - there's no default server for a name, such as the empty name
+
+=item * 71 - couldn't connect to the server
+
+=back
+
+whois stops at the first error.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * FreeBSD's whois(1), L<https://man.freebsd.org/cgi/man.cgi?query=whois>
+
+=item * RFC 3912, WHOIS Protocol Specification
+
+=back
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 ACKNOWLEDGEMENTS
+
+This program follows the behavior of the whois in FreeBSD's
+F<usr.bin/whois/whois.c>.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut

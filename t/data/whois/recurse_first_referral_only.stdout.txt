@@ -1,0 +1,8 @@
+% fake server 0
+whois: 127.0.0.1:%PORT1%
+whois: 192.0.2.1
+# 127.0.0.1
+
+% fake server 1
+domain:  domain example.com
+registrar: Example Registrar

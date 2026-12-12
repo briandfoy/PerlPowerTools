@@ -1,0 +1,7 @@
+-R
+-h
+localhost
+-p
+%PORT0%
+domain one.example
+domain two.example

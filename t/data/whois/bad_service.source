@@ -1,0 +1,1 @@
+Expected results from FreeBSD usr.bin/whois/whois.c at 0b8224d1 (2023-11-27) (gethostinfo: err(EX_NOHOST, "%s: %s", host, gai_strerror(error)), and err() adds the errno text) and FreeBSD lib/libc/net/gai_strerror.c (EAI_SERVICE). The errno text isn't checked. The macOS whois says "nodename nor servname provided, or not known" instead.

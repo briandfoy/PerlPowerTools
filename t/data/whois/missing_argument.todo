@@ -1,0 +1,1 @@
+Option parsing uses Getopt::Std without a __WARN__ handler (the user's choice), which prints nothing for a missing option argument instead of BSD getopt's "whois: option requires an argument -- h". The usage message and exit status 64 match.
