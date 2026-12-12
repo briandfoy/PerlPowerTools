@@ -1126,7 +1126,7 @@ Bundle files and possibly make an installer.
 
 =head1 AUTHOR
 
-This Perl implementation of I<fortune> was written by Andy Murren, I<andy@murren.org>.
+Andy Murren C<< <andy@murren.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

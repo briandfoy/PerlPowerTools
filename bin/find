@@ -201,10 +201,13 @@ File/Find.pm
 
 =head1 AUTHOR
 
-This front-end written by Greg Snow, I<snow@biostat.washington.edu>,
-with many things "borrowed" from the I<awk> front-end by Tom
-Christiansen, I<tchrist@perl.com>.  The I<find2perl> translator was
-written by Larry Wall, I<larry@wall.org>, author of Perl.
+Greg Snow C<< <snow@biostat.washington.edu> >>
+
+With many things "borrowed" from the I<awk> front-end by
+Tom Christiansen C<< <tchrist@perl.com> >>.
+
+The I<find2perl> translator was written by Larry Wall
+C<< <larry@wall.org> >>, author of Perl.
 
 =head1 COPYRIGHT and LICENSE
 

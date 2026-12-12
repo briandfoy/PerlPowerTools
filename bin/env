@@ -113,8 +113,7 @@ I<env> has no known bugs.
 
 =head1 AUTHOR
 
-This Perl version of I<env> was written by
-Matthew Bafford, I<dragons@scescape.net>.
+Matthew Bafford C<< <dragons@scescape.net> >>
 
 =head1 COPYRIGHT and LICENSE
 

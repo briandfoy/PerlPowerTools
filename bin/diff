@@ -779,7 +779,7 @@ By default no output is produced in this case.
 
 =head1 AUTHOR
 
-Mark-Jason Dominus, C<< <mjd-perl-diff@plover.com> >>.
+Mark-Jason Dominus C<< <mjd-perl-diff@plover.com> >>
 
 Visit my diff/LCS web page at L<http://www.plover.com/~mjd/perl/diff/>.
 

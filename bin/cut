@@ -275,8 +275,7 @@ options function identically, and C<-n> does nothing.
 
 =head1 AUTHOR
 
-The Perl implementation of B<cut> was written by Rich Lafferty,
-I<rich@alcor.concordia.ca>.
+Rich Lafferty C<< <rich@alcor.concordia.ca> >>
 
 =head1 COPYRIGHT and LICENSE
 
