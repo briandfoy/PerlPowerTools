@@ -1,0 +1,1 @@
+bin/sum reads stdin for -, but BSD opens a file named -

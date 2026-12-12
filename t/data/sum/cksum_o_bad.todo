@@ -1,0 +1,1 @@
+bin/sum says "-o expects 1 or 2" with no usage, instead of "illegal argument to -o option" and the usage

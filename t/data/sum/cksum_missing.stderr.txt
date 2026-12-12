@@ -1,0 +1,1 @@
+cksum: t/data/sum/input/missing: No such file or directory

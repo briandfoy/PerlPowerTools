@@ -1,0 +1,1 @@
+42276 1 t/data/sum/input/with space.txt

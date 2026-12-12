@@ -1,0 +1,5 @@
+-o
+2
+t/data/sum/input/hello.txt
+t/data/sum/input/empty
+t/data/sum/input/all-bytes.bin

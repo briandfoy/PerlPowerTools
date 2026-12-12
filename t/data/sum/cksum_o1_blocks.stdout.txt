@@ -1,0 +1,7 @@
+32871 1 t/data/sum/input/511.bin
+40487 1 t/data/sum/input/512.bin
+35541 1 t/data/sum/input/513.bin
+22743 1 t/data/sum/input/1023.bin
+65465 1 t/data/sum/input/1024.bin
+27311 2 t/data/sum/input/1025.bin
+25369 3 t/data/sum/input/2049.bin

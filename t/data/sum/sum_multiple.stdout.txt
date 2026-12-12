@@ -1,0 +1,3 @@
+36979 1 t/data/sum/input/hello.txt
+0 0 t/data/sum/input/empty
+512 1 t/data/sum/input/all-bytes.bin

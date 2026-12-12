@@ -1,0 +1,3 @@
+909783072 6 t/data/sum/input/hello.txt
+0 0 t/data/sum/input/empty
+688229491 256 t/data/sum/input/all-bytes.bin

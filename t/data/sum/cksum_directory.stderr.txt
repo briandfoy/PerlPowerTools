@@ -1,0 +1,1 @@
+cksum: t/data/sum/input: Is a directory

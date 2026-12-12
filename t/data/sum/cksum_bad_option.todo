@@ -1,0 +1,1 @@
+Getopt::Std says "Unknown option: x", and bin/sum prints its own long usage to stdout, not the BSD usage to stderr

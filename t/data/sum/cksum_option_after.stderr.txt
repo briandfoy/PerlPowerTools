@@ -1,0 +1,2 @@
+cksum: -o: No such file or directory
+cksum: 2: No such file or directory
