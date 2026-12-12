@@ -1,0 +1,7 @@
+3410660254 511 t/data/sum/input/511.bin
+3719878 512 t/data/sum/input/512.bin
+42526366 513 t/data/sum/input/513.bin
+2995557055 1023 t/data/sum/input/1023.bin
+726371499 1024 t/data/sum/input/1024.bin
+3237415097 1025 t/data/sum/input/1025.bin
+3487634752 2049 t/data/sum/input/2049.bin

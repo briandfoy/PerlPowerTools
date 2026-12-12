@@ -1,0 +1,3 @@
+cksum: option requires an argument -- o
+usage: cksum [-o 1 | 2 | 3] [file ...]
+       sum [file ...]

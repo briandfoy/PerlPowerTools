@@ -1,0 +1,7 @@
+3405415053 511 t/data/sum/input/511.bin
+4083873200 512 t/data/sum/input/512.bin
+3573645557 513 t/data/sum/input/513.bin
+1545158593 1023 t/data/sum/input/1023.bin
+2729196279 1024 t/data/sum/input/1024.bin
+1648322192 1025 t/data/sum/input/1025.bin
+4227294472 2049 t/data/sum/input/2049.bin

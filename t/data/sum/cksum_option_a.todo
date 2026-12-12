@@ -1,0 +1,1 @@
+bin/sum has a -a option (md5, sha, and others) that BSD cksum does not have
