@@ -152,9 +152,9 @@ B<primes> has no known bugs.  The algorithm is non-optimal.
 
 =head1 AUTHOR
 
-The Perl implementation of I<factor> was originally written by Jonathan
-Feinberg, I<jdf@pobox.com> and modified by Benjamin Tilly,
-I<ben.tilly@alumni.dartmouth.org>.
+Jonathan Feinberg C<< <jdf@pobox.com> >>
+
+Modified by Benjamin Tilly C<< <ben.tilly@alumni.dartmouth.org> >>.
 
 =head1 COPYRIGHT and LICENSE
 

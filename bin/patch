@@ -1642,8 +1642,7 @@ diff(1), ed(1)
 
 =head1 AUTHOR
 
-The Perl implementation of I<patch> was written by Tim Gim Yee,
-I<tim.gim.yee@gmail.com>.
+Tim Gim Yee C<< <tim.gim.yee@gmail.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

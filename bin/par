@@ -354,8 +354,7 @@ B<shar>, B<unpar>, B<uuencode>
 
 =head1 AUTHOR
 
-This implementation of I<par> was written by Tim Gim Yee,
-I<tim.gim.yee@gmail.com>.
+Tim Gim Yee C<< <tim.gim.yee@gmail.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

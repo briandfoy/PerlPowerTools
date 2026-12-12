@@ -54,8 +54,7 @@ I<printenv> has no known bugs.
 
 =head1 AUTHOR
 
-The Perl implementation of I<printenv>
-was written by Randy Yarger, I<randy.yarger@nextel.com>.
+Randy Yarger C<< <randy.yarger@nextel.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

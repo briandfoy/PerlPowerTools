@@ -68,8 +68,7 @@ I<pwd> has no known bugs.
 
 =head1 AUTHOR
 
-The Perl implementation of I<pwd>
-was written by Kevin Meltzer, I<perlguy@perlguy.com>.
+Kevin Meltzer C<< <perlguy@perlguy.com> >>
 
 =head1 COPYRIGHT and LICENSE
 

@@ -477,7 +477,7 @@ output.
 
 =head1 AUTHOR
 
-The Perl implementation of I<pr> was written by Clinton Pierce, I<clintp@geeksalad.org>.
+Clinton Pierce C<< <clintp@geeksalad.org> >>
 
 =head1 COPYRIGHT and LICENSE
 

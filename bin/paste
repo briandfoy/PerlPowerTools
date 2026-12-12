@@ -168,8 +168,7 @@ I<paste> has no known bugs, unless you count the use of eval EXPR.
 
 =head1 AUTHOR
 
-The Perl implementation of I<paste>
-was written by Randy Yarger, I<randy.yarger@nextel.com>.
+Randy Yarger C<< <randy.yarger@nextel.com> >>
 
 =head1 COPYRIGHT and LICENSE
 
