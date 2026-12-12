@@ -1,0 +1,3 @@
+dest/ dir mode=0755 mtime=other
+dest/ppt-tar-test/ dir mode=0755 mtime=other
+dest/ppt-tar-test/hello.txt file mode=0644 mtime=fixture links=1 data=Hello,\x20world!\x0a

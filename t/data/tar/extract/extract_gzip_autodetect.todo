@@ -1,0 +1,1 @@
+bin/tar decompresses only with -z or -Z; bsdtar recognizes gzip on its own

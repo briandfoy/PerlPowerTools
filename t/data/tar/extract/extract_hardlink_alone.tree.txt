@@ -1,0 +1,1 @@
+dest/ dir mode=0755 mtime=other

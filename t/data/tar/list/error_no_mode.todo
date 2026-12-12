@@ -1,0 +1,1 @@
+bin/tar checks for -f before the mode, and has no "Must specify one of" message

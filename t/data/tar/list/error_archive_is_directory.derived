@@ -1,0 +1,2 @@
+Derived from the FreeBSD source, not captured: the message for an archive that is a directory.
+  libarchive/archive_read_open_filename.c file_read(): "Error reading '%s'", which replaces macOS's "Error reading fd %d"

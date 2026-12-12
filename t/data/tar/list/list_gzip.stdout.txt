@@ -1,0 +1,8 @@
+hello.txt
+hard
+link
+dir/
+dir/empty.txt
+dir/sub/
+dir/a.txt
+dir/sub/b.txt

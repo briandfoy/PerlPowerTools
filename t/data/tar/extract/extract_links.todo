@@ -1,0 +1,1 @@
+bin/tar makes symlinks and hard links as empty regular files

@@ -1,0 +1,2 @@
+Derived from the FreeBSD source, not captured: the message for an archive that will not open.
+  tar/read.c read_archive(): lafe_errc(1, 0, "Error opening archive: %s", ...) and libarchive/archive_read_open_filename.c file_open(): "Failed to open '%s'"

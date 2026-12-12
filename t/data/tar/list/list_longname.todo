@@ -1,0 +1,1 @@
+bin/tar ignores the ustar prefix field

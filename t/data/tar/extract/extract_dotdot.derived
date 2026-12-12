@@ -1,0 +1,2 @@
+Derived from the FreeBSD source, not captured: no period after the delayed-error message.
+  tar/bsdtar.c main(): lafe_warnc(0, "Error exit delayed from previous errors")

@@ -1,0 +1,4 @@
+drwxr-xr-x  0 user   group       0 Feb  3  2001 long/
+drwxr-xr-x  0 user   group       0 Feb  3  2001 long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/
+drwxr-xr-x  0 user   group       0 Feb  3  2001 long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/
+-rw-r--r--  0 user   group      10 Feb  3  2001 long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccc.txt

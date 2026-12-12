@@ -1,0 +1,2 @@
+Derived from the FreeBSD source, not captured: no blank line after the chdir error.
+  tar/util.c do_chdir(): lafe_errc(1, 0, "could not chdir to '%s'", ...)

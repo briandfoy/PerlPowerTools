@@ -1,0 +1,1 @@
+bin/tar ignores the ustar prefix field. bin/tar's -tv line differs: no type letter or link count, uid/gid instead of names, a 12-wide size, the time and year, and no link targets

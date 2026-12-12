@@ -1,0 +1,1 @@
+bin/tar does not read pax extended headers, and extracts them as files. bin/tar treats directory entries as files ("Cannot open dir/") and does not restore directory times

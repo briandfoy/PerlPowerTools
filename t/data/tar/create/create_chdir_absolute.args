@@ -1,0 +1,6 @@
+-cf
+%ROOT%/out.tar
+hello.txt
+-C
+%ROOT%/tree/dir
+a.txt

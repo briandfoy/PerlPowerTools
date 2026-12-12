@@ -1,0 +1,1 @@
+bin/tar says "Cannot open 'DIR': is a directory" instead of bsdtar's "Error opening archive" message
