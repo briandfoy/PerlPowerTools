@@ -195,9 +195,13 @@ I<find> manpage, and perhaps that of I<find2perl> as well.
 
 =head1 SEE ALSO
 
-find
+=over 4
 
-File/Find.pm
+=item * find
+
+=item * File/Find.pm
+
+=back
 
 =head1 AUTHOR
 

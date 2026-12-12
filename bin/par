@@ -350,7 +350,15 @@ Renaming or linking B<par> to C<shar> will cause it to create shell scripts:
 
 =head1 SEE ALSO
 
-B<shar>, B<unpar>, B<uuencode>
+=over 4
+
+=item * B<shar>
+
+=item * B<unpar>
+
+=item * B<uuencode>
+
+=back
 
 =head1 AUTHOR
 

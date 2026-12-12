@@ -1638,7 +1638,13 @@ patch.  This could be construed as a feature.
 
 =head1 SEE ALSO
 
-diff(1), ed(1)
+=over 4
+
+=item * diff(1)
+
+=item * ed(1)
+
+=back
 
 =head1 AUTHOR
 

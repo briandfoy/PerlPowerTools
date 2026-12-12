@@ -189,7 +189,11 @@ B<-s> switches; some implementations of uniq do not.
 
 =head1 SEE ALSO
 
-sort(1)
+=over 4
+
+=item * sort(1)
+
+=back
 
 =head1 AUTHOR
 

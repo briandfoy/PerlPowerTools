@@ -81,9 +81,6 @@ my %todo = (
 	author   => [qw(
 	)],
 	see_also => [qw(
-		asa awk ching clear colrm deroff find fold install join look
-		mkfifo od par patch pom printf shar sort spell split tail test
-		tsort uname uniq unpar unshar wc whoami
 	)],
 	);
 my %is_todo = map {

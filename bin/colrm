@@ -116,7 +116,11 @@ other versions.  Acts, instead, like the simpler Linux and SunOS versions.
 
 =head1 SEE ALSO
 
-  awk(1)
+=over 4
+
+=item * awk(1)
+
+=back
 
 =head1 AUTHOR
 

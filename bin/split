@@ -221,8 +221,11 @@ B<split> can only create 17576 files.
 
 =head1 SEE ALSO
 
+=over 4
 
-perlre(1)
+=item * perlre(1)
+
+=back
 
 =head1 AUTHOR
 

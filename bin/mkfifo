@@ -307,7 +307,15 @@ One or more fifo names to create
 
 =head1 SEE ALSO
 
-  chmod(1) umask(1) mkfifo(2)
+=over 4
+
+=item * chmod(1)
+
+=item * umask(1)
+
+=item * mkfifo(2)
+
+=back
 
 =head1 AUTHOR
 

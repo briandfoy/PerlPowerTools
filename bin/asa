@@ -133,10 +133,14 @@ and there should be a '-i' option to interpret it.
 
 =head1 SEE ALSO
 
-Communications of the ACM, Vol 7, No. 10, p. 606, October
+=over 4
+
+=item * Communications of the ACM, Vol 7, No. 10, p. 606, October
 1964.
 
-NWG/RFC 189, Appendix C
+=item * NWG/RFC 189, Appendix C
+
+=back
 
 =head1 AUTHOR
 

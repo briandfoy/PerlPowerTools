@@ -140,12 +140,20 @@ Output is the topologically sorted list of nodes.
 
 =head1 SEE ALSO
 
-tsort(1), tcsh(1), tchrist(1)
+=over 4
 
-Algorithm stolen from Jon Bentley (I<More Programming Pearls>, pp. 20-23),
+=item * tsort(1)
+
+=item * tcsh(1)
+
+=item * tchrist(1)
+
+=item * Algorithm stolen from Jon Bentley (I<More Programming Pearls>, pp. 20-23),
 who, in turn, stole it from Don Knuth
 (I<Art of Computer Programming, volume 1: Fundamental Algorithms>,
 Section 2.2.3)
+
+=back
 
 =head1 AUTHOR
 

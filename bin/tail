@@ -586,7 +586,15 @@ for instance CTRL-Pause on Windows.
 
 =head1 SEE ALSO
 
-cat(1), head(1), sed(1)
+=over 4
+
+=item * cat(1)
+
+=item * head(1)
+
+=item * sed(1)
+
+=back
 
 =head1 HISTORY
 

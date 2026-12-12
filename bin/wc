@@ -331,7 +331,11 @@ The I<-a> and I<-p> options are peculiarities of this Perl implementation.
 
 =head1 SEE ALSO
 
-L<perllocale>.
+=over 4
+
+=item * L<perllocale>
+
+=back
 
 =head1 AUTHOR
 

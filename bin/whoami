@@ -54,7 +54,13 @@ same as B<id -un>.
 
 =head1 SEE ALSO
 
-whoami(1), id(1)
+=over 4
+
+=item * whoami(1)
+
+=item * id(1)
+
+=back
 
 =head1 AUTHOR
 

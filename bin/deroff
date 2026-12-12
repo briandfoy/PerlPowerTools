@@ -154,7 +154,15 @@ B<deroff> is a simpleton and does not attempt to interpret troff constructs.
 
 =head1 SEE ALSO
 
-troff, eqn, tbl
+=over 4
+
+=item * troff
+
+=item * eqn
+
+=item * tbl
+
+=back
 
 =head1 AUTHOR
 

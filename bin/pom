@@ -415,7 +415,11 @@ original pom.
 
 =head1 SEE ALSO
 
-  date(1)
+=over 4
+
+=item * date(1)
+
+=back
 
 =head1 ACKNOWLEDGEMENTS
 

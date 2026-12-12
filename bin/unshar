@@ -310,7 +310,13 @@ There are too many existent shar formats for it to handle.
 
 =head1 SEE ALSO
 
-B<shar>, B<uudecode>
+=over 4
+
+=item * B<shar>
+
+=item * B<uudecode>
+
+=back
 
 =head1 AUTHOR
 

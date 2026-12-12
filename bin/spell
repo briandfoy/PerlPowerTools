@@ -412,12 +412,16 @@ make it run a bit faster and the documentation may be made a little clearer.
 
 =head1 SEE ALSO
 
-ispell
+=over 4
 
-/usr/dict/words
+=item * ispell
 
-I did not create a word list, but found one without restriction
+=item * /usr/dict/words
+
+=item * I did not create a word list, but found one without restriction
 (compiled for linux) at: C<ftp://ftp.cs.unc.edu/pub/users/faith/linux/linux.words.2.tar.gz>.
+
+=back
 
 =head1 AUTHOR
 

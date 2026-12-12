@@ -105,7 +105,11 @@ Print version info and exit.
 
 =head1 SEE ALSO
 
-B<par>
+=over 4
+
+=item * B<par>
+
+=back
 
 =head1 AUTHOR
 

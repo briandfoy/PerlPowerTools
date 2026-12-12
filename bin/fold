@@ -228,7 +228,13 @@ but this is not checked for.
 
 =head1 SEE ALSO
 
-expand(1), fmt(1)
+=over 4
+
+=item * expand(1)
+
+=item * fmt(1)
+
+=back
 
 =head1 AUTHOR
 

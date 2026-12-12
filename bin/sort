@@ -897,8 +897,17 @@ user ID.
 
 =head1 SEE ALSO
 
-PPT project, <URL:http://sf.net/projects/ppt/>,
-sort(1), File::Sort, locale.
+=over 4
+
+=item * PerlPowerTools
+
+=item * sort(1)
+
+=item * File::Sort
+
+=item * locale
+
+=back
 
 =head1 HISTORY
 

@@ -508,7 +508,13 @@ escaped from any special shell interpretation.
 
 =head1 SEE ALSO
 
-L<sh>, L<find>
+=over 4
+
+=item * L<sh>
+
+=item * L<find>
+
+=back
 
 =head1 AUTHOR
 

@@ -56,7 +56,11 @@ let users send arbitrary termcap sequences, with C<cl> as the default.
 
 =head1 SEE ALSO
 
-  Term::Cap(3)
+=over 4
+
+=item * Term::Cap(3)
+
+=back
 
 =head1 TYPIST
 

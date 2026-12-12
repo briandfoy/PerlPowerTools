@@ -110,7 +110,11 @@ the files they contain.
 
 =head1 SEE ALSO
 
-B<unshar>
+=over 4
+
+=item * B<unshar>
+
+=back
 
 =head1 AUTHOR
 

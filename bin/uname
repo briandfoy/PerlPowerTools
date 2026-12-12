@@ -100,7 +100,11 @@ What are acceptable values for, for example, "machine type"?
 
 =head1 SEE ALSO
 
-  uname(2)
+=over 4
+
+=item * uname(2)
+
+=back
 
 =head1 AUTHOR
 
