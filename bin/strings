@@ -20,11 +20,11 @@ package PerlPowerTools::strings;
 our $VERSION = '0.001';
 
 use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;   # a file failed, or the usage text
-use constant EX_USAGE   => 64;  # only for a bad -n value
+use constant EX_FAILURE => 1;
+use constant EX_USAGE   => 64;
 
 use constant DEFAULT_MIN_LENGTH => 4;
-use constant BLOCK_SIZE         => 8192;
+use constant BLOCK_SIZE         => 65536;
 
 exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
@@ -84,9 +84,6 @@ sub _run {
 	return $status_so_far;
 	}
 
-# Returns an exit status if the program should stop now, and
-# otherwise undef and the file operands.
-#
 # FreeBSD parses the options with getopt_long, which allows bundling
 # (-o8, -n5), takes an option's value from the next argument even if
 # it starts with a -, matches unambiguous prefixes of long options,
@@ -173,8 +170,7 @@ sub _getopt_long_message {
 	return $warning;
 	}
 
-# One case of the switch in strings.c's main. It returns an exit
-# status if the program should stop now, and otherwise nothing.
+# One case of the switch in strings.c's main.
 sub set_option {
 	my( $self, $char, $value ) = @_;
 
@@ -185,8 +181,8 @@ sub set_option {
 		$self->{scan_all} = 1;
 		}
 	elsif( $char eq 'e' ) {
-		# Only the first character counts. Like strings.c, s and S
-		# leave the unit size from an earlier -e alone.
+		# Like strings.c, s and S leave the unit size from an earlier
+		# -e alone.
 		my $encoding = substr $value, 0, 1;
 		my %unit_size = ( s => undef, S => undef, b => 2, l => 2, B => 4, L => 4 );
 		return $self->usage unless length $encoding and exists $unit_size{$encoding};
@@ -363,7 +359,6 @@ sub elf_sections {
 	return 'binary' unless $class == ELFCLASS32 or $class == ELFCLASS64;
 	return 'binary' unless $data == ELFDATA2LSB or $data == ELFDATA2MSB;
 
-	# It's ELF now, so problems with the header are errors.
 	return 'error' unless $version == EV_CURRENT;
 
 	my $is_64      = $class == ELFCLASS64;
@@ -412,10 +407,8 @@ sub elf_sections {
 	return( 'sections', @sections );
 	}
 
-# The type, size, offset, and whether SHF_ALLOC is set, for the
-# section header at OFFSET. Only the low word of a 64-bit sh_flags
-# matters, so look at it alone, even on a Perl without 64-bit
-# integers.
+# Only the low word of a 64-bit sh_flags matters, so look at it
+# alone, even on a Perl without 64-bit integers.
 sub _section_header {
 	my( $fh, $big_endian, $is_64, $offset ) = @_;
 
@@ -437,9 +430,8 @@ sub _section_header {
 	return( $sh_type, $sh_size, $sh_offset, ( $sh_flags & SHF_ALLOC ) ? 1 : 0 );
 	}
 
-# Unsigned integers of the given sizes in bytes, in either byte
-# order. Perl v5.8 has no < and > modifiers for unpack, and might not
-# have 64-bit integers, so an 8-byte field is two 4-byte halves.
+# Perl v5.8 has no < and > modifiers for unpack, and might not have
+# 64-bit integers, so an 8-byte field is two 4-byte halves.
 sub _unpack_fields {
 	my( $big_endian, $bytes, @sizes ) = @_;
 
@@ -463,7 +455,6 @@ sub _unpack_fields {
 	return @values;
 	}
 
-# LENGTH bytes at OFFSET, or undef if they aren't all there.
 sub _read_at {
 	my( $fh, $offset, $length ) = @_;
 	seek $fh, $offset, 0 or return;
@@ -472,106 +463,146 @@ sub _read_at {
 	return $bytes;
 	}
 
-# The scanner from elftoolchain's strings.c. It reads min_length
-# units into a candidate. A unit that isn't printable drops the
-# candidate, and the next one starts after that unit. A full
-# candidate prints, along with every printable unit after it, and
-# then a newline. The unit that ends a string is used up but not
-# printed. Input that ends before a candidate is full prints nothing.
+# The scanner from elftoolchain's strings.c prints every unbroken run
+# of at least min_length printable units. Like strings.c, -e s and
+# -e S look only at the first byte of a wider unit.
 #
 # A SIZE that isn't 0 is a section from OFFSET. Like strings.c, a
-# candidate may read past the section's end but prints only if it
-# fits in the section, and a string stops at the section's end.
+# string stops at the section's end, and that includes the unit that
+# crosses the end if the size isn't a whole number of units. A string
+# prints only if its first min_length units end inside the section,
+# so a run of exactly min_length that ends with that unit doesn't.
 sub find_strings {
 	my( $self, $fh, $name, $section_offset, $section_size ) = @_;
 	$section_offset = 0 unless defined $section_offset;
 	$section_size   = 0 unless defined $section_size;
 
+	# strings.c's loop stops as soon as the offset reaches OFFSET plus
+	# SIZE, unless that's 0.
+	my $end = $section_offset + $section_size;
+	return if $end and $section_offset >= $end;
+
 	# Standard input might not seek, and that's fine at offset 0.
 	seek $fh, $section_offset, 0;
-	my $end = $section_offset + $section_size;
 
-	my $size = $self->{unit_size};
+	my $size       = $self->{unit_size};
+	my $min        = $self->{min_length};
+	my $block_size = $self->{block_size} || BLOCK_SIZE;
 
-	# Like strings.c, -e s and -e S look only at the first byte of a
-	# unit, even when an earlier -e made the units wider.
+	my( $units_left, $crossing_end );
+	if( $end ) {
+		$units_left = int( $section_size / $size );
+		if( $section_size % $size ) {
+			$units_left++;
+			$crossing_end = $units_left;
+			}
+		}
+
 	my %templates = ( b => 'n*', l => 'v*', B => 'N*', L => 'V*' );
 	my $template = $templates{ $self->{encoding} }
-		|| ( $size == 1 ? 'C*' : '(C x' . ( $size - 1 ) . ')*' );
+		|| ( $size == 1 ? undef : '(C x' . ( $size - 1 ) . ')*' );
 
-	my $reader = {
-		fh       => $fh,
-		buffer   => '',
-		units    => [],
-		eof      => 0,
-		template => $template,
-		};
+	my $class = $self->{encoding} eq 'S'
+		? qr/[\t\x20-\x7e\x80-\xff]/
+		: qr/[\t\x20-\x7e]/;
+	# Letting the regex skip short runs is much faster than looking at
+	# each one here. Older Perls allow at most 32766 in a quantifier,
+	# so a longer minimum still needs the length check.
+	my $quantity = $min < 32766 ? $min : 32766;
+	my $run = qr/(?:$class){$quantity,}/;
 
-	my $offset = $section_offset;
+	my $prefix = $self->{show_filename} ? "$name: " : '';
+	my $format = defined $self->{radix} ? "%7$self->{radix} " : undef;
 
-	CANDIDATE: while( 1 ) {
-		last if $end and $offset >= $end;
-		my $start = $offset;
-		my $candidate = '';
+	my $raw       = '';
+	my $units     = '';
+	my $base      = 0;
+	my $in_string = 0;
+	my $eof       = 0;
 
-		while( length $candidate < $self->{min_length} ) {
-			my $unit = $self->next_unit($reader);
-			last CANDIDATE unless defined $unit;
-			$offset += $size;
-			next CANDIDATE unless $unit->[1];
-			$candidate .= $unit->[0];
+	until( $eof ) {
+		my $want = $block_size;
+		if( defined $units_left ) {
+			my $bytes_left = $units_left * $size - length $raw;
+			$want = $bytes_left if $bytes_left < $want;
 			}
-		next CANDIDATE if $end and $offset > $end;
+		my $read = read $fh, $raw, $want, length $raw;
+		$eof = 1 unless $read;
 
-		my $string = $candidate;
-		while( 1 ) {
-			last if $end and $offset >= $end;
-			my $unit = $self->next_unit($reader);
-			last unless defined $unit;
-			$offset += $size;
-			last unless $unit->[1];
-			$string .= $unit->[0];
+		my $added;
+		if( defined $template ) {
+			my $whole = length( $raw ) - length( $raw ) % $size;
+			my $bytes = substr $raw, 0, $whole, '';
+			$added = $whole / $size;
+			$units .= pack 'C*', map { $_ > 0xff ? 0 : $_ } unpack $template, $bytes;
+			}
+		else {
+			$added = length $raw;
+			$units .= $raw;
+			$raw = '';
+			}
+		if( defined $units_left ) {
+			$units_left -= $added;
+			$eof = 1 unless $units_left > 0;
 			}
 
-		$self->output( $self->format_prefix( $name, $start ), $string, "\n" );
+		my $out = '';
+		my $cut = length $units;
+		my $carried = 0;
+
+		pos( $units ) = 0;
+		if( $in_string ) {
+			$units =~ m/\G$class*/gc;
+			my $e = pos( $units );
+			if( not $eof and $e == length $units ) {
+				$out .= $units;
+				$self->output($out);
+				$base += length $units;
+				$units = '';
+				next;
+				}
+			$out .= substr( $units, 0, $e ) . "\n";
+			$in_string = 0;
+			}
+
+		while( $units =~ m/$run/g ) {
+			my( $s, $e ) = ( $-[0], $+[0] );
+			my $length = $e - $s;
+
+			if( not $eof and $e == length $units ) {
+				if( $length < $min ) {
+					$cut = $s;
+					$carried = 1;
+					last;
+					}
+				$in_string = 1;
+				}
+			else {
+				next if $length < $min;
+				next if defined $crossing_end
+					and $base + $e == $crossing_end
+					and $length == $min;
+				}
+
+			$out .= $prefix;
+			$out .= sprintf $format, $section_offset + ( $base + $s ) * $size
+				if defined $format;
+			$out .= substr( $units, $s, $length );
+			$out .= "\n" unless $in_string;
+			}
+
+		unless( $eof or $in_string or $carried ) {
+			my $reversed = reverse substr( $units, -$quantity );
+			$reversed =~ m/\A$class*/;
+			$cut -= $+[0];
+			}
+
+		$self->output($out) if length $out;
+		$base += $cut;
+		substr( $units, 0, $cut, '' );
 		}
 
 	return;
-	}
-
-# The next unit as an array reference of the character to print and
-# whether it's printable, or undef at the end of the input. A partial
-# unit at the end of the input counts as the end.
-sub next_unit {
-	my( $self, $reader ) = @_;
-
-	unless( @{ $reader->{units} } ) {
-		return if $reader->{eof};
-
-		my $read = read $reader->{fh}, $reader->{buffer}, BLOCK_SIZE, length $reader->{buffer};
-		unless( $read ) {
-			$reader->{eof} = 1;
-			return;
-			}
-
-		my $size  = $self->{unit_size};
-		my $whole = length( $reader->{buffer} ) - length( $reader->{buffer} ) % $size;
-		my $bytes = substr $reader->{buffer}, 0, $whole, '';
-		$reader->{units} = [ unpack $reader->{template}, $bytes ];
-		return $self->next_unit($reader) unless @{ $reader->{units} };
-		}
-
-	my $value = shift @{ $reader->{units} };
-	return [ chr $value, $self->is_printable($value) ];
-	}
-
-# Tab or isprint in the C locale, so a wide unit is printable only if
-# it's an ASCII character. With -e S, a byte over 127 is printable too.
-sub is_printable {
-	my( $self, $value ) = @_;
-	return 1 if $value == 0x09 or ( $value >= 0x20 and $value <= 0x7e );
-	return 1 if $self->{encoding} eq 'S' and $value > 0x7f;
-	return 0;
 	}
 
 # What goes before each string: the name and a space with -f, and the
