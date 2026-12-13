@@ -5,6 +5,7 @@ use IPC::Run3 qw(run3);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # With POSIXLY_CORRECT set, FreeBSD's getopt_long stops at the first
 # argument that isn't an option, and an unknown short option is
