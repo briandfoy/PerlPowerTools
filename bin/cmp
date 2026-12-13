@@ -201,7 +201,7 @@ READ: while (defined ($read_in1 = sysread $fh1, $buffer1, READSZ)) {
     my $diff = $read_in1 - $read_in2;
     next if $diff == 0;
 
-    unless ($saw_difference or !$volume) {
+    if ($volume != 0) {
         my $nlines = $lines_read + 1;
 
         if ($diff < 0) {
