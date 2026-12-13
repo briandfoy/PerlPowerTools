@@ -5,6 +5,7 @@ use File::Basename qw(basename);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # Each case in t/data/strings is a set of files that share a NAME:
 #
