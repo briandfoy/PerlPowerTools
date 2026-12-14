@@ -47,13 +47,14 @@ use strict;
 ##  Completed:		1am Feb 4, 1997
 
 my ($hold, $line);
+my ($file, $first_line, $source) = ('', 0, '');
 @ARGV = ( '-' ) unless @ARGV;
 $_ = "|P|K0|I10|O10|?";
 
 for (;;) {
     s/\|\?./|?/s;
     if (/\|\?!*[lLsS;:<>=]?$/) {
-	$line = <>;
+	$line = next_line();
 	last unless defined $line;
 	$line =~ tr/|~/\36\37/;
 	$_ .= $line;
@@ -64,7 +65,7 @@ for (;;) {
 	warn("! command is deprecated\n") if $1 eq '!';
     }
     goto Binop  if /\|\?!*[-+*\/%^<>=\037]/;
-    goto Binop  if /^\|.*\|\?[dpPnfQXZvxkiosStT;:r]/s;
+    goto Binop  if /^\|.*\|\?[dpPnQXZvxkiosStT;:r]/s;
     goto Number if /\|\?[_0-9A-F.]/;
     goto String if /\|\?\[/;
     goto Load   if /\|\?l/;
@@ -73,11 +74,11 @@ for (;;) {
 
     /\|\?c/ && s/[^|]*//;
     /\|\?d/ && s/([^~]*~)/$1$1/;
-    /\|\?f/ && s//|?f[pSbz0<aLb]dSaxsaLa/;
+    /^[^|].*\|\?f/s && s/\|\?f/|?f[pSbz0<aLb]dSaxsaLa/;
     /\|\?x/ && s/([^~]*~)(.*\|\?x)~*/$2$1/s;
     /\|\?[KIO]/ && s/(.*\|([KIO])([^|]*).*\|\?\2)/$3~$1/s;
     /\|\?T/ && s/\.*0*~/~/;
-    /\|\?r/ && (s/^([^~|]*~)([^~|]*~)/$2$1/ || warn "stack empty\n");
+    /\|\?r/ && (s/^([^~|]*~)([^~|]*~)/$2$1/ || too_few());
 
     # a slow, non-stackable array implementation in dc, just for completeness
     # A fast, stackable, associative array implementation could be done in sed
@@ -100,7 +101,10 @@ for (;;) {
     $hold = $_;
     goto Count if /\|\?[XZz]/;
     goto Sqrt  if /\|\?v/;
-    s/.*\|\?([^Y]).*/$1 is unimplemented/s;
+    if (/\|\?([^Y])/s) {
+	(my $char = $1) =~ tr/\36\37/|~/;
+	error('Parse', "bad character '$char'");
+    }
     s/([^\n -[\]-~])/sprintf '\%03o', ord $1/eg;	# sed l command
     s/\n/\\n/g;
     print $_, "\n";
@@ -153,7 +157,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
   Load1:
     s/(.*\|\?.)(.)/$2$1/s;
     s/^(.)(.*\|r\1)([^~|]*~)/|$3$2/s;
-    warn "register empty\n"  unless /^\|/;
+    /^\|/ or too_few(substr $_, 0, 1);
     s/.//s;
     next;
 
@@ -223,7 +227,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
   String:
     do {
 	if (/\|\?[^]]*$/) {
-	    $line = <>;
+	    $line = next_line();
 	    last unless defined $line;
 	    $line =~ tr/|~/\36\37/;
 	    $_ .= $line;
@@ -236,10 +240,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     next;
 
   Binop:
-    unless (/^[^~|]*~[^|]/) {
-	warn "stack empty\n";
-	next;
-    }
+    /^[^~|]*~[^|]/ or too_few();
     /^-?\d*\.?\d+~/       ||  s/[^~]*(.*\|\?!*[^!=<>])/0$1/s;
     /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
     $hold = $_;
@@ -265,25 +266,20 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     next;
 
   Div:
-    unless (/^[-.0]*[1-9]/) {
-	warn "divide by 0\n";
-	goto Pop;
-    }
+    /^[-.0]*[1-9]/ or error('Math', 'divide by 0');
   Arith:
     s/^([^~]*)~([^~]*)~(.*\|K(\d+).*\|\?(.))/arithmetic($2, $1, $4, $5) . "~$3"/se;
     goto Normal;
 
   Exp:
+    /^-?\d*\.\d*[1-9]/ and error('Math', 'non-integer number');
     #  a negative exponent on 0 divides by 0
-    if (/^-[1-9][^~]*~[.0]*~/) {
-	warn "divide by 0\n";
-	goto Pop;
-    }
+    /^-[1-9][^~]*~[.0]*~/ and error('Math', 'divide by 0');
     goto Arith;
 
   Sqrt:
     #  first square root using sed:  8k2v at 1:30am Dec 17, 1996
-    warn "square root of negative number\n"  if /^-/;
+    /^-/ and error('Math', 'negative number');
     next  if /^[-0]/;
     s/~.*//s;
     /^\./ ? s/0(\d)/$1/g : s/\d\d/7/g;
@@ -298,10 +294,43 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 
 #  END OF GSU dc.sed  [dc.pl]
 
+#  The next line of input, remembering which file and line it came
+#  from for Parse errors. <> numbers lines across all of the files,
+#  so this counts from where each file starts.
+sub next_line {
+    my $line = <>;
+    return $line unless defined $line;
+    ($file, $first_line) = ($ARGV, $. - 1) if $ARGV ne $file;
+    $source = ($file eq '-' ? '<stdin>' : $file) . ':' . ($. - $first_line);
+    return $line;
+}
+
+#  Report an error of KIND (Math, Parse or Runtime) with MESSAGE the
+#  way dc 6.7.6 does, and stop with its exit status for that kind. A
+#  Parse error says where the input came from. The others say where
+#  in the program it happened, but this doesn't track the macros that
+#  dc 6.7.6 lists, so it always says (main).
+sub error {
+    my ($kind, $message) = @_;
+    my $where = $kind eq 'Parse' ? $source : '0: (main)';
+    print STDERR "\n$kind error: $message\n    $where\n\n";
+    exit({ Math => 1, Parse => 2, Runtime => 3 }->{$kind});
+}
+
+#  The Runtime error for too few items on the stack, or on the stack
+#  of REGISTER if there is one.
+sub too_few {
+    my ($register) = @_;
+    error('Runtime', 'stack has too few elements') unless defined $register;
+    $register =~ tr/\36\37/|~/;
+    error('Runtime', qq(stack for register "$register" has too few elements));
+}
+
 #  The +, -, *, /, %, ~ and ^ commands, as OP, for LEFT and RIGHT, the
 #  second and top items on the stack, with the scale register SCALE.
-#  For / % ~, RIGHT is not zero, and for ^ with a negative exponent,
-#  LEFT is not zero.
+#  For / % ~, RIGHT is not zero. For ^, RIGHT is a whole number,
+#  though it may have zeros after the decimal point, and LEFT is not
+#  zero if RIGHT is negative.
 #
 #  A sum or difference has as many digits after the decimal point as
 #  the operand with more. A product is truncated to as many as the
@@ -313,8 +342,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 #  command, which arrives as \037, gives the remainder on top of the
 #  quotient.
 #
-#  For ^, a fraction in the exponent is dropped with a warning. A
-#  power is the exact power truncated to as many digits after the
+#  A power is the exact power truncated to as many digits after the
 #  decimal point as the larger of SCALE and LEFT has, but never more
 #  than LEFT's times the exponent. A negative exponent gives 1 divided
 #  by the power, with SCALE digits after the decimal point.
@@ -335,7 +363,6 @@ sub arithmetic {
     }
 
     if ($op eq '^') {
-	warn "fraction in exponent ignored\n" if $y_scale;
 	my $exponent = chop10($y, $y_scale);
 	my $negative = $exponent =~ s/\A-//;
 	my $p_scale = $x_scale * $exponent;
