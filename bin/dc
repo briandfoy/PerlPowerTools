@@ -65,8 +65,8 @@ for (;;) {
 	($line = $2) =~ tr/\36\37/|~/;
 	warn("! command is deprecated\n") if $1 eq '!';
     }
-    goto Binop  if /\|\?!*[-+*\/%^<>=]/;
-    goto Binop  if /^\|.*\|\?[dpPfQXZvxkiosStT;:]/s;
+    goto Binop  if /\|\?!*[-+*\/%^<>=\037]/;
+    goto Binop  if /^\|.*\|\?[dpPnfQXZvxkiosStT;:r]/s;
     goto Number if /\|\?[_0-9A-F.]/;
     goto String if /\|\?\[/;
     goto Load   if /\|\?l/;
@@ -79,6 +79,7 @@ for (;;) {
     /\|\?x/ && s/([^~]*~)(.*\|\?x)~*/$2$1/s;
     /\|\?[KIO]/ && s/(.*\|([KIO])([^|]*).*\|\?\2)/$3~$1/s;
     /\|\?T/ && s/\.*0*~/~/;
+    /\|\?r/ && (s/^([^~|]*~)([^~|]*~)/$2$1/ || warn "stack empty\n");
 
     # a slow, non-stackable array implementation in dc, just for completeness
     # A fast, stackable, associative array implementation could be done in sed
@@ -88,8 +89,8 @@ for (;;) {
     /\|\?:/ &&
      s/\|\?:([^{}])/|?~[s}L{s}L{s}L}s$1q]S}S}S{[L}1-d0>}S}l$1s$1L$1l{xS$1]dS{x/;
 
-    next if /\|\?[\s~cdfxKIOT]/;
-    goto Print if /\|\?[pP]/;
+    next if /\|\?[\s~cdfxKIOTr]/;
+    goto Print if /\|\?[pPn]/;
     /\|\?k/ && s/^(\d{1,3})([.~].*\|K)[^|]*/$2$1/s;
     /\|\?i/ && s/^(-?\d*\.?\d+)(~.*\|I)[^|]*/$2$1/s;
     /\|\?o/ && s/^(-?[1-9]\d*\.?\d*)(~.*\|O)[^|]*/$2$1/s;
@@ -109,20 +110,25 @@ for (;;) {
     next;
 
   Print:
-    if (/^-?\d*\.?\d+~.*\|\?p/s and not /\|O10\|/) {
+    if (/^-?\d*\.?\d+~.*\|\?[pn]/s and not /\|O10\|/) {
+	my $pop = /\|\?n/;
 
     #  Print a number in a non-decimal output base.  Uses registers a,b,c,d.
     #  Handles fractional output bases (O<-1 or O>=1), unlike other dc's.
     #  Converts the fraction correctly on negative output bases, unlike
     #  UNIX dc.  Also scales the fraction more accurately than UNIX dc.
     #
-    s{\|\?p}
+    s{\|\?[pn]}
      {|?pKSa0kd[[-]Psa0la-]Sad0>a[0P]sad0=a[A*2+]saOtd0>a1-ZSd[[[[ ]P]sclb
 1!=cSbLdlbtZ[[[-]P0lb-sb]sclb0>c1+]sclb0!<c[0P1+dld>c]scdld>cscSdLbP]q]Sb
 [t[1P1-d0<c]scd0<c]ScO_1>bO1!<cO[16]<bOX0<b[[q]sc[dSbdA>c[A]sbdA=c[B]sbd
 B=c[C]sbdC=c[D]sbdD=c[E]sbdE=c[F]sb]xscLbP]~Sd[dtdZOZ+k1O/Tdsb[.5]*[.1]O
 X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 +sb1[SbO*dtdldx-LbO*dZlb!<a]dsax]sadXd0<asbsasaLasbLbscLcsdLdsdLdLak[]pP};
+
+    #  For n, skip the newline and pop the number into the scratch
+    #  register } that the array routines use.
+    $pop && s/(\|\?p.*?)\[\]pP/$1s}/s;
     next;
     }
 
@@ -240,7 +246,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
     $hold = $_;
     goto Mul if /\|\?\*/;
-    goto Div if /\|\?[\/%]/;
+    goto Div if /\|\?[\/%\037]/;
     goto Exp if /\|\?\^/;
 
     /\|\?[+-]/ && s/^(-*)([^~]*~)(-*)([^~]*~).*\|\?(-?).*/$2$4s$3o$1$3$5/s;
@@ -349,6 +355,8 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 #  digits after the decimal point. The remainder is DIVIDEND minus
 #  the quotient times DIVISOR, with as many digits after the decimal
 #  point as the larger of SCALE plus the divisor's and the dividend's.
+#  The ~ command, which arrives as \037, gives the remainder on top of
+#  the quotient.
 #  The reciprocal method in dc.sed lost digits and got 48 18 / wrong.
 sub divide {
     my ($dividend, $divisor, $scale, $op) = @_;
@@ -364,7 +372,9 @@ sub divide {
     $r_scale = $x_scale if $x_scale > $r_scale;
     my $remainder = shift10($x, $r_scale - $x_scale)
 	- shift10($quotient * $y, $r_scale - $scale - $y_scale);
-    return from_bigint($remainder, $r_scale);
+    return from_bigint($remainder, $r_scale) if $op eq '%';
+    return from_bigint($remainder, $r_scale) . '~'
+	. from_bigint($quotient, $scale);
 }
 
 #  The dc number NUMBER as a Math::BigInt of all of its digits, and
@@ -376,11 +386,14 @@ sub to_bigint {
 }
 
 #  The dc number with the digits of the Math::BigInt N and SCALE of
-#  them after the decimal point: 350 and 2 is 3.50.
+#  them after the decimal point: 350 and 2 is 3.50, 5 and 2 is .05,
+#  and zero is 0 at any scale.
 sub from_bigint {
     my ($n, $scale) = @_;
+    return '0' if $n->is_zero;
     my $digits = sprintf '%0*s', $scale + 1, $n->copy->babs->bstr;
     substr($digits, -$scale, 0) = '.' if $scale;
+    $digits =~ s/\A0\././;
     return ($n->is_neg ? '-' : '') . $digits;
 }
 
