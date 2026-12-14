@@ -13,8 +13,6 @@ License:
 
 use strict;
 
-use Math::BigInt;
-
 #  dc.pl - an arbitrary precision RPN calculator, using only string ops
 #
 #  Created for the Perl Power Tools project Mar 1999 by running my original
@@ -245,79 +243,34 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     /^-?\d*\.?\d+~/       ||  s/[^~]*(.*\|\?!*[^!=<>])/0$1/s;
     /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
     $hold = $_;
-    goto Mul if /\|\?\*/;
-    goto Div if /\|\?[\/%\037]/;
-    goto Exp if /\|\?\^/;
+    goto Div   if /\|\?[\/%\037]/;
+    goto Arith if /\|\?[-+*]/;
+    goto Exp   if /\|\?\^/;
 
-    /\|\?[+-]/ && s/^(-*)([^~]*~)(-*)([^~]*~).*\|\?(-?).*/$2$4s$3o$1$3$5/s;
+    #  The rest of Binop compares, for <, >, = and their ! forms.
     s/([^.~]*)([^~]*~[^.~]*)(.*)/<$1,$2,$3|=-~.0,123456789<></s;
     /^<([^,]*,[^~]*)\.*0*~\1\.*0*~/ && s/</=/;
     1 while
 	s/^(<[^,]*)(\d),([^,]*)(\d),/$1,$2$3,$4/;
     /^<([^~]*)([^~])[^~]*~\1(.).*\|=.*\3.*\2/s && s/</>/;
-    if (/\|\?/) {
-	s/^([<>])(-[^~]*~-.*\1)(.)/$3$2/s;
-	s/^(.)(.*\|\?!*)\1/$2!$1/s;
-	s/(\|\?![^!](.))/$1l$2x/s;
-	s/[^~]*~[^~]*~(.*\|\?)!*.(.*)\|=.*/$1$2/s;
-	next;
-    }
-    s/(-*)\1\|=.*/;9876543210;9876543210/;
-    /o-/ && s/;9876543210/;0123456789/;
-    s/^>([^~]*~)([^~]*~)s(-*)(-*o\3(-*))/>$2$1s$5$4/;
-
-    s/,(\d*)\.*([^,]*),(\d*)\.*(\d*)/$1,$2$3.,$4;0/;
-    1 while
-	s/,(\d)([^,]*),;*(\d)(\d*);*0*/$1,$2$3,$4;0/;
-    s/.([^,]*),~(.*);0~s(-*)o-*/$1~${3}0$2~/;
-
-    do {
-	s {(.?)(~[^,]*)(\d)(\.*),([^;]*)(;([^;]*(\3[^;]*)).*\1(.*))}
-	  {$2,$4$5$9$8$7$6};
-	s/,([^~]*~).{10}(.)[^;]{0,9}([^;]?)[^;]*/,$2$1$3/;
-    } until /^~.*~;/;
-
-  Endbin:
-    s/.([^,]*),([\d.]*).*/$1$2/;
-    $_ .= "\n"; $_ .= $hold;
-    s/\n[^~]*~[^~]*//;
+    s/^([<>])(-[^~]*~-.*\1)(.)/$3$2/s;
+    s/^(.)(.*\|\?!*)\1/$2!$1/s;
+    s/(\|\?![^!](.))/$1l$2x/s;
+    s/[^~]*~[^~]*~(.*\|\?)!*.(.*)\|=.*/$1$2/s;
+    next;
 
   Normal:
     s/^(-*)0*([\d.]*\d)[^~]*/$1$2/;
     s/^[^1-9~]*~/0~/;
     next;
 
-  Mul:
-    s {(-*)(\d*)\.*(\d*)~(-*)(\d*)\.*(\d*).*\|K([^|]*).*}
-      {$1$4$2$5.!$3$6,|$2<$3~$5>$6:$7;9876543210009909}s;
-    1 while
-	s/!\d([^<]*)<(\d?)([^>]*)>(\d?)/0!$1$2<$3$4>/ +
-	(/!\d/ && s/(:[^;]*)([1-9])(0*)([^0]*\2(.).*\3(9*))/$1$5$6$4/)
-	and not /<~[^>]*>:0*;/;
-    s/(-*)\1([^>]*).*/;$2^>:9876543210aaaaaaaaa/;
-    do {
-	s/(\d~*)\^/^$1/;
-	s/<(\d*)(.*[~^])(\d*)>/$1<$2>$3/;
-	do {
-	    s{>(\d)(.*\1.{9}(a*))}
-	     {$1>$2;9${3}8${3}7${3}6${3}5${3}4${3}3${3}2${3}1${3}0};
-	    s/(;[^<]*)(\d)<([^;]*).*\2\d*(.*)/$4$1<$2$3/;
-	    s/a\d/a/g;
-	    s/a{10}/b/g;
-	    s/b{10}/c/g;
-	} while /\|0*[1-9][^>]*>0*[1-9]/;
-	s/;/a9876543210;/;
-	s/a.{9}(.)[^;]*([^,]*)\d([.!]*),/$2,$1$3/;
-	y/cb/ba/;
-    } until /\|<\^/;
-    goto Endbin;
-
   Div:
     unless (/^[-.0]*[1-9]/) {
 	warn "divide by 0\n";
 	goto Pop;
     }
-    s/^([^~]*)~([^~]*)~(.*\|K(\d+).*\|\?(.))/divide($2, $1, $4, $5) . "~$3"/se;
+  Arith:
+    s/^([^~]*)~([^~]*)~(.*\|K(\d+).*\|\?(.))/arithmetic($2, $1, $4, $5) . "~$3"/se;
     goto Normal;
 
   Exp:
@@ -350,57 +303,116 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 
 #  END OF GSU dc.sed  [dc.pl]
 
-#  The / and % commands for DIVIDEND and DIVISOR, which is not zero, as
-#  OP. The quotient is truncated toward zero and has exactly SCALE
-#  digits after the decimal point. The remainder is DIVIDEND minus
-#  the quotient times DIVISOR, with as many digits after the decimal
-#  point as the larger of SCALE plus the divisor's and the dividend's.
-#  The ~ command, which arrives as \037, gives the remainder on top of
-#  the quotient.
-#  The reciprocal method in dc.sed lost digits and got 48 18 / wrong.
-sub divide {
-    my ($dividend, $divisor, $scale, $op) = @_;
-    my ($x, $x_scale) = to_bigint($dividend);
-    my ($y, $y_scale) = to_bigint($divisor);
+#  The +, -, *, /, % and ~ commands, as OP, for LEFT and RIGHT, the
+#  second and top items on the stack, with the scale register SCALE.
+#  For / % ~, RIGHT is not zero.
+#
+#  A sum or difference has as many digits after the decimal point as
+#  the operand with more. A product is truncated to as many as the
+#  larger of SCALE and the operands have, but never more than the
+#  operands have together. A quotient is truncated toward zero and has
+#  exactly SCALE digits after the decimal point. A remainder is LEFT
+#  minus the quotient times RIGHT, with as many digits after the
+#  decimal point as the larger of SCALE plus RIGHT's and LEFT's. The ~
+#  command, which arrives as \037, gives the remainder on top of the
+#  quotient.
+#
+#  The digit-by-digit substitutions in dc.sed were slow, and its
+#  reciprocal method for division lost digits and got 48 18 / wrong.
+sub arithmetic {
+    my ($left, $right, $scale, $op) = @_;
+    my ($x, $x_scale) = to_digits($left);
+    my ($y, $y_scale) = to_digits($right);
+    my $max = $x_scale > $y_scale ? $x_scale : $y_scale;
 
-    my $quotient = shift10($x->copy->babs, $y_scale + $scale)
-	/ shift10($y->copy->babs, $x_scale);
-    $quotient->bneg if $x->is_neg xor $y->is_neg;
-    return from_bigint($quotient, $scale) if $op eq '/';
+    if ($op eq '+' or $op eq '-') {
+	my $sum = integer($op,
+	    shift10($x, $max - $x_scale), shift10($y, $max - $y_scale));
+	return from_digits($sum, $max);
+    }
+
+    if ($op eq '*') {
+	my $p_scale = $x_scale + $y_scale;
+	my $want = $max > $scale ? $max : $scale;
+	$want = $p_scale if $p_scale < $want;
+	my $product = integer('*', $x, $y);
+	return from_digits(chop10($product, $p_scale - $want), $want);
+    }
+
+    my $quotient = integer('/',
+	shift10($x, $y_scale + $scale), shift10($y, $x_scale));
+    return from_digits($quotient, $scale) if $op eq '/';
 
     my $r_scale = $scale + $y_scale;
     $r_scale = $x_scale if $x_scale > $r_scale;
-    my $remainder = shift10($x, $r_scale - $x_scale)
-	- shift10($quotient * $y, $r_scale - $scale - $y_scale);
-    return from_bigint($remainder, $r_scale) if $op eq '%';
-    return from_bigint($remainder, $r_scale) . '~'
-	. from_bigint($quotient, $scale);
+    my $remainder = integer('-', shift10($x, $r_scale - $x_scale),
+	shift10(integer('*', $quotient, $y), $r_scale - $scale - $y_scale));
+    return from_digits($remainder, $r_scale) if $op eq '%';
+    return from_digits($remainder, $r_scale) . '~'
+	. from_digits($quotient, $scale);
 }
 
-#  The dc number NUMBER as a Math::BigInt of all of its digits, and
-#  the count of digits after its decimal point: 3.50 is 350 and 2.
-sub to_bigint {
+#  OP, which is +, -, * or / (truncated toward zero), on the integers
+#  M and N, which are strings of digits with an optional minus sign
+#  and no leading zeros. When the answer has to fit in a native
+#  integer, this uses those. Otherwise, it loads Math::BigInt, which
+#  takes longer to load than most dc programs take to run.
+sub NATIVE_DIGITS () { length(~0) - 2 }
+sub integer {
+    my ($op, $m, $n) = @_;
+    if (length($m) + length($n) <= NATIVE_DIGITS) {
+	use integer;
+	return $op eq '+' ? $m + $n : $op eq '-' ? $m - $n
+	     : $op eq '*' ? $m * $n : $m / $n;
+    }
+
+    require Math::BigInt;
+    my ($x, $y) = map { Math::BigInt->new($_) } $m, $n;
+    return ($x + $y)->bstr if $op eq '+';
+    return ($x - $y)->bstr if $op eq '-';
+    return ($x * $y)->bstr if $op eq '*';
+    my $quotient = $x->copy->babs / $y->copy->babs;
+    $quotient->bneg if $x->is_neg xor $y->is_neg;
+    return $quotient->bstr;
+}
+
+#  The dc number NUMBER as the integer of all of its digits, and the
+#  count of digits after its decimal point: -3.50 is -350 and 2.
+sub to_digits {
     my ($number) = @_;
     my ($sign, $int, $frac) = $number =~ /\A(-?)(\d*)\.?(\d*)\z/;
-    return (Math::BigInt->new("${sign}0$int$frac"), length $frac);
+    (my $digits = "$int$frac") =~ s/\A0*(?=\d)//;
+    $digits = "-$digits" if $sign and $digits ne '0';
+    return ($digits, length $frac);
 }
 
-#  The dc number with the digits of the Math::BigInt N and SCALE of
-#  them after the decimal point: 350 and 2 is 3.50, 5 and 2 is .05,
-#  and zero is 0 at any scale.
-sub from_bigint {
+#  The dc number with the digits of the integer N and SCALE of them
+#  after the decimal point: 350 and 2 is 3.50, 5 and 2 is .05, and
+#  zero is 0 at any scale.
+sub from_digits {
     my ($n, $scale) = @_;
-    return '0' if $n->is_zero;
-    my $digits = sprintf '%0*s', $scale + 1, $n->copy->babs->bstr;
+    my $sign = $n =~ s/\A-// ? '-' : '';
+    return '0' unless $n =~ /[1-9]/;
+    my $digits = sprintf '%0*s', $scale + 1, $n;
     substr($digits, -$scale, 0) = '.' if $scale;
     $digits =~ s/\A0\././;
-    return ($n->is_neg ? '-' : '') . $digits;
+    return $sign . $digits;
 }
 
-#  The Math::BigInt N times 10 to the PLACES power.
+#  The integer N times 10 to the PLACES power.
 sub shift10 {
     my ($n, $places) = @_;
-    return $n * Math::BigInt->new('1' . '0' x $places);
+    return $n eq '0' ? $n : $n . '0' x $places;
+}
+
+#  The integer N divided by 10 to the PLACES power, truncated toward
+#  zero.
+sub chop10 {
+    my ($n, $places) = @_;
+    return $n unless $places;
+    my $sign = $n =~ s/\A-// ? '-' : '';
+    return '0' if length $n <= $places;
+    return $sign . substr($n, 0, -$places);
 }
 
 =encoding utf8
