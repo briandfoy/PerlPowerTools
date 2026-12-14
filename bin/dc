@@ -274,17 +274,12 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     goto Normal;
 
   Exp:
-    # This decimal method is just a little faster than the binary method done
-    # totally in dc:  1LaKLb [kdSb*LbK]Sb [[.5]*d0ktdSa<bkd*KLad1<a]Sa d1<a kk*
-    warn "fraction in exponent ignored\n"  if /^[^~]*\./;
-    s,[^-\d].*,;9d**dd*8*d*d7dd**d*6d**d5d*d*4*d3d*2lbd**1lb*0,s;
-    1 while
-	s/(\d);(.*\1([d*]*)[^l]*([^*]*)(\**))/;dd*d**d*$4$3$5$2/;
-    $_ .= "\n"; $_ .= $hold;
-    s,-*.{9}([^9]*)[^0]*0.(.*\|\?.),$2~saSaKdsaLb0kLbkK*+k1$1LaktsbkLax,s;
-    s{(\|\?.)}
-     {$1SadSbdXSaZla-SbKLaLadSb[0Lb-d1lb-*d+K+0kkSb[1Lb/]q]Sa0>a[dk]sadK<a[Lb]};
-    next;
+    #  a negative exponent on 0 divides by 0
+    if (/^-[1-9][^~]*~[.0]*~/) {
+	warn "divide by 0\n";
+	goto Pop;
+    }
+    goto Arith;
 
   Sqrt:
     #  first square root using sed:  8k2v at 1:30am Dec 17, 1996
@@ -303,9 +298,10 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 
 #  END OF GSU dc.sed  [dc.pl]
 
-#  The +, -, *, /, % and ~ commands, as OP, for LEFT and RIGHT, the
+#  The +, -, *, /, %, ~ and ^ commands, as OP, for LEFT and RIGHT, the
 #  second and top items on the stack, with the scale register SCALE.
-#  For / % ~, RIGHT is not zero.
+#  For / % ~, RIGHT is not zero, and for ^ with a negative exponent,
+#  LEFT is not zero.
 #
 #  A sum or difference has as many digits after the decimal point as
 #  the operand with more. A product is truncated to as many as the
@@ -317,8 +313,15 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 #  command, which arrives as \037, gives the remainder on top of the
 #  quotient.
 #
-#  The digit-by-digit substitutions in dc.sed were slow, and its
-#  reciprocal method for division lost digits and got 48 18 / wrong.
+#  For ^, a fraction in the exponent is dropped with a warning. A
+#  power is the exact power truncated to as many digits after the
+#  decimal point as the larger of SCALE and LEFT has, but never more
+#  than LEFT's times the exponent. A negative exponent gives 1 divided
+#  by the power, with SCALE digits after the decimal point.
+#
+#  The digit-by-digit substitutions in dc.sed were slow, its
+#  reciprocal method for division lost digits and got 48 18 / wrong,
+#  and its powers went wrong for exponents from about 980 up.
 sub arithmetic {
     my ($left, $right, $scale, $op) = @_;
     my ($x, $x_scale) = to_digits($left);
@@ -329,6 +332,20 @@ sub arithmetic {
 	my $sum = integer($op,
 	    shift10($x, $max - $x_scale), shift10($y, $max - $y_scale));
 	return from_digits($sum, $max);
+    }
+
+    if ($op eq '^') {
+	warn "fraction in exponent ignored\n" if $y_scale;
+	my $exponent = chop10($y, $y_scale);
+	my $negative = $exponent =~ s/\A-//;
+	my $p_scale = $x_scale * $exponent;
+	my $power = power($x, $exponent);
+	return arithmetic('1', from_digits($power, $p_scale), $scale, '/')
+	    if $negative;
+
+	my $want = $x_scale > $scale ? $x_scale : $scale;
+	$want = $p_scale if $p_scale < $want;
+	return from_digits(chop10($power, $p_scale - $want), $want);
     }
 
     if ($op eq '*') {
@@ -374,6 +391,18 @@ sub integer {
     my $quotient = $x->copy->babs / $y->copy->babs;
     $quotient->bneg if $x->is_neg xor $y->is_neg;
     return $quotient->bstr;
+}
+
+#  The integer M to the power N, a whole number, by squaring.
+sub power {
+    my ($m, $n) = @_;
+    my $power = '1';
+    while ($n > 0) {
+	$power = integer('*', $power, $m) if $n % 2;
+	$n = int($n / 2);
+	$m = integer('*', $m, $m) if $n > 0;
+    }
+    return $power;
 }
 
 #  The dc number NUMBER as the integer of all of its digits, and the
