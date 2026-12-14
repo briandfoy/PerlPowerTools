@@ -199,14 +199,14 @@ READ: while (defined ($read_in1 = sysread $fh1, $buffer1, READSZ)) {
     $bytes_read += $checklength;
 
     my $diff = $read_in1 - $read_in2;
-    next if $diff == 0;
+    next if $diff == 0 && $read_in1 && $read_in2;
 
     if ($volume != 0) {
         my $nlines = $lines_read + 1;
 
         if ($diff < 0) {
             warn "$Program: EOF on $file1 after byte $bytes_read, in line $nlines\n";
-        } else { # $diff > 0
+        } elsif ($diff > 0) {
             warn "$Program: EOF on $file2 after byte $bytes_read, in line $nlines\n";
         }
     }
