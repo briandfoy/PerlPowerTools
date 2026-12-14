@@ -13,6 +13,8 @@ License:
 
 use strict;
 
+use Math::BigInt;
+
 #  dc.pl - an arbitrary precision RPN calculator, using only string ops
 #
 #  Created for the Perl Power Tools project Mar 1999 by running my original
@@ -238,8 +240,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
     $hold = $_;
     goto Mul if /\|\?\*/;
-    goto Div if /\|\?\//;
-    goto Rem if /\|\?\%/;
+    goto Div if /\|\?[\/%]/;
     goto Exp if /\|\?\^/;
 
     /\|\?[+-]/ && s/^(-*)([^~]*~)(-*)([^~]*~).*\|\?(-?).*/$2$4s$3o$1$3$5/s;
@@ -306,24 +307,12 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     goto Endbin;
 
   Div:
-    #  CDDET
     unless (/^[-.0]*[1-9]/) {
 	warn "divide by 0\n";
 	goto Pop;
     }
-    s/(-*)(\d*)\.*([^~]*~-*)(\d*)\.*([^~]*)/$2.$3$1;0$4.$5;0/;
-    1 while
-	s/^\.0([^.]*)\.;*(\d)(\d*);*0*/.$1$2.$3;0/  or
-	s/^([^.]*)(\d)\.([^;]*;)0*(\d*)(\d)\./$1.$2${3}0$4.$5/;
-    s/~(-*)\1(-*);0*([^;]*\d)[^~]*/~123456789743222111~$2$3/;
-    s/(.(.)[^~]*)[^9]*\2.{8}(.)[^~]*/$3~$1/s;
-    s {(\|\?.)}
-  {$1SaSadSaKdlaZ+LaX-1+[sb1]Sbd1>bkLatsbLa[dSa2lbla*-*dLa!=a]dSaxsakLasbLb*t};
-    next;
-
-  Rem:
-    s,\|\?%,|?%Sadla/LaKSa[999]k*Lak-,;
-    next;
+    s/^([^~]*)~([^~]*)~(.*\|K(\d+).*\|\?(.))/divide($2, $1, $4, $5) . "~$3"/se;
+    goto Normal;
 
   Exp:
     # This decimal method is just a little faster than the binary method done
@@ -354,6 +343,52 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
 }
 
 #  END OF GSU dc.sed  [dc.pl]
+
+#  The / and % commands for DIVIDEND and DIVISOR, which is not zero, as
+#  OP. The quotient is truncated toward zero and has exactly SCALE
+#  digits after the decimal point. The remainder is DIVIDEND minus
+#  the quotient times DIVISOR, with as many digits after the decimal
+#  point as the larger of SCALE plus the divisor's and the dividend's.
+#  The reciprocal method in dc.sed lost digits and got 48 18 / wrong.
+sub divide {
+    my ($dividend, $divisor, $scale, $op) = @_;
+    my ($x, $x_scale) = to_bigint($dividend);
+    my ($y, $y_scale) = to_bigint($divisor);
+
+    my $quotient = shift10($x->copy->babs, $y_scale + $scale)
+	/ shift10($y->copy->babs, $x_scale);
+    $quotient->bneg if $x->is_neg xor $y->is_neg;
+    return from_bigint($quotient, $scale) if $op eq '/';
+
+    my $r_scale = $scale + $y_scale;
+    $r_scale = $x_scale if $x_scale > $r_scale;
+    my $remainder = shift10($x, $r_scale - $x_scale)
+	- shift10($quotient * $y, $r_scale - $scale - $y_scale);
+    return from_bigint($remainder, $r_scale);
+}
+
+#  The dc number NUMBER as a Math::BigInt of all of its digits, and
+#  the count of digits after its decimal point: 3.50 is 350 and 2.
+sub to_bigint {
+    my ($number) = @_;
+    my ($sign, $int, $frac) = $number =~ /\A(-?)(\d*)\.?(\d*)\z/;
+    return (Math::BigInt->new("${sign}0$int$frac"), length $frac);
+}
+
+#  The dc number with the digits of the Math::BigInt N and SCALE of
+#  them after the decimal point: 350 and 2 is 3.50.
+sub from_bigint {
+    my ($n, $scale) = @_;
+    my $digits = sprintf '%0*s', $scale + 1, $n->copy->babs->bstr;
+    substr($digits, -$scale, 0) = '.' if $scale;
+    return ($n->is_neg ? '-' : '') . $digits;
+}
+
+#  The Math::BigInt N times 10 to the PLACES power.
+sub shift10 {
+    my ($n, $places) = @_;
+    return $n * Math::BigInt->new('1' . '0' x $places);
+}
 
 =encoding utf8
 
