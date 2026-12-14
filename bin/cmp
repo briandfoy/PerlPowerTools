@@ -221,9 +221,10 @@ exit $saw_difference;
 
 sub skipnum {
     my $n = shift;
-    return hex($n) if ($n =~ m/\A0[Xx]/);
-    return oct($n) if ($n =~ m/\A0o?/);
-    return int($n) if ($n =~ m/\A[0-9]+\z/);
+    $n =~ s/\A\s+//;
+    return hex($n) if ($n =~ m/\A0[Xx][0-9A-Fa-f]+\z/);
+    return oct($n) if ($n =~ m/\A0o?[0-7]+\z/);
+    return int($n) if ($n =~ m/\A[1-9][0-9]*\z/);
     warn "$Program: invalid offset number '$n'\n";
     usage();
 }
