@@ -6,13 +6,18 @@ use Test::More;
 
 require './t/lib/common.pl';
 
-my $dir = 't/data/factor';
+skip_without_test_data();
 
-plan skip_all => "$dir is not in the distribution; run this test from a git clone of the repo"
-	unless -d $dir;
+my $program = 'bin/factor';
+my $dir     = 't/data/factor';
 
-require './bin/factor';
-require './t/factor/lib/run_status.pl';
+sanity_test($program);
+
+{
+	local $0 = $program;
+	require "./$program";
+}
+require './t/factor/lib/harness.pl';
 
 # Each NAME.args file in t/data/factor has the command-line arguments
 # for one case, one per line, and an optional NAME.stdin file has its
@@ -21,13 +26,8 @@ require './t/factor/lib/run_status.pl';
 # made all of these on FreeBSD (see t/data/factor/freebsd-source.txt);
 # don't edit them by hand.
 #
-# On Windows, Perl prints \r\n for \n, so line endings are compared as
-# \n there. Elsewhere they are compared exactly, because FreeBSD puts
-# a \r from standard input into some error messages.
-
-my $program = 'bin/factor';
-
-sanity_test($program);
+# The cases run in this process with standard input and output in
+# memory, so factor gets and prints the same bytes on every platform.
 
 my @cases = sort glob( "$dir/*.args" );
 cmp_ok scalar @cases, '>=', 60, "found the cases in $dir";
@@ -43,12 +43,11 @@ foreach my $args_file ( @cases ) {
 		my @args  = lines( $args_file );
 		my $stdin = -e "$base.stdin" ? slurp( "$base.stdin" ) : '';
 
-		my $r = run_command( $program, \@args, $stdin );
+		my $r = Local::factor->run( $stdin, @args );
 
-		is newlines( $r->{stdout} ), slurp( "$base.stdout.txt" ), 'stdout matches';
-		is newlines( $r->{stderr} ), slurp( "$base.stderr.txt" ), 'stderr matches';
-		is $r->{exit}, 0, 'exits 0';
-		is run_status( \@args, $stdin ), ( lines( "$base.exit" ) )[0], "run returns FreeBSD's status";
+		is $r->{stdout}, slurp( "$base.stdout.txt" ), 'stdout matches';
+		is $r->{stderr}, slurp( "$base.stderr.txt" ), 'stderr matches';
+		is $r->{exit},   ( lines( "$base.exit" ) )[0], "run returns FreeBSD's status";
 		};
 	}
 
@@ -60,14 +59,6 @@ sub lines {
 	open my $fh, '<:raw', $file or die "Could not open <$file>: $!";
 	chomp( my @lines = <$fh> );
 	return @lines;
-	}
-
-# TEXT with \r\n line endings turned into \n on Windows.
-sub newlines {
-	my( $text ) = @_;
-	$text = '' unless defined $text;
-	$text =~ s/\r\n/\n/g if $^O eq 'MSWin32';
-	return $text;
 	}
 
 sub slurp {
