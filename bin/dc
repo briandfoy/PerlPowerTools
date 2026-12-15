@@ -43,11 +43,22 @@ use strict;
 ##  Not implemented:	! \  [! added in dc.pl]
 ##  But implemented:	K Y t # !< !> != fractional-bases
 ##  SunOS sed limits:	199/199 commands (though could pack in 10-20 more)
-##  Limitations: 	scale <= 999; |obase| >= 1; input digits in [0..F]
+##  Limitations: 	|obase| >= 1; input digits in [0..F]
 ##  Completed:		1am Feb 4, 1997
+
+#  dc.pl uses three control characters of its own. \036 and \037 stand
+#  for | and ~ in the input, since those delimit the pattern space.
+#  \034 starts a string that looks like a number, so that P, p, n, Z
+#  and X treat it as a string; arithmetic, comparisons, and k, i, o, v
+#  and Q take the mark off and use it as a number, and as a command it
+#  does nothing. The output-base routine gives each piece of a number
+#  to the \035 command, and then an empty piece, so that the number
+#  prints all at once and wraps like a decimal one.
 
 my ($hold, $line);
 my ($file, $first_line, $source) = ('', 0, '');
+my $column = 0;		# where the output is on its line, for wrapping
+my $pieces = '';	# the number that \035 is putting together
 @ARGV = ( '-' ) unless @ARGV;
 $_ = "|P|K0|I10|O10|?";
 
@@ -88,9 +99,10 @@ for (;;) {
     /\|\?:/ &&
      s/\|\?:([^{}])/|?~[s}L{s}L{s}L}s$1q]S}S}S{[L}1-d0>}S}l$1s$1L$1l{xS$1]dS{x/;
 
-    next if /\|\?[\s~cdfxKIOTr]/;
-    goto Print if /\|\?[pPn]/;
-    /\|\?k/ && s/^(\d{1,3})([.~].*\|K)[^|]*/$2$1/s;
+    next if /\|\?[\s~cdfxKIOTr\034]/;
+    goto Print if /\|\?[pPn\035]/;
+    /\|\?[kiovQ]/ && s/^\034//;
+    /\|\?k/ && s/^(\d+)([.~].*\|K)[^|]*/$2$1/s;
     /\|\?i/ && s/^(-?\d*\.?\d+)(~.*\|I)[^|]*/$2$1/s;
     /\|\?o/ && s/^(-?[1-9]\d*\.?\d*)(~.*\|O)[^|]*/$2$1/s;
     goto Pop   if /\|\?[kio]/;
@@ -108,6 +120,7 @@ for (;;) {
     s/([^\n -[\]-~])/sprintf '\%03o', ord $1/eg;	# sed l command
     s/\n/\\n/g;
     print $_, "\n";
+    $column = 0;
     $_ = $hold;
     next;
 
@@ -120,13 +133,16 @@ for (;;) {
     #  Converts the fraction correctly on negative output bases, unlike
     #  UNIX dc.  Also scales the fraction more accurately than UNIX dc.
     #
+    #  dc.pl gives each piece to \035 in place of printing it with P,
+    #  so that P can print a number as bytes and a long number wraps.
+    #
     s{\|\?[pn]}
-     {|?pKSa0kd[[-]Psa0la-]Sad0>a[0P]sad0=a[A*2+]saOtd0>a1-ZSd[[[[ ]P]sclb
-1!=cSbLdlbtZ[[[-]P0lb-sb]sclb0>c1+]sclb0!<c[0P1+dld>c]scdld>cscSdLbP]q]Sb
-[t[1P1-d0<c]scd0<c]ScO_1>bO1!<cO[16]<bOX0<b[[q]sc[dSbdA>c[A]sbdA=c[B]sbd
-B=c[C]sbdC=c[D]sbdD=c[E]sbdE=c[F]sb]xscLbP]~Sd[dtdZOZ+k1O/Tdsb[.5]*[.1]O
-X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
-+sb1[SbO*dtdldx-LbO*dZlb!<a]dsax]sadXd0<asbsasaLasbLbscLcsdLdsdLdLak[]pP};
+     {|?pKSa0kd[[-]\035sa0la-]Sad0>a[0\035]sad0=a[A*2+]saOtd0>a1-ZSd[[[[ ]\035]sclb
+1!=cSbLdlbtZ[[[-]\0350lb-sb]sclb0>c1+]sclb0!<c[0\0351+dld>c]scdld>cscSdLb\035]q]Sb
+[t[1\0351-d0<c]scd0<c]ScO_1>bO1!<cO[16]<bOX0<b[[q]sc[dSbdA>c[A]sbdA=c[B]sbd
+B=c[C]sbdC=c[D]sbdD=c[E]sbdE=c[F]sb]xscLb\035]~Sd[dtdZOZ+k1O/Tdsb[.5]*[.1]O
+X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]\035OX
++sb1[SbO*dtdldx-LbO*dZlb!<a]dsax]sadXd0<asbsasaLasbLbscLcsdLdsdLdLak[]\035[]pP};
 
     #  For n, skip the newline and pop the number into the scratch
     #  register } that the array routines use.
@@ -134,15 +150,38 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     next;
     }
 
-    /\|\?p/ && s/([^~]*)/$1\n~$1/;
-    # perl: can print partial lines immediately vs buffering in |P
-    #s/(.*\|P)([^|]*)/\n$2$1/s;
-    #s/([^~]*)\n([^~]*)(.*\|P)/$1$3$2/s;
-    $hold = $_;
-    s/~.*//s;
-    tr/\36\37/|~/;
-    print;		# $_, "\n"  if s/.//s;
-    $_ = $hold;
+    #  A string prints as it is. A number prints in decimal, wrapping
+    #  if it is long, except that P prints it as bytes.
+    my ($item, $command) = /^([^~]*)~.*\|\?(.)/s;
+    $item =~ tr/\36\37/|~/;
+    if ($command eq "\035") {
+	if (length $item) {
+	    $pieces .= $item;
+	}
+	else {
+	    #  The number is under the empty piece, and the routine ends
+	    #  with []pP for p but with s} for n, which wraps every digit.
+	    my ($number) = /^[^~]*~([^~]*)/;
+	    my ($base) = /\|O([^|]*)/;
+	    put_number($pieces, /\|\?\035\[\]pP/
+		? exempt_digits($pieces, $base, $number) : ());
+	    $pieces = '';
+	}
+    }
+    elsif ($item =~ s/^\034// or $item !~ /^-?\d*\.?\d+\z/) {
+	put($item);
+    }
+    elsif ($command eq 'P') {
+	put(number_bytes($item));
+    }
+    else {
+	#  p lets the last digit take the last column; n doesn't
+	put_number($item, $command eq 'p' ? length($item) - 1 : ());
+    }
+    if ($command eq 'p') {
+	put("\n");
+	next;
+    }
 
   Pop:
     s/[^~]*~//;
@@ -190,6 +229,7 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     /\|\?Z/         && s/~.*//s;
     /^-?\d*\.?\d+$/ && s/[-.0]*([^.]*)\.*/$1/;
     /\|\?X/         && s/-*[0-9A-F]*\.*([0-9A-F]*).*/$1/s;
+    s/^\034//;		# Z counts all of a string's characters
     s/\|.*//s;
     /~/ && s/[^~]//g;
     s/./a/gs;
@@ -205,11 +245,8 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     next;
 
   Trunc:
-    # for efficiency, doesn't pad with 0s, so 10k 2 5/ returns just .40
-    s/([^.~]*\.*)(.*\|K([^|]*))/$3;9876543210009909:$1,$2/s;
-    1 while
-	s/^([^;]*)([1-9])(0*)([^1]*\2(.)[^:]*\3(9*)[^,]*),(\d)/$1$5$6$4$7,/;
-    s/[^:]*:([^,]*)[^~]*/$1/;
+    #  dc.sed's digit counting here stopped at a scale of 999
+    s/^([^~]*)(~.*\|K(\d+))/truncate_scale($1, $3) . $2/se;
     goto Normal;
 
   Number:
@@ -237,10 +274,13 @@ X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]POX
     s/(.*\|\?)\|\{(.*)\|}/$2~${1}[/s;
     s/\|\{/[/g;
     s/\|\}/]/g;
+    s/^(?=-?\d*\.?\d+~)/\034/;	# mark a string that looks like a number
     next;
 
   Binop:
     /^[^~|]*~[^|]/ or too_few();
+    s/^\034//;
+    s/^([^~]*~)\034/$1/;
     /^-?\d*\.?\d+~/       ||  s/[^~]*(.*\|\?!*[^!=<>])/0$1/s;
     /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
     $hold = $_;
@@ -324,6 +364,100 @@ sub too_few {
     error('Runtime', 'stack has too few elements') unless defined $register;
     $register =~ tr/\36\37/|~/;
     error('Runtime', qq(stack for register "$register" has too few elements));
+}
+
+#  Print TEXT and keep track of the output column.
+sub put {
+    my ($text) = @_;
+    print $text;
+    $column = $text =~ /\n([^\n]*)\z/ ? length $1 : $column + length $text;
+}
+
+#  Print the characters of a number, NUMBER, wrapping it as dc 6.7.6
+#  does with its default line length of 69: a backslash and a newline
+#  go before the number, and before each of its characters, when the
+#  line already has 68 characters, except before the characters whose
+#  positions are in EXEMPT, which may take the last column instead.
+sub LINE_LENGTH () { 69 }
+sub put_number {
+    my ($number, @exempt) = @_;
+    my %exempt = map { $_ => 1 } @exempt;
+    my $out = '';
+    if ($column >= LINE_LENGTH - 1) {
+	$out .= "\\\n";
+	$column = 0;
+    }
+    for my $i (0 .. length($number) - 1) {
+	if ($column >= LINE_LENGTH - 1 and not $exempt{$i}) {
+	    $out .= "\\\n";
+	    $column = 0;
+	}
+	$out .= substr $number, $i, 1;
+	$column++;
+    }
+    print $out;
+}
+
+#  The positions of the characters of TEXT, NUMBER printed in output
+#  base BASE by p, that dc 6.7.6 lets take the last column: the last
+#  digit of the integer part if NUMBER has no fraction, and each digit
+#  of the fraction for which the power of BASE has as many digits as
+#  NUMBER has after its decimal point. A digit in a base above 16 is
+#  a space or point and then two or more characters, and only its
+#  last character can be exempt. This handles only whole bases from 2.
+sub exempt_digits {
+    my ($text, $base, $number) = @_;
+    return length($text) - 1 if $text eq '0';
+    return unless $base =~ /\A[1-9]\d*\z/ and $base >= 2;
+    my $scale = $number =~ /\.(\d*)/ ? length $1 : 0;
+    my $digit = $base > 16 ? length($base - 1) : 1;	# characters in a digit
+    my $step  = $base > 16 ? $digit + 1 : $digit;	# with its space
+    my ($sign, $int, $frac) = $text =~ /\A(-?)([^.]*)(?:\.(.*))?\z/s;
+    my @exempt;
+    push @exempt, length($sign) + length($int) - 1 if !$scale and length $int;
+    return @exempt unless defined $frac;
+    #  the point takes the place of the first fraction digit's space
+    my $last = length($sign) + length($int) + $digit;
+    for (my $radix = '1'; $last < length $text;
+	 $radix = integer('*', $radix, $base), $last += $step) {
+	push @exempt, $last if length $radix == $scale;
+    }
+    return @exempt;
+}
+
+#  The bytes that P prints for NUMBER, as dc 6.7.6 does: the integer
+#  part of its absolute value in base 256, most significant byte first,
+#  then base-256 digits of its fraction, one for each power of 256 that
+#  has no more digits than the fraction has. Zero is one zero byte.
+sub number_bytes {
+    my ($number) = @_;
+    my ($int, $frac) = $number =~ /\A-?0*(\d*)\.?(\d*)\z/;
+    my $bytes = '';
+    while (length $int) {
+	my $quotient = integer('/', $int, 256);
+	$bytes = chr(integer('-', $int, integer('*', $quotient, 256))) . $bytes;
+	$int = $quotient eq '0' ? '' : $quotient;
+    }
+    my $scale = length $frac;
+    (my $f = $frac) =~ s/\A0*(?=\d)//;
+    for (my $radix = '1'; length $radix <= $scale;
+	 $radix = integer('*', $radix, 256)) {
+	$f = integer('*', $f, 256);
+	my $byte = chop10($f, $scale);
+	$bytes .= chr $byte;
+	$f = integer('-', $f, shift10($byte, $scale));
+    }
+    return length $bytes ? $bytes : "\0";
+}
+
+#  NUMBER with no more than SCALE digits after the decimal point, for
+#  the t command that dc.sed's routines use.
+sub truncate_scale {
+    my ($number, $scale) = @_;
+    my ($int, $frac) = split /\./, $number, 2;
+    return $number unless defined $frac;
+    $frac = substr $frac, 0, $scale;
+    return length $frac ? "$int.$frac" : $int;
 }
 
 #  The +, -, *, /, %, ~ and ^ commands, as OP, for LEFT and RIGHT, the
