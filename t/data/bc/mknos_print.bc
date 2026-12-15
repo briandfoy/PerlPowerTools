@@ -1,0 +1,10 @@
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7312652282
+ */
+a = 234234909872340987234
+a *= 2342348885987234239875
+print "a = ";
+print a
+print "\n"
+;;;

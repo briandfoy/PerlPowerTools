@@ -1,0 +1,7 @@
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7364550340
+ *
+ * From the command line: bc -e '...'
+ */
+ibase=16;FFFFFFFFFFFFFFFF;ibase=2;obase=16;print "0x";11000000

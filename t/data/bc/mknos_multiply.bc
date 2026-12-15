@@ -1,0 +1,7 @@
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7312652282
+ *
+ * From the command line: bc -e '...'
+ */
+13453459873490587345*345487969876345345

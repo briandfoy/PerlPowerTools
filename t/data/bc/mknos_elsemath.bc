@@ -1,0 +1,10 @@
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7312652282
+ */
+a = s(1.0)
+if (a < .5)
+  print "LO\n";
+else
+  print "HI\n";
+

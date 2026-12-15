@@ -1,0 +1,123 @@
+#!/usr/bin/env bc -q
+/*
+ * Contributed by mknos (https://github.com/mknos) in
+ * https://github.com/briandfoy/PerlPowerTools/pull/1076#issuecomment-7335749648
+ */
+# ASCII maze generator for GNU bc.
+# Reads one integer seed from standard input.
+
+# Maze dimensions fit GNU bc's default 70-character output line length.
+# GNU bc has no const keyword, so these are plain variables.
+w = 16
+h = 10
+
+# Park-Miller-style state update. bc's arbitrary-precision integers avoid
+# machine-integer overflow. The supplied seed is normalized below.
+define rnd(n) {
+    rng = (rng * 48271) % 2147483647
+    return (rng % n)
+}
+
+maze_seed = read()
+rng = maze_seed % 2147483647
+if (rng < 0) rng = -rng
+if (rng == 0) rng = 1
+
+# vis[] marks visited cells. right_wall[] and down_wall[] hold the two
+# walls owned by each cell. stack_x[] and stack_y[] implement DFS.
+for (i = 0; i < w * h; i++) {
+    vis[i] = 0
+    right_wall[i] = 1
+    down_wall[i] = 1
+}
+
+top = 0
+stack_x[0] = 0
+stack_y[0] = 0
+vis[0] = 1
+
+while (top >= 0) {
+    x = stack_x[top]
+    y = stack_y[top]
+    choices = 0
+
+    if (y > 0) {
+        if (vis[(y - 1) * w + x] == 0) choices += 1
+    }
+    if (x + 1 < w && vis[y * w + x + 1] == 0) choices += 1
+    if (y + 1 < h && vis[(y + 1) * w + x] == 0) choices += 1
+    if (x > 0) {
+        if (vis[y * w + x - 1] == 0) choices += 1
+    }
+
+    if (choices == 0) {
+        top -= 1
+    } else {
+        pick = rnd(choices)
+        nx = x
+        ny = y
+
+        if (y > 0) {
+            if (vis[(y - 1) * w + x] == 0) {
+                if (pick == 0) ny = y - 1
+                pick -= 1
+            }
+        }
+        if (nx == x && ny == y && x + 1 < w && vis[y * w + x + 1] == 0) {
+            if (pick == 0) nx = x + 1
+            pick -= 1
+        }
+        if (nx == x && ny == y && y + 1 < h && vis[(y + 1) * w + x] == 0) {
+            if (pick == 0) ny = y + 1
+            pick -= 1
+        }
+        if (nx == x && ny == y && x > 0) {
+            if (vis[y * w + x - 1] == 0) nx = x - 1
+        }
+
+        here = y * w + x
+        there = ny * w + nx
+        if (nx == x + 1) right_wall[here] = 0
+        if (nx == x - 1) right_wall[there] = 0
+        if (ny == y + 1) down_wall[here] = 0
+        if (ny == y - 1) down_wall[there] = 0
+
+        vis[there] = 1
+        top += 1
+        stack_x[top] = nx
+        stack_y[top] = ny
+    }
+}
+
+# Print the maze. Open the upper-left entrance and lower-right exit.
+print "+   "
+for (x = 1; x < w; x++) print "+---"
+print "+\n"
+
+for (y = 0; y < h; y++) {
+    print "|"
+    for (x = 0; x < w; x++) {
+        cell = y * w + x
+        print "   "
+        if (right_wall[cell]) {
+            print "|"
+        } else {
+            print " "
+        }
+    }
+    print "\n+"
+
+    for (x = 0; x < w; x++) {
+        cell = y * w + x
+        if (x == w - 1 && y == h - 1) {
+            print "   +"
+        } else if (down_wall[cell]) {
+            print "---+"
+        } else {
+            print "   +"
+        }
+    }
+    print "\n"
+}
+
+quit
