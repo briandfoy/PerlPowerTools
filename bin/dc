@@ -72,36 +72,38 @@ my $jumped;		# an operation changed @frames
 my %compiled;		# macro text => its operations
 our $file = '<stdin>';	# where the program is coming from
 
+#  The options are read the way dc 6.7.6 reads them: they stop at the
+#  first argument that isn't one, or after --. -f - doesn't read
+#  standard input then; it only keeps dc from exiting after the
+#  expressions, and no -e, or -f with a file, may come after it.
 sub main {
-    my (@exprs, @files, $exit_after_exprs);
-    while (@ARGV) {
+    my (@exprs, $exit_after_exprs, $keep_going);
+    while (@ARGV and $ARGV[0] =~ /\A-./s) {
 	my $arg = shift @ARGV;
-	if ($arg eq '--') {
-	    push @files, @ARGV;
-	    last;
+	last if $arg eq '--';
+	my ($letter, $name, $value);
+	if ($arg =~ /\A--(expression|file)(?:=(.*))?\z/s) {
+	    ($letter, $name, $value) = (substr($1, 0, 1), $1, $2);
 	}
-	elsif ($arg =~ /\A(?:-e|--expression)(?:=(.*))?\z/s
-	    or $arg =~ /\A-e(.+)\z/s) {
-	    my $expr = defined $1 ? $1 : shift @ARGV;
-	    fatal(qq(option requires an argument: 'e' ("$arg")))
-		unless defined $expr;
-	    push @exprs, "$expr\n";
-	    $exit_after_exprs = 1;
-	}
-	elsif ($arg =~ /\A(?:-f|--file)(?:=(.*))?\z/s
-	    or $arg =~ /\A-f(.+)\z/s) {
-	    my $name = defined $1 ? $1 : shift @ARGV;
-	    fatal(qq(option requires an argument: 'f' ("$arg")))
-		unless defined $name;
-	    push @exprs, read_file($name) . "\n";
-	    $exit_after_exprs = 1 unless $name eq '-';
-	}
-	elsif ($arg =~ /\A-./s) {
-	    fatal(qq(bad command-line option: "$arg"));
+	elsif ($arg =~ /\A-([ef])(.*)\z/s) {
+	    ($letter, $value) = ($1, length $2 ? $2 : undef);
+	    $name = $letter eq 'e' ? 'expression' : 'file';
 	}
 	else {
-	    push @files, $arg;
+	    option_error(sprintf 'bad command-line option: "%s"',
+		$arg =~ /\A--(.*)\z/s ? $1 : substr($arg, 1, 1));
 	}
+	$value = shift @ARGV unless defined $value;
+	option_error(qq(option requires an argument: '$letter' ("$name")))
+	    unless defined $value;
+	if ($letter eq 'f' and $value eq '-') {
+	    $keep_going = 1;
+	    next;
+	}
+	option_error(qq(bad command-line option: "-$letter (--$name)"))
+	    if $keep_going;
+	push @exprs, $letter eq 'e' ? "$value\n" : read_file($value) . "\n";
+	$exit_after_exprs = 1;
     }
 
     if (@exprs) {
@@ -109,29 +111,31 @@ sub main {
 	run_lines('<exprs>', sub {
 	    return $text =~ /\G([^\n]*\n|[^\n]+)/gc ? $1 : undef;
 	});
-	return if $exit_after_exprs;
+	return if $exit_after_exprs and !$keep_going;
     }
-    push @files, '-' unless @files;
-    for my $name (@files) {
-	if ($name eq '-') {
-	    run_lines('<stdin>', sub { scalar <STDIN> });
-	}
-	else {
-	    local $file = $name;
-	    my $line = 1;
-	    run(compile(read_file($name), \$line), '(main)');
-	}
+    unless (@ARGV) {
+	run_lines('<stdin>', sub { scalar <STDIN> });
+	return;
+    }
+    for my $name (@ARGV) {
+	local $file = $name;
+	my $line = 1;
+	run(compile(read_file($name), \$line), '(main)');
     }
 }
 
-#  The contents of the file NAME, or all of standard input for -.
+#  A fatal error in the command-line options, which dc 6.7.6 reports
+#  without a location.
+sub option_error {
+    my ($message) = @_;
+    print STDERR "\nFatal error: $message\n\n";
+    exit 4;
+}
+
+#  The contents of the file NAME.
 sub read_file {
     my ($name) = @_;
     local $/;
-    if ($name eq '-') {
-	my $text = <STDIN>;
-	return defined $text ? $text : '';
-    }
     fatal("path is a directory: $name") if -d $name;
     open my $fh, '<:raw', $name or fatal("cannot open file: $name");
     my $text = <$fh>;
@@ -1218,4 +1222,39 @@ exit;
 =head1 NAME
 
 dc - an arbitrary precision calculator
+
+=head1 SYNOPSIS
+
+dc [C<-e> expr] [C<-f> file] [file ...]
+
+=head1 OPTIONS
+
+B<dc> accepts the following options:
+
+=over 4
+
+=item -e expr, --expression=expr
+
+Run I<expr> as a line of dc. Give it more than once to run more lines.
+
+=item -f file, --file=file
+
+Run the contents of I<file>. Give it more than once to run more files.
+
+=item -f -, --file=-
+
+Don't exit after the expressions and files from C<-e> and C<-f>. This
+doesn't read standard input then, and no C<-e>, or C<-f> with a
+I<file>, may come after it.
+
+=back
+
+The expressions and files from C<-e> and C<-f> run in the order
+given. Then B<dc> exits, unless C<-f -> was given. Otherwise it runs
+each I<file> argument, or standard input if there are none. A I<file>
+argument of C<-> is a file with that name, not standard input.
+
+An option's argument can also follow it directly, as in C<-e2p>, or
+as the next argument, as in C<--expression 2p>. The options end at
+C<--> or the first I<file> argument.
 
