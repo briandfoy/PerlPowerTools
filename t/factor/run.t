@@ -13,10 +13,7 @@ my $dir     = 't/data/factor';
 
 sanity_test($program);
 
-{
-	local $0 = $program;
-	require "./$program";
-}
+require "./$program";
 
 # A subclass that reads standard input from $Input and prints to
 # $Output and $Error. It opens each handle the first time factor asks

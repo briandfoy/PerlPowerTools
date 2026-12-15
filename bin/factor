@@ -14,7 +14,6 @@ License: artistic2
 package PerlPowerTools::factor;
 
 use strict;
-use File::Basename qw(basename);
 
 use constant EXIT_SUCCESS => 0;
 use constant EXIT_FAILURE => 1;
@@ -24,7 +23,7 @@ use Math::BigInt try => 'GMP';
 
 my $VERSION = '2.000';
 
-my $PROGRAM_NAME = basename($0);
+my $PROGRAM_NAME = 'factor';
 
 my $errors = 0;
 

@@ -10,7 +10,6 @@ my $program = 'bin/factor';
 
 subtest setup => sub {
 	use lib qw(.);
-	local $0 = $program;
 	require_ok( $program );
 	};
 
