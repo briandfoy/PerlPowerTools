@@ -4,90 +4,381 @@
 
 Name: kill
 Description: send signals to a process
-Author: Theo Van Dinter, felicity@kluge.net
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
-
-#
-# An implementation of the 'kill' utility in Perl.  Written for the Perl
-# Power Tools (PPT) project by Theo Van Dinter (felicity@kluge.net).
-
 use strict;
+use warnings;
+
+KILL: {
+package PerlPowerTools::kill;
+
 use Config;
+use File::Basename qw(basename);
 
-usage() unless @ARGV;
-my @signals = getsigs();
-my %hsignals = map { $_ => 1 } @signals;
-my $signal = 'TERM';
+our $VERSION = '0.001';
 
-if ($ARGV[0] eq '-l') { # list signals
-	siglist();
-	exit 0;
-}
-elsif ( $ARGV[0] =~ m/\A\-([0-9]+)\Z/ ) { # -signalnumber
-	$signal = $1;
-	shift @ARGV;
-	if ($signal > $#signals) {
-		print "$0: $signal: Unknown signal; valid signals...\n";
-		siglist();
-		exit 1;
+use constant EX_SUCCESS => 0;
+use constant EX_FAILURE => 1;
+use constant EX_USAGE   => 2;
+
+# The range of a pid_t, which is 32 bits on FreeBSD, macOS, Linux, and
+# Windows. %Config doesn't say.
+use constant PID_MIN => -2147483648;
+use constant PID_MAX =>  2147483647;
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+	return $self->_run(@_);
 	}
-}
-elsif ( $ARGV[0] =~ /\A\-(.+)\Z/ ) { # -NAME or -s NAME
-	$signal = $1;
-	shift @ARGV;
-	$signal = shift @ARGV if ( lc $signal eq "s" ); # -s has signalname param.
-	$signal = uc $signal;
-	$signal =~ s/^SIG//; # remove the "SIG" from SIGNAME
-	unless ($hsignals{$signal}) {
-		print "$0: $signal: Unknown signal; valid signals...\n";
-		siglist();
-		exit 1;
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		program   => basename($0),
+		output_fh => \*STDOUT,
+		error_fh  => \*STDERR,
+		%args,
+		}, $class;
+	$self->{signals} = $class->signal_table unless $self->{signals};
+	return $self;
 	}
-}
 
-die "$0: No PIDs specified.\n" unless ( @ARGV );
+sub _run {
+	my( $self, @args ) = @_;
 
-my($ret) = 0;
-foreach ( @ARGV ) { # do the kills...
-	unless (m/\A\-?[0-9]+\Z/) {
-		warn "$0: failed to parse argument '$_'\n";
-		exit 1;
+	return $self->usage unless @args;
+
+	my( $options, @pids ) = $self->process_arguments(@args);
+	@args = @pids;
+
+	if( $options->{missing} ) {
+		$self->error( "option requires an argument -- $options->{missing}" );
+		return $self->usage;
+		}
+
+	return $self->list_signals(@args) if $options->{list};
+
+	my $signal = $self->str2sig('TERM');
+	if( defined $options->{signal} ) {
+		$signal = $self->parse_signal( $options->{signal} );
+		return $self->unknown_signal( $options->{signal} ) unless defined $signal;
+		}
+
+	return $self->usage unless @args;
+
+	return $self->send_signals( $signal, @args );
 	}
-	unless (kill $signal, $_) {
-		warn "$0: $_: $!\n";
-		$ret = 1;
+
+# Turn the command line into options and the arguments after them.
+# The options are list (-l), signal (the text after -s, or after the
+# - of -SIGNAL), and missing (the option that needed an argument and
+# didn't get one).
+#
+# Like FreeBSD, only the first argument can be an option, so -l and -s
+# can't be combined, and anything after the option is an argument.
+# After any signal option, one argument that starts with -- is skipped,
+# which is how to give a negative process group ID.
+sub process_arguments {
+	my( $self, @args ) = @_;
+	my %options;
+	return ( \%options ) unless @args;
+
+	# -HUP, -9, and the like aren't options that Getopt can describe.
+	# Like FreeBSD, any first argument that starts with one - and isn't
+	# -l or -s names a signal, even a lone -.
+	if( $args[0] =~ m/\A-(?!-)/ and $args[0] ne '-l' and $args[0] ne '-s' ) {
+		$options{signal} = substr shift(@args), 1;
+		}
+	elsif( $args[0] eq '-l' or $args[0] eq '-s' ) {
+		# Each option stops Getopt, so it reads only the first one. With
+		# pass_through, a -s with no argument stays in @ARGV rather than
+		# making Getopt warn, so kill can say what BSD says.
+		require Getopt::Long;
+		my $parser = Getopt::Long::Parser->new(
+			config => [ qw(no_ignore_case require_order no_auto_abbrev pass_through) ],
+			);
+		{
+		local @ARGV = @args;
+		$parser->getoptions(
+			'l'   => sub { $options{list} = 1; die "!FINISH" },
+			's=s' => sub { $options{signal} = $_[1]; die "!FINISH" },
+			);
+		@args = @ARGV;
+		}
+
+		if( ! $options{list} and ! defined $options{signal} ) {
+			$options{missing} = 's';
+			shift @args;
+			}
+		}
+
+	return ( \%options, @args ) if $options{list} or $options{missing};
+
+	# kill.c compares only the first two characters, so --foo is
+	# skipped too.
+	shift @args if @args and $args[0] =~ m/\A--/;
+
+	return ( \%options, @args );
 	}
-}
 
-exit $ret;
+# The number for the signal argument of -s or -SIGNAL. Like FreeBSD,
+# a literal 0 is signal 0, which checks that a process exists without
+# sending it anything, and str2sig reads anything else.
+sub parse_signal {
+	my( $self, $arg ) = @_;
+	return 0 if $arg eq '0';
+	return $self->str2sig($arg);
+	}
 
+# FreeBSD's str2sig: the number for a signal argument, or nothing if
+# there's no such signal. Drop a leading SIG in any case, then try, in
+# order, RTMIN, RTMAX, RTMIN+n, or RTMAX-n in the realtime range; a
+# whole decimal number from 1 to the largest; and a listed name,
+# ignoring case. Aliases and NUMnn names aren't names.
+sub str2sig {
+	my( $self, $arg ) = @_;
+	my $table = $self->{signals};
+
+	( my $text = $arg ) =~ s/\ASIG//i;
+
+	my( $rtmin, $rtmax ) = @$table{ qw(rtmin rtmax) };
+	if( defined $rtmin and $text =~ m/\ART(MIN|MAX)(.*)\z/is ) {
+		my( $which, $offset ) = ( uc $1, $2 );
+		my $number = $which eq 'MAX' ? $rtmax : $rtmin;
+		return $number unless length $offset;
+		return unless $offset =~ m/\A[+-][0-9]+\z/ and $offset != 0;
+		$number += $offset;
+		return unless $number >= $rtmin and $number <= $rtmax;
+		return $number;
+		}
+
+	if( $text =~ m/\A[0-9]+\z/ and $text >= 1 and $text <= $table->{max} ) {
+		return $text + 0;
+		}
+
+	my $name = uc $text;
+	return $table->{number_of}{$name} if exists $table->{number_of}{$name};
+	return;
+	}
+
+# The system's signals, from what this perl knows about them in
+# %Config, arranged the way FreeBSD's kill and its libc str2sig and
+# sig2str see them. A caller can pass its own SIG_NAME and SIG_NUM
+# strings, in the format of %Config, and an OS name like $^O, to try
+# another system's signals.
+#
+#   canonical  number => name, for the listed numbers
+#   number_of  uppercase name => number, for the listed names
+#   listed     the numbers that kill -l lists, in order
+#   max        the largest signal number, which plays the part of
+#              FreeBSD's SIGRTMAX as the upper limit
+#   rtmin      the realtime range, if %Config has RTMIN and RTMAX
+#   rtmax
+#
+# A number's name is the first one %Config gives it. %Config lists
+# aliases, such as IOT, CLD, POLL, and Windows' BREAK, after the real
+# names, and like FreeBSD, kill doesn't take them. The listed numbers
+# are those from 1 to the largest whose name is real: not a NUMnn name
+# that perl made up for a number without one, and not in the realtime
+# range. That's FreeBSD's sys_signame.
+sub signal_table {
+	my( $class, $sig_name, $sig_num, $os ) = @_;
+	$sig_name = $Config{sig_name} unless defined $sig_name;
+	$sig_num  = $Config{sig_num}  unless defined $sig_num;
+	$os       = $^O               unless defined $os;
+
+	my @names = split ' ', $sig_name;
+	my @nums  = split ' ', $sig_num;
+
+	my( %first_name, %first_number );
+	my $max = 0;
+	foreach my $i ( 0 .. $#names ) {
+		my( $name, $num ) = ( $names[$i], $nums[$i] );
+		next unless defined $num;
+		$first_number{$name} = $num  unless exists $first_number{$name};
+		$first_name{$num}    = $name unless exists $first_name{$num};
+		$max = $num if $num > $max;
+		}
+
+	my( $rtmin, $rtmax ) = @first_number{ qw(RTMIN RTMAX) };
+	( $rtmin, $rtmax ) = () unless defined $rtmin and defined $rtmax;
+
+	my @listed = grep {
+		exists $first_name{$_}
+			and $first_name{$_} !~ m/\ANUM[0-9]+\z/
+			and ! ( defined $rtmin and $_ >= $rtmin and $_ <= $rtmax )
+		} 1 .. $max;
+
+	my %canonical = map { $_ => $first_name{$_} } @listed;
+	my %number_of = map { uc $first_name{$_} => $_ } @listed;
+
+	# On Windows, %Config makes QUIT the name for 21 and BREAK an alias,
+	# but Perl's kill turns 21 into a console Ctrl-Break event, so take
+	# BREAK as a name there too. It isn't listed.
+	$number_of{BREAK} = $first_number{BREAK}
+		if $os eq 'MSWin32' and defined $first_number{BREAK};
+
+	return {
+		canonical => \%canonical,
+		number_of => \%number_of,
+		listed    => \@listed,
+		max       => $max,
+		rtmin     => $rtmin,
+		rtmax     => $rtmax,
+		};
+	}
+
+# The kill -l text: the listed names separated by spaces, with a
+# newline after the middle one and the last one. For K names the first
+# line has int((K+1)/2). With no gaps in the numbers, that is
+# FreeBSD's newline after NSIG/2 and NSIG-1.
+sub signal_list {
+	my( $self ) = @_;
+	my $table = $self->{signals};
+	my @names = map { $table->{canonical}{$_} } @{ $table->{listed} };
+	return '' unless @names;
+
+	my $first = int( ( @names + 1 ) / 2 );
+	my $text = join( ' ', @names[ 0 .. $first - 1 ] ) . "\n";
+	$text .= join( ' ', @names[ $first .. $#names ] ) . "\n" if $first < @names;
+	return $text;
+	}
+
+# kill -l with no argument lists the signals. With one, it's an exit
+# status, such as $? from a shell, or a signal number: like FreeBSD,
+# take 128 from anything 128 or more, and print the signal's name.
+sub list_signals {
+	my( $self, @args ) = @_;
+
+	return $self->usage if @args > 1;
+	unless( @args ) {
+		$self->output( $self->signal_list );
+		return EX_SUCCESS;
+		}
+
+	my( $arg ) = @args;
+	return $self->usage unless $arg =~ m/\A[0-9]/;
+	unless( $arg =~ m/\A[0-9]+\z/ ) {
+		$self->error( "invalid signal number: $arg" );
+		return EX_USAGE;
+		}
+
+	my $number = $arg + 0;
+	$number -= 128 if $number >= 128;
+
+	my $text = $self->sig2str($number);
+	return $self->unknown_signal($arg) unless defined $text;
+	$self->output( "$text\n" );
+	return EX_SUCCESS;
+	}
+
+# Send SIGNAL, a number, to each process ID. Like FreeBSD, an illegal
+# process ID stops kill right away, after the ones before it got the
+# signal, but a failed kill(2) doesn't, so the status is 1 if any
+# failed. Perl's kill gets the number and never a name, so Perl's own
+# name parsing doesn't matter, and a negative signal, which would make
+# Perl signal a process group (or a process tree on Windows), never
+# comes up.
+sub send_signals {
+	my( $self, $signal, @args ) = @_;
+
+	my $status = EX_SUCCESS;
+	foreach my $arg ( @args ) {
+		my $pid = $self->parse_pid($arg);
+		unless( defined $pid ) {
+			$self->error( "illegal process id: $arg" );
+			return EX_USAGE;
+			}
+		next if kill $signal, $pid;
+		$self->error( "$arg: $!" );
+		$status = EX_FAILURE;
+		}
+
+	return $status;
+	}
+
+# The process ID in ARG, read the way kill.c reads it with strtol(3),
+# or nothing if it's illegal. Leading white space and a sign are fine,
+# but there must be digits, nothing may follow them, and the number
+# must fit in a pid_t.
+sub parse_pid {
+	my( $self, $arg ) = @_;
+	return unless $arg =~ m/\A[ \t\n\x0B\f\r]*([+-]?[0-9]+)\z/;
+	my $pid = $1 + 0;
+	return unless $pid >= PID_MIN and $pid <= PID_MAX;
+	return int $pid;
+	}
+
+# FreeBSD's sig2str: the text for signal NUMBER, or nothing if there
+# is no such signal. A listed number is its name, the realtime range
+# is RTMIN, RTMIN+n up to the middle, RTMAX-n after it, and RTMAX,
+# and any other number up to the largest is itself.
+sub sig2str {
+	my( $self, $number ) = @_;
+	my $table = $self->{signals};
+
+	return if $number < 1 or $number > $table->{max};
+	return $table->{canonical}{$number} if exists $table->{canonical}{$number};
+
+	my( $rtmin, $rtmax ) = @$table{ qw(rtmin rtmax) };
+	if( defined $rtmin and $number >= $rtmin and $number <= $rtmax ) {
+		return 'RTMIN' if $number == $rtmin;
+		return 'RTMAX' if $number == $rtmax;
+		return 'RTMIN+' . ( $number - $rtmin )
+			if $number <= int( ( $rtmin + $rtmax ) / 2 );
+		return 'RTMAX-' . ( $rtmax - $number );
+		}
+
+	return $number;
+	}
+
+# FreeBSD's nosig: say the signal is unknown and list the ones there
+# are, all on standard error.
+sub unknown_signal {
+	my( $self, $name ) = @_;
+	$self->error( "unknown signal $name; valid signals:" );
+	print { $self->{error_fh} } $self->signal_list;
+	return EX_USAGE;
+	}
+
+sub output {
+	my $self = shift;
+	print { $self->{output_fh} } @_;
+	}
+
+# Like BSD's warnx: the program name, the message, and a newline, on
+# standard error. Flush standard output first so the two streams come
+# out in order when they go to the same place.
+sub error {
+	my( $self, $message ) = @_;
+	require IO::Handle;
+	$self->{output_fh}->flush;
+	print { $self->{error_fh} } "$self->{program}: $message\n";
+	}
+
+# BSD's usage, on standard error. Like BSD, it's the same no matter
+# what went wrong.
 sub usage {
-	print "usage:  $0 [-s signalname] PID...
-	$0 [-signalname] PID...
-	$0 [-signalnumber] PID...
-	$0 PID...
-	$0 [-l]
-";
-	exit 1;
-}
-
-sub siglist {
-	foreach my $i (1 .. $#signals) {
-		printf "%2d:%-6s%s",$i,$signals[$i],
-			( ($i % 8 == 0) || ($i == $#signals) )?"\n":" ";
+	my( $self ) = @_;
+	my $pad = ' ' x length "usage: ";
+	print { $self->{error_fh} } join "\n",
+		"usage: $self->{program} [-s signal_name] pid ...",
+		"$pad$self->{program} -l [exit_status]",
+		"$pad$self->{program} -signal_name pid ...",
+		"$pad$self->{program} -signal_number pid ...",
+		'';
+	return EX_USAGE;
 	}
-}
-
-sub getsigs {
-	die 'no signal names detected' unless defined $Config{'sig_name'};
-	my @names = split/\s+/, $Config{'sig_name'};
-	die 'empty signal list' unless @names;
-	return @names;
 }
 
 =head1 NAME
@@ -96,67 +387,211 @@ kill - send signals to a process
 
 =head1 SYNOPSIS
 
-B<kill>
-[ B<-s> I<signalname> C<PID...> ]
-[ B<-signalname> C<PID...> ]
-[ B<-signalnumber> C<PID...> ]
-[ C<PID...> ]
-[ B<-l> ]
+	kill [-s signal_name] pid ...
+	kill -l [exit_status]
+	kill -signal_name pid ...
+	kill -signal_number pid ...
 
 =head1 DESCRIPTION
 
-B<kill> sends a signal to all PIDS specified on the command line.  This is
-typically done to cause a process to terminate and/or to reload configuration
-files, etc.  Signal handlers are specified per program, so the effects of a
-received signal may vary.
+B<kill> sends a signal to each process ID, or lists the signals. It
+follows FreeBSD's kill(1). The signal is TERM unless an option says
+otherwise.
 
-=head1 OPTIONS AND ARGUMENTS
+kill knows the signals that the perl running it knows, from C<sig_name>
+and C<sig_num> in C<%Config>. It has no list of its own.
+
+=head1 OPTIONS
+
+Only the first argument can be an option, so options don't combine.
 
 =over 4
 
-=item I<-s>	This parameter takes a single argument of a signal name (see -l)
-to be sent to the specified PIDs.
+=item B<-s> I<signal_name>
 
-=item I<-signalname>	A short form of the C<-s signalname> parameter.
+Send I<signal_name>, which may also be a number (see L</SIGNALS>).
 
-=item I<-signalnumber>	This parameter specifies that the given signal number
-should be sent to the specified PID listing.
+=item B<->I<signal_name>, B<->I<signal_number>
 
-=item I<-l>	Display a listing of all available signals on the current system.
+The same, for any first argument that starts with a single C<->, such
+as C<-HUP>, C<-SIGHUP>, C<-hup>, or C<-9>. A lone C<-> is an unknown
+signal.
+
+=item B<-l>
+
+List the signal names, separated by spaces, on two lines.
+
+=item B<-l> I<exit_status>
+
+Print the name of one signal. I<exit_status> is a signal number, or an
+exit status such as C<$?> from a shell for a process that a signal
+ended: 128 is taken from anything 128 or more. It must be all digits.
+
+=item B<-->
+
+After any signal option, skip one argument that starts with C<-->.
+Use it to give a negative process ID:
+
+	kill -- -1234
+	kill -HUP -- -1234
 
 =back
 
-=head1 NOTES
+=head1 SIGNALS
 
-If no signal is specified on the command line, SIGTERM is sent to the
-specified PIDs.
+A signal argument is read the way FreeBSD's str2sig(3) reads it:
 
-kill returns 0 on success or >0 if an error occurred.
+=over 4
 
-kill is built-in to csh(1);  See csh(1) for details.
+=item * A leading C<SIG> in any case is ignored, so C<SIGHUP> and
+C<HUP> are the same.
 
-Only the super-user may send signals to other users' processes.
+=item * C<RTMIN>, C<RTMAX>, C<RTMIN+>I<n>, and C<RTMAX->I<n> name the
+realtime signals, on systems that have them.
 
-This version of kill does not support I<-l [signal]> since there didn't seem
-to be any use to the parameter (it didn't work on any platform I tried
-either.)
+=item * A decimal number from 1 to the largest signal number is that
+signal, whether or not it has a name.
 
-Signal names may have the I<SIG> prefix.  i.e.: C<kill -HUP> and C<kill
--SIGHUP> are equivalent.
+=item * Otherwise it's one of the names that C<kill -l> lists, in any
+case. Other names for the same signal, such as C<IOT> or C<CLD>, are
+unknown signals, as they are in FreeBSD.
 
-The signal list C<kill -l> displays in an "extended" form which lists both
-the signal name and the signal number for easy reference.
+=item * C<0>, alone, is signal 0. It sends nothing, but checks that
+the process exists and that kill may signal it.
+
+=back
+
+=head1 PROCESS IDS
+
+A process ID is a decimal number. Like strtol(3), kill allows leading
+white space and a C<+> or C<->, but nothing after the digits. The
+number must fit in a 32-bit C<pid_t>.
+
+As in kill(2), some process IDs are special:
+
+=over 4
+
+=item * 0 signals every process in kill's process group.
+
+=item * -1 signals every process kill may signal.
+
+=item * Any other negative number signals that process group. Give it
+after C<-->, or as the argument after a signal option.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item C<0>
+
+Every signal was sent, or C<-l> printed what it was asked for.
+
+=item C<1>
+
+At least one signal couldn't be sent. kill still tries every process
+ID.
+
+=item C<2>
+
+A usage error, an unknown signal, a bad number for C<-l>, or an
+illegal process ID. kill stops at once, so an illegal process ID stops
+it before the process IDs after it, but after the ones before it.
+
+=back
+
+=head1 DIAGNOSTICS
+
+All messages go to standard error.
+
+=over 4
+
+=item C<kill: unknown signal NAME; valid signals:>
+
+The signal list follows.
+
+=item C<kill: invalid signal number: ARG>
+
+The argument to C<-l> starts with a digit but isn't all digits.
+
+=item C<kill: illegal process id: ARG>
+
+=item C<kill: option requires an argument -- s>
+
+The usage message follows.
+
+=item C<kill: ARG: MESSAGE>
+
+kill(2) failed for process ID I<ARG>, for the reason in I<MESSAGE>.
+
+=back
+
+=head1 PLATFORM NOTES
+
+=head2 macOS
+
+macOS kill is an older FreeBSD kill with Apple's own signal parsing,
+so it differs from this kill, which follows FreeBSD:
+
+=over 4
+
+=item * macOS says C<illegal signal number> for C<-l 9x> and C<-9x>,
+where this kill says C<invalid signal number> for C<-l 9x> and
+C<unknown signal> for C<-9x>.
+
+=item * macOS doesn't take numbers with C<-s>, or after C<-SIG>.
+
+=item * macOS sends numbers past the largest signal, and kill(2)
+fails. This kill says it's an unknown signal.
+
+=back
+
+=head2 Windows
+
+Windows has no signals. Perl emulates C<kill> there, and this kill
+can't do more than Perl's C<kill> does with core modules:
+
+=over 4
+
+=item * Signal 0 checks that kill can open the process.
+
+=item * INT sends a Ctrl-C event, and TERM and BREAK send a Ctrl-Break
+event, to a console process group. That works only for a process that
+shares kill's console, so TERM, the default, often fails.
+
+=item * Every other signal ends the process, with the signal number as
+its exit code.
+
+=item * C<-l> lists only the signals that perl knows on Windows. BREAK
+isn't listed, since C<%Config> calls 21 QUIT, but kill takes it as a
+signal name there.
+
+=item * There are no process groups. A negative process ID names a
+pseudo-process from Perl's fork emulation in the perl running kill,
+so it's never found.
+
+=item * Every failure is C<Invalid argument>, even for a process that
+doesn't exist.
+
+=back
 
 =head1 HISTORY
 
-Perl version rewritten for the Perl Power Tools project from the
-description of the kill program in OpenBSD.
-
-=head1 AUTHOR
-
-Theo Van Dinter (felicity@kluge.net)
+This is a new implementation by brian d foy, following FreeBSD's
+F<bin/kill/kill.c> and its libc str2sig(3) and sig2str(3). It replaces
+an earlier PerlPowerTools kill by Theo Van Dinter.
 
 =head1 SEE ALSO
 
-csh(1), ps(1), kill(2)
+csh(1), ps(1), kill(2), sigaction(2)
 
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
+=cut

@@ -1,0 +1,1 @@
+sig2str.c: the lower half of the realtime range prints as RTMIN+n
