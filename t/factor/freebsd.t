@@ -6,7 +6,10 @@ use Test::More;
 
 require './t/lib/common.pl';
 
-skip_without_test_data();
+my $dir = 't/data/factor';
+
+plan skip_all => "$dir is not in the distribution; run this test from a git clone of the repo"
+	unless -d $dir;
 
 require './bin/factor';
 require './t/factor/lib/run_status.pl';
@@ -23,7 +26,6 @@ require './t/factor/lib/run_status.pl';
 # a \r from standard input into some error messages.
 
 my $program = 'bin/factor';
-my $dir     = 't/data/factor';
 
 sanity_test($program);
 
