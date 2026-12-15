@@ -12,417 +12,925 @@ License:
 =cut
 
 use strict;
+use warnings;
 
-#  dc.pl - an arbitrary precision RPN calculator, using only string ops
+use IO::Handle;
+
+#  dc - an arbitrary precision RPN calculator
 #
-#  Created for the Perl Power Tools project Mar 1999 by running my original
-#  sed version at http://seders.icheme.org through s2p -n.  I fixed up the
-#  result quite a bit, overcoming the s2p and sed limitations, but didn't
-#  optimize the essence of the program.  A normal implementation of dc would
-#  probably use something like Math::BigInt instead of pattern substitution.
+#  This does what Gavin D. Howard's dc 6.7.6 does, following its
+#  source for how it reads programs, runs macros, reports errors, and
+#  prints numbers. It keeps the stack in a Perl array, compiles each
+#  program and macro once into a list of operations, and does its
+#  arithmetic on strings of digits, with Math::BigInt only for numbers
+#  too big for Perl's own integers.
+#
+#  It replaces the Perl conversion of Greg Ubben's dc.sed, which kept
+#  everything, the stack included, in one string that it changed with
+#  regular expressions.
+#
+#  Not implemented: the random numbers of ' " J j, and the options
+#  other than -e and -f.
 
-##  dc.sed created by Greg Ubben <gsu@romulus.ncsc.mil> early 1995, late 1996
-##  @(#)GSU dc.sed 1.0 27-Feb-1997 [non-explanatory]
-##
-##  Examples:
-##	sqrt(2) to 10 digits:	echo "10k 2vp" | dc.sed
-##	20 factorial:		echo "[d1-d1<!*]s! 20l!xp" | dc.sed
-##	sin(ln(7)):		echo "s(l(7))" | bc -c /usr/lib/lib.b | dc.sed
-##	hex to base 60:		echo "60o16i 6B407.CAFE p" | dc.sed
-##	tests most of dc.sed:	echo 16oAk2vp | dc.sed
-##
-##  Format of pattern space:
-##	<stack>|P|K0|I10|O10|ra<stack>|rx<stack>|rZ<stack>|?<input-stack>
-##  Where <stack> is a sequence of 0 or more numbers or strings, each
-##  followed by a tilde (~).  The stack items will not contain [|~].
-##
-##  To debug or analyze, give the dc Y command as input or add it to
-##  embedded dc routines, or add the sed p command to the beginning of
-##  the main loop or at various points in the low-level sed routines.
-##
-##  Not implemented:	! \  [! added in dc.pl]
-##  But implemented:	K Y t # !< !> != fractional-bases
-##  SunOS sed limits:	199/199 commands (though could pack in 10-20 more)
-##  Limitations: 	|obase| >= 1; input digits in [0..F]
-##  Completed:		1am Feb 4, 1997
+binmode STDIN;
+binmode STDOUT;
 
-#  dc.pl uses three control characters of its own. \036 and \037 stand
-#  for | and ~ in the input, since those delimit the pattern space.
-#  \034 starts a string that looks like a number, so that P, p, n, Z
-#  and X treat it as a string; arithmetic, comparisons, and k, i, o, v
-#  and Q take the mark off and use it as a number, and as a command it
-#  does nothing. The output-base routine gives each piece of a number
-#  to the \035 command, and then an empty piece, so that the number
-#  prints all at once and wraps like a decimal one.
+#  A number is a string of decimal digits in the form dc prints it: a
+#  minus sign if it is negative, the whole part without leading zeros,
+#  and, if it has a scale, a point and exactly that many digits, so
+#  -3.50 and .05. Zero is 0, or a point and zeros if it has a scale.
+#  A string is a reference to a scalar, so ref tells them apart.
 
-my ($hold, $line);
-my ($file, $first_line, $source) = ('', 0, '');
+sub LINE_LENGTH () { 69 }
+sub MAX_IBASE   () { 16 }
+sub MAX_OBASE   () { 1000000000 }
+sub MAX_SCALE   () { '18446744073709551614' }
+sub MAX_RAND    () { '18446744073709551615' }
+sub MAX_DIGIT   () { '18446744073709551615' }	# what fits in 64 bits
+
+#  The most digits that two numbers can have together for Perl's own
+#  integers to add, subtract, multiply or divide them.
+sub NATIVE_DIGITS () { length(~0) - 2 }
+
+my @stack;
+my %register;		# name => its stack of values, never empty
+my %array;		# name => { index => value }
+my %array_length;	# name => one more than its largest index
+my ($scale, $ibase, $obase) = (0, 10, 10);
 my $column = 0;		# where the output is on its line, for wrapping
-my $pieces = '';	# the number that \035 is putting together
-@ARGV = ( '-' ) unless @ARGV;
-$_ = "|P|K0|I10|O10|?";
 
-for (;;) {
-    s/\|\?./|?/s;
-    if (/\|\?!*[lLsS;:<>=]?$/) {
-	$line = next_line();
-	last unless defined $line;
-	$line =~ tr/|~/\36\37/;
-	$_ .= $line;
-    }
-    if (/\|\?(#|![^<>=])/) {
-	s/\|\?(.)([^\n~]*)/|?/;
-	($line = $2) =~ tr/\36\37/|~/;
-	warn("! command is deprecated\n") if $1 eq '!';
-    }
-    goto Binop  if /\|\?!*[-+*\/%^<>=\037]/;
-    goto Binop  if /^\|.*\|\?[dpPnQXZvxkiosStT;:r]/s;
-    goto Number if /\|\?[_0-9A-F.]/;
-    goto String if /\|\?\[/;
-    goto Load   if /\|\?l/;
-    goto Load1  if /\|\?L/;
-    goto Save   if /\|\?[sS]/;
+#  The macros being run, innermost last. Each is the operations, the
+#  index of the next one, its name for error messages, how many tail
+#  calls replaced it, and whether it is a ? command's input.
+sub CODE () { 0 }
+sub PC   () { 1 }
+sub NAME () { 2 }
+sub TAIL () { 3 }
+sub READ () { 4 }
+my @frames;
+my $jumped;		# an operation changed @frames
+my %compiled;		# macro text => its operations
+our $file = '<stdin>';	# where the program is coming from
 
-    /\|\?c/ && s/[^|]*//;
-    /\|\?d/ && s/([^~]*~)/$1$1/;
-    /^[^|].*\|\?f/s && s/\|\?f/|?f[pSbz0<aLb]dSaxsaLa/;
-    /\|\?x/ && s/([^~]*~)(.*\|\?x)~*/$2$1/s;
-    /\|\?[KIO]/ && s/(.*\|([KIO])([^|]*).*\|\?\2)/$3~$1/s;
-    /\|\?T/ && s/\.*0*~/~/;
-    /\|\?r/ && (s/^([^~|]*~)([^~|]*~)/$2$1/ || too_few());
-
-    # a slow, non-stackable array implementation in dc, just for completeness
-    # A fast, stackable, associative array implementation could be done in sed
-    # (format: {key}value{key}value...), but would be longer, like load & save.
-    /\|\?;/ &&
-     s/\|\?;([^{}])/|?~[s}s{L{s}q]S}[S}l$1L}1-d0>}s$1L$1l{xS$1]dS{xL}/;
-    /\|\?:/ &&
-     s/\|\?:([^{}])/|?~[s}L{s}L{s}L}s$1q]S}S}S{[L}1-d0>}S}l$1s$1L$1l{xS$1]dS{x/;
-
-    next if /\|\?[\s~cdfxKIOTr\034]/;
-    goto Print if /\|\?[pPn\035]/;
-    /\|\?[kiovQ]/ && s/^\034//;
-    /\|\?k/ && s/^(\d+)([.~].*\|K)[^|]*/$2$1/s;
-    /\|\?i/ && s/^(-?\d*\.?\d+)(~.*\|I)[^|]*/$2$1/s;
-    /\|\?o/ && s/^(-?[1-9]\d*\.?\d*)(~.*\|O)[^|]*/$2$1/s;
-    goto Pop   if /\|\?[kio]/;
-    goto Trunc if /\|\?t/;
-    goto Input if /\|\?\?/;
-    goto Break if /\|\?Q/;
-    goto Quit  if /\|\?q/;
-    $hold = $_;
-    goto Count if /\|\?[XZz]/;
-    goto Sqrt  if /\|\?v/;
-    if (/\|\?([^Y])/s) {
-	(my $char = $1) =~ tr/\36\37/|~/;
-	error('Parse', "bad character '$char'");
-    }
-    s/([^\n -[\]-~])/sprintf '\%03o', ord $1/eg;	# sed l command
-    s/\n/\\n/g;
-    print $_, "\n";
-    $column = 0;
-    $_ = $hold;
-    next;
-
-  Print:
-    if (/^-?\d*\.?\d+~.*\|\?[pn]/s and not /\|O10\|/) {
-	my $pop = /\|\?n/;
-
-    #  Print a number in a non-decimal output base.  Uses registers a,b,c,d.
-    #  Handles fractional output bases (O<-1 or O>=1), unlike other dc's.
-    #  Converts the fraction correctly on negative output bases, unlike
-    #  UNIX dc.  Also scales the fraction more accurately than UNIX dc.
-    #
-    #  dc.pl gives each piece to \035 in place of printing it with P,
-    #  so that P can print a number as bytes and a long number wraps.
-    #
-    s{\|\?[pn]}
-     {|?pKSa0kd[[-]\035sa0la-]Sad0>a[0\035]sad0=a[A*2+]saOtd0>a1-ZSd[[[[ ]\035]sclb
-1!=cSbLdlbtZ[[[-]\0350lb-sb]sclb0>c1+]sclb0!<c[0\0351+dld>c]scdld>cscSdLb\035]q]Sb
-[t[1\0351-d0<c]scd0<c]ScO_1>bO1!<cO[16]<bOX0<b[[q]sc[dSbdA>c[A]sbdA=c[B]sbd
-B=c[C]sbdC=c[D]sbdD=c[E]sbdE=c[F]sb]xscLb\035]~Sd[dtdZOZ+k1O/Tdsb[.5]*[.1]O
-X^*dZkdXK-1+ktsc0kdSb-[Lbdlb*lc+tdSbO*-lb0!=aldx]dsaxLbsb]sad1!>a[[.]\035OX
-+sb1[SbO*dtdldx-LbO*dZlb!<a]dsax]sadXd0<asbsasaLasbLbscLcsdLdsdLdLak[]\035[]pP};
-
-    #  For n, skip the newline and pop the number into the scratch
-    #  register } that the array routines use.
-    $pop && s/(\|\?p.*?)\[\]pP/$1s}/s;
-    next;
-    }
-
-    #  A string prints as it is. A number prints in decimal, wrapping
-    #  if it is long, except that P prints it as bytes.
-    my ($item, $command) = /^([^~]*)~.*\|\?(.)/s;
-    $item =~ tr/\36\37/|~/;
-    if ($command eq "\035") {
-	if (length $item) {
-	    $pieces .= $item;
+sub main {
+    my (@exprs, @files, $exit_after_exprs);
+    while (@ARGV) {
+	my $arg = shift @ARGV;
+	if ($arg eq '--') {
+	    push @files, @ARGV;
+	    last;
+	}
+	elsif ($arg =~ /\A(?:-e|--expression)(?:=(.*))?\z/s
+	    or $arg =~ /\A-e(.+)\z/s) {
+	    my $expr = defined $1 ? $1 : shift @ARGV;
+	    fatal(qq(option requires an argument: 'e' ("$arg")))
+		unless defined $expr;
+	    push @exprs, "$expr\n";
+	    $exit_after_exprs = 1;
+	}
+	elsif ($arg =~ /\A(?:-f|--file)(?:=(.*))?\z/s
+	    or $arg =~ /\A-f(.+)\z/s) {
+	    my $name = defined $1 ? $1 : shift @ARGV;
+	    fatal(qq(option requires an argument: 'f' ("$arg")))
+		unless defined $name;
+	    push @exprs, read_file($name) . "\n";
+	    $exit_after_exprs = 1 unless $name eq '-';
+	}
+	elsif ($arg =~ /\A-./s) {
+	    fatal(qq(bad command-line option: "$arg"));
 	}
 	else {
-	    #  The number is under the empty piece, and the routine ends
-	    #  with []pP for p but with s} for n, which wraps every digit.
-	    my ($number) = /^[^~]*~([^~]*)/;
-	    my ($base) = /\|O([^|]*)/;
-	    put_number($pieces, /\|\?\035\[\]pP/
-		? exempt_digits($pieces, $base, $number) : ());
-	    $pieces = '';
+	    push @files, $arg;
 	}
     }
-    elsif ($item =~ s/^\034// or $item !~ /^-?\d*\.?\d+\z/) {
-	put($item);
+
+    if (@exprs) {
+	my $text = join '', @exprs;
+	run_lines('<exprs>', sub {
+	    return $text =~ /\G([^\n]*\n|[^\n]+)/gc ? $1 : undef;
+	});
+	return if $exit_after_exprs;
     }
-    elsif ($command eq 'P') {
-	put(number_bytes($item));
+    push @files, '-' unless @files;
+    for my $name (@files) {
+	if ($name eq '-') {
+	    run_lines('<stdin>', sub { scalar <STDIN> });
+	}
+	else {
+	    local $file = $name;
+	    my $line = 1;
+	    run(compile(read_file($name), \$line), '(main)');
+	}
+    }
+}
+
+#  The contents of the file NAME, or all of standard input for -.
+sub read_file {
+    my ($name) = @_;
+    local $/;
+    return scalar <STDIN> // '' if $name eq '-';
+    fatal("path is a directory: $name") if -d $name;
+    open my $fh, '<:raw', $name or fatal("cannot open file: $name");
+    my $text = <$fh>;
+    return defined $text ? $text : '';
+}
+
+#  Run the program that NEXT, a code ref, gives a line at a time, the
+#  way dc runs its standard input and -e expressions: each line runs
+#  once it is read, along with the lines that a string continues onto
+#  or that a backslash at the end of a line joins to it.
+sub run_lines {
+    (local $file, my $next) = @_;
+    my $line = 1;
+    while (defined(my $text = $next->())) {
+	while ($text =~ /\\\n\z/) {
+	    my $more = $next->();
+	    last unless defined $more;
+	    $text .= $more;
+	}
+	run(compile($text, \$line, $next), '(main)');
+    }
+}
+
+#  Run the operations CODE as the main program, called NAME.
+sub run {
+    my ($code, $name) = @_;
+    @frames = ([ $code, 0, $name, 0, 0 ]);
+    FRAME: while (@frames) {
+	$jumped = 0;
+	my $frame = $frames[-1];
+	my $ops = $frame->[CODE];
+	while ($frame->[PC] < @$ops) {
+	    my $op = $ops->[ $frame->[PC]++ ];
+	    $op->[0]->($op);
+	    next FRAME if $jumped;
+	}
+	pop @frames;
+    }
+}
+
+#  Stop, the way q does when there is nothing left to return to.
+sub finish {
+    STDOUT->flush;
+    exit 0;
+}
+
+#  The compiler. Each operation is an array of the code that does it
+#  and that code's arguments.
+
+my %simple;		# command => its operation
+BEGIN {
+    my %code = (
+	'+' => \&op_arithmetic, '-' => \&op_arithmetic,
+	'*' => \&op_arithmetic, '/' => \&op_arithmetic,
+	'%' => \&op_arithmetic, '^' => \&op_arithmetic,
+	'~' => \&op_arithmetic,
+	'|' => \&op_modexp,     '$' => \&op_truncate,
+	'@' => \&op_places,     'H' => \&op_places,   'h' => \&op_places,
+	'(' => \&op_compare,    '{' => \&op_compare,
+	')' => \&op_compare,    '}' => \&op_compare,
+	'G' => \&op_compare,    'M' => \&op_compare,  'm' => \&op_compare,
+	'N' => \&op_not,
+	'c' => \&op_clear,      'd' => \&op_duplicate,
+	'r' => \&op_swap,       'R' => \&op_pop,
+	'z' => \&op_depth,      ',' => \&op_exec_depth,
+	'f' => \&op_print_stack,
+	'p' => \&op_print,      'n' => \&op_print,    'P' => \&op_print,
+	'K' => \&op_get,        'I' => \&op_get,      'O' => \&op_get,
+	'T' => \&op_get,        'U' => \&op_get,      'V' => \&op_get,
+	'W' => \&op_get,
+	'k' => \&op_set,        'i' => \&op_set,      'o' => \&op_set,
+	'v' => \&op_sqrt,       'b' => \&op_abs,      'a' => \&op_asciify,
+	'u' => \&op_is,         't' => \&op_is,
+	'X' => \&op_scale,      'Z' => \&op_length,
+	'x' => \&op_execute,    '?' => \&op_read,
+	'q' => \&op_quit,       'Q' => \&op_quit,
+    );
+    %simple = map { $_ => [ $code{$_}, $_ ] } keys %code;
+}
+
+my %register_code = (
+    's' => \&op_store,      'S' => \&op_store_push,
+    'l' => \&op_load,       'L' => \&op_load_pop,
+    ':' => \&op_array_store, ';' => \&op_array_load,
+    'y' => \&op_register_depth, 'Y' => \&op_array_length,
+);
+
+my %setting = (gl => LINE_LENGTH, gx => 0, gz => 0);
+
+#  Compile the program TEXT, counting its lines in the scalar that
+#  LINE refers to. In dc's line-at-a-time modes, MORE is a code ref
+#  that gives the next line, for a string that goes onto it. If READ
+#  is true, TEXT is the input to a ? command.
+sub compile {
+    my ($text, $line, $more, $read) = @_;
+    my @code;
+    pos($text) = 0;
+    while (1) {
+	$text =~ /\G[ \t\r\f\x0B]+/gc;
+	my $at = pos $text;
+	last if $at >= length $text;
+	my $c = substr $text, $at, 1;
+	pos($text) = $at + 1;
+
+	if    (my $op = $simple{$c}) {
+	    parse_error('read() call inside of a read() call', 'Runtime', $line)
+		if $read and $c eq '?';
+	    push @code, $op;
+	}
+	elsif ($c eq "\n") { $$line++ }
+	elsif ($c =~ /[0-9A-F]/ or $c eq '.' and $text =~ /\G(?=[0-9A-F])/) {
+	    push @code, lex_number(\$text, $c, $line);
+	}
+	elsif ($c eq '_') {
+	    #  _ before a number is its minus sign, and otherwise negates
+	    if ($text =~ /\G(?=[0-9A-F.])/) {
+		$text =~ /\G(.)/gcs;
+		my $start = $1;
+		$start eq '.' and $text !~ /\G(?=[0-9A-F])/
+		    and parse_error("bad character '.'", 'Parse', $line);
+		push @code, lex_number(\$text, $start, $line);
+	    }
+	    push @code, [ \&op_negate ];
+	}
+	elsif ($c eq '[') {
+	    push @code, [ \&op_push, \ lex_string(\$text, $line, $more) ];
+	}
+	elsif ($c eq '#') { $text =~ /\G[^\n]*/gc }
+	elsif (my $code = $register_code{$c}) {
+	    push @code, [ $code, lex_register(\$text, $line) ];
+	}
+	elsif ($c eq '<' or $c eq '>' or $c eq '=' or $c eq '!') {
+	    if ($c eq '!') {
+		$text =~ /\G([<>=])/gc
+		    or parse_error("bad character '!'", 'Parse', $line);
+		$c .= $1;
+	    }
+	    my $then = lex_register(\$text, $line);
+	    my $else;
+	    $text =~ /\G(?:[ \t\r\f\x0B]+|#[^\n]*)*/gc;
+	    $else = lex_register(\$text, $line) if $text =~ /\Ge/gc;
+	    push @code, [ \&op_conditional, $c, $then, $else ];
+	}
+	elsif ($c eq 'g') {
+	    $text =~ /\G(.?)/gcs;
+	    my $setting = $setting{"g$1"};
+	    defined $setting or parse_error("bad character '$1'", 'Parse', $line);
+	    push @code, [ \&op_push, $setting ];
+	}
+	elsif ($c eq 'e') { parse_error('bad token', 'Parse', $line) }
+	else  { parse_error("bad character '$c'", 'Parse', $line) }
+    }
+    parse_error('bad read() expression', 'Runtime') if $read and !@code;
+    return \@code;
+}
+
+#  The operations for the number that starts with the character START
+#  and goes on in the string that TEXT refers to. A backslash and a
+#  newline inside a number join its lines, and an e starts an
+#  exponent of ten, which can start with _ for a negative one.
+sub lex_number {
+    my ($text, $start, $line) = @_;
+    my $number = $start . lex_digits($text, $start eq '.');
+    my @code = ([ \&op_number, $number ]);
+    if ($$text =~ /\Ge/gc) {
+	my $negative = $$text =~ /\G_/gc;
+	unless ($$text =~ /\G(?=[0-9A-F])/) {
+	    $$text =~ /\G(.?)/s;
+	    parse_error("bad character '$1'", 'Parse', $line);
+	}
+	push @code, [ \&op_number, lex_digits($text, 1) ],
+	    $simple{ $negative ? 'h' : 'H' };
+    }
+    return @code;
+}
+
+#  The digits and point, if POINT is false, of a number in the string
+#  that TEXT refers to, without the backslashes and newlines that join
+#  its lines. dc doesn't count those newlines as lines.
+sub lex_digits {
+    my ($text, $point) = @_;
+    my $digits = '';
+    while (1) {
+	if    ($$text =~ /\G([0-9A-F]+)/gc) { $digits .= $1 }
+	elsif (!$point and $$text =~ /\G\./gc) { $digits .= '.'; $point = 1 }
+	elsif ($$text =~ /\G\\\n[ \t\r\f\x0B]*/gc) {
+	    last unless $$text =~ /\G(?=[0-9A-F])/
+		or !$point and $$text =~ /\G(?=\.)/;
+	}
+	else { last }
+    }
+    return $digits;
+}
+
+#  The string after a [ in the string that TEXT refers to, up to its
+#  matching ]. A backslash makes the character after it part of the
+#  string, without the backslash. If the string doesn't end, MORE can
+#  give another line for it.
+sub lex_string {
+    my ($text, $line, $more) = @_;
+    my $start = pos $$text;
+    while (1) {
+	my ($string, $depth, $newlines) = ('', 1, 0);
+	while (1) {
+	    if    ($$text =~ /\G([^][\\\n]+)/gc) { $string .= $1 }
+	    elsif ($$text =~ /\G\\(.)/gcs)  { $string .= $1; $newlines++ if $1 eq "\n" }
+	    elsif ($$text =~ /\G\n/gc)      { $string .= "\n"; $newlines++ }
+	    elsif ($$text =~ /\G\[/gc)      { $string .= '['; $depth++ }
+	    elsif ($$text =~ /\G\]/gc)      {
+		unless (--$depth) {
+		    $$line += $newlines;
+		    return $string;
+		}
+		$string .= ']';
+	    }
+	    else { last }
+	}
+	my $next = $more ? $more->() : undef;
+	parse_error('string end cannot be found', 'Parse', $line)
+	    unless defined $next;
+	$$text .= $next;
+	pos($$text) = $start;
+    }
+}
+
+#  The register named by the character after a register command.
+sub lex_register {
+    my ($text, $line) = @_;
+    $$text =~ /\G(.)/gcs or parse_error('bad token', 'Parse', $line);
+    parse_error("bad character '\n'", 'Parse', $line) if $1 eq "\n";
+    return $1;
+}
+
+#  Errors. dc 6.7.6 says what kind of error it was, and where: the
+#  file and LINE for an error it finds while it reads a program, and
+#  otherwise the macros it was running, innermost first. It stops
+#  with an exit status for the kind.
+
+sub error {
+    my ($kind, $message, $line) = @_;
+    STDOUT->flush;
+    my $where = '';
+    if ($line) {
+	$where = "    $file:$$line\n";
     }
     else {
-	#  p lets the last digit take the last column; n doesn't
-	put_number($item, $command eq 'p' ? length($item) - 1 : ());
+	my @names = map { $_->[NAME] } reverse @frames;
+	@names = ('(main)') unless @names;
+	my $width = length $#names;
+	$where .= sprintf "    %*d: %s\n", $width, $_, $names[$_]
+	    for 0 .. $#names;
     }
-    if ($command eq 'p') {
-	put("\n");
-	next;
+    print STDERR "\n$kind error: $message\n$where\n";
+    exit({ Math => 1, Parse => 2, Runtime => 3, Fatal => 4 }->{$kind});
+}
+
+sub parse_error {
+    my ($message, $kind, $line) = @_;
+    error($kind, $message, $line);
+}
+
+sub fatal       { error('Fatal', $_[0]) }
+sub math_error  { error('Math', $_[0]) }
+sub too_few     { error('Runtime', 'stack has too few elements') }
+sub wrong_type  { error('Runtime', 'variable or array element is the wrong type') }
+
+#  Make sure the stack has at least COUNT items.
+sub need { @stack >= $_[0] or too_few() }
+
+#  Pop a number off the stack.
+sub pop_number {
+    my $x = pop @stack;
+    wrong_type() if ref $x;
+    return $x;
+}
+
+#  The whole number that a command uses NUMBER as, such as a scale or
+#  an array index: its integer part, which must fit in 64 bits.
+sub whole_number {
+    my ($number) = @_;
+    math_error('negative number') if $number =~ /\A-/;
+    (my $whole = $number) =~ s/\..*//s;
+    $whole = '0' if $whole eq '';
+    math_error('overflow: number cannot fit')
+	if compare_whole($whole, MAX_DIGIT) > 0;
+    return $whole;
+}
+
+#  Compare the whole numbers M and N, which aren't negative.
+sub compare_whole {
+    my ($m, $n) = @_;
+    return length $m <=> length $n || $m cmp $n;
+}
+
+#  The operations.
+
+sub op_push   { push @stack, $_[0][1] }
+sub op_clear  { @stack = () }
+sub op_depth  { push @stack, scalar @stack }
+
+sub op_duplicate { need(1); push @stack, $stack[-1] }
+sub op_pop       { need(1); pop @stack }
+sub op_swap      { need(2); @stack[-2, -1] = @stack[-1, -2] }
+
+#  A number in the program, which means something new when the input
+#  base changes, so the operation keeps the base it last used.
+sub op_number {
+    my ($op) = @_;
+    if (!defined $op->[2] or $op->[2] != $ibase) {
+	$op->[3] = parse_number($op->[1], $ibase);
+	$op->[2] = $ibase;
     }
+    push @stack, $op->[3];
+}
 
-  Pop:
-    s/[^~]*~//;
-    next;
+sub op_arithmetic {
+    my ($op) = @_;
+    need(2);
+    my $right = pop_number();
+    my $left  = pop_number();
+    push @stack, arithmetic($left, $right, $scale, $op->[1]);
+}
 
-  Load:
-    s/(.*\|\?.)(.)/${2}0~$1/s;
-    s/^(.)0(.*\|r\1([^~|]*)~)/$1$3$2/s;
-    s/.//s;
-    next;
+sub op_negate {
+    need(1);
+    push @stack, negate(pop_number());
+}
 
-  Load1:
-    s/(.*\|\?.)(.)/$2$1/s;
-    s/^(.)(.*\|r\1)([^~|]*~)/|$3$2/s;
-    /^\|/ or too_few(substr $_, 0, 1);
-    s/.//s;
-    next;
+sub op_abs {
+    need(1);
+    (my $x = pop_number()) =~ s/\A-//;
+    push @stack, $x;
+}
 
-  Save:
-    s/(.*\|\?.)(.)/$2$1/s;
-    /^(.).*\|r\1/s || s/((.).*\|)/$1r$2|/s;
-    /\|\?S/        && s/((.).*\|r\2)/$1~/s;
-    s/(.)([^~]*~)(.*\|r\1)[^~|]*~?/$3$2/s;
-    next;
+sub op_truncate {
+    need(1);
+    my $x = pop_number();
+    $x =~ s/\..*//s;
+    $x = '0' if $x eq '' or $x eq '-';
+    push @stack, $x;
+}
 
-  Quit:
-    last unless s/\|\?[^~]*~[^~]*~/|?q/;
-    next;
+#  @ sets a number's scale, and H and h move its point right and left.
+sub op_places {
+    my ($op) = @_;
+    need(2);
+    my $places = pop_number();
+    my $x = pop_number();
+    math_error('non-integer number') if $places =~ /\.\d*[1-9]/;
+    $places = whole_number($places);
+    my ($digits, $x_scale) = to_digits($x);
+    if ($op->[1] eq '@') {
+	push @stack, $places < $x_scale
+	    ? from_digits(chop10($digits, $x_scale - $places), $places)
+	    : from_digits(shift10($digits, $places - $x_scale), $places);
+    }
+    elsif ($op->[1] eq 'H') {
+	push @stack, $places <= $x_scale
+	    ? from_digits($digits, $x_scale - $places)
+	    : from_digits(shift10($digits, $places - $x_scale), 0);
+    }
+    else {
+	push @stack, is_zero($x) ? $x : from_digits($digits, $x_scale + $places);
+    }
+}
 
-  Break:
-    s/(\d*)/$1;987654321009;/;
-    1 while
-	s/^([^;]*)([1-9])(0*)([^1]*\2(.)[^;]*\3(9*).*\|\?.)[^~]*~/$1$5$6$4/s;
-    goto Pop;
+#  | gives the second item to the power of the first, modulo the top
+sub op_modexp {
+    need(3);
+    my $modulus  = pop_number();
+    my $exponent = pop_number();
+    my $base     = pop_number();
+    math_error('divide by 0') if is_zero($modulus);
+    math_error('negative number') if $exponent =~ /\A-/;
+    math_error('non-integer number')
+	if grep { /\.\d*[1-9]/ } $base, $exponent, $modulus;
+    s/\..*//s, $_ eq '' && ($_ = '0') for $base, $exponent, $modulus;
+    require Math::BigInt;
+    my $negative = $base =~ s/\A-// && $exponent =~ /[13579]\z/;
+    $modulus =~ s/\A-//;
+    return push @stack, 1 if $exponent eq '0';
+    my $result = Math::BigInt->new($base)->bmodpow($exponent, $modulus)->bstr;
+    push @stack, $negative && $result ne '0' ? "-$result" : $result;
+}
 
-  Input:
-    $line = <STDIN>;
-    last unless defined $line;
-    $line =~ tr/|~/\36\37/;
-    $_ .= "\n" . $line;
-    s/\|\?\?(.*)(\n.*)\n/|?$2~$1/s;
-    next;
+#  ( { ) } compare the top two items, G tests whether they are equal,
+#  and M and m are and and or.
+my %compare = (
+    '(' => sub { $_[0] > 0 },  '{' => sub { $_[0] >= 0 },
+    ')' => sub { $_[0] < 0 },  '}' => sub { $_[0] <= 0 },
+    'G' => sub { $_[0] == 0 },
+);
+sub op_compare {
+    my ($op) = @_;
+    need(2);
+    my $right = pop_number();
+    my $left  = pop_number();
+    my $c = $op->[1];
+    my $true = $c eq 'M' ? !is_zero($left) && !is_zero($right)
+	     : $c eq 'm' ? !is_zero($left) || !is_zero($right)
+	     : $compare{$c}->(compare($left, $right));
+    push @stack, $true ? 1 : 0;
+}
 
-  Count:
-    /\|\?Z/         && s/~.*//s;
-    /^-?\d*\.?\d+$/ && s/[-.0]*([^.]*)\.*/$1/;
-    /\|\?X/         && s/-*[0-9A-F]*\.*([0-9A-F]*).*/$1/s;
-    s/^\034//;		# Z counts all of a string's characters
-    s/\|.*//s;
-    /~/ && s/[^~]//g;
-    s/./a/gs;
-    do {			# $_ = length;
-	s/a{10}/b/g;
-	s/(b*a*)/$1a9876543210;/;
-	s/a.{9}(.).*;/$1/;
-	y/b/a/;
-    } while /a/;
-    $_ .= "\n"; $_ .= $hold;
-    /\|\?z/ && s/\n/\n~/;
-    s/\n[^~]*//;
-    next;
+sub op_not {
+    need(1);
+    push @stack, is_zero(pop_number()) ? 1 : 0;
+}
 
-  Trunc:
-    #  dc.sed's digit counting here stopped at a scale of 999
-    s/^([^~]*)(~.*\|K(\d+))/truncate_scale($1, $3) . $2/se;
-    goto Normal;
+#  The commands that execute a register if a comparison of the top
+#  two items, the top on the right, is true, or execute the else
+#  register if it isn't.
+my %condition = (
+    '<'  => sub { $_[0] > 0 },  '>'  => sub { $_[0] < 0 },
+    '='  => sub { $_[0] == 0 }, '!<' => sub { $_[0] <= 0 },
+    '!>' => sub { $_[0] >= 0 }, '!=' => sub { $_[0] != 0 },
+);
+sub op_conditional {
+    my ($op) = @_;
+    need(2);
+    my $right = pop_number();
+    my $left  = pop_number();
+    my $name = $condition{ $op->[1] }->(compare($left, $right))
+	? $op->[2] : $op->[3];
+    return unless defined $name;
+    my $macro = $register{$name} ? $register{$name}[-1] : '0';
+    wrong_type() unless ref $macro;
+    call($$macro);
+}
 
-  Number:
-    s/(.*\|\?)(_?[0-9A-F]*\.?[0-9A-F]*)/$2~$1~/s;
-    s/^_/-/;
-    goto Normal  if /^[^A-F~]*~.*\|I10\|/s or /^[-0.]*~/;
-    s {([^.~]*)\.*([^~]*)}
-      {[Ilb^lbk/,$1$2~0A1B2C3D4E5F1=11223344556677889900;.$2};
-    1 while
-	s/^([^,]*),(-*)([0-F])([^;]*(.)\3[^1;]*(1*))/I*+$1$2$6$5~,$2$4/;
-    s {...([^/]*.)([^,]*)[^.]*(.*\|\?.)}
-      {$2$3KSb[99]k$1]SaSaXSbLalb0<aLakLbktLbk}s;
-    next;
+sub op_execute {
+    need(1);
+    return unless ref $stack[-1];
+    call(${ pop @stack });
+}
 
-  String:
-    do {
-	if (/\|\?[^]]*$/) {
-	    $line = next_line();
-	    last unless defined $line;
-	    $line =~ tr/|~/\36\37/;
-	    $_ .= $line;
+#  Run the string TEXT as a macro. When a macro ends by running
+#  another, the other takes its place, which counts for q, Q and ,.
+sub call {
+    my ($text) = @_;
+    my $code = $compiled{$text} ||= do {
+	my $line = 1;
+	compile($text, \$line);
+    };
+    my $frame = $frames[-1];
+    if (@frames > 1 and $frame->[PC] >= @{ $frame->[CODE] }) {
+	$frames[-1] = [ $code, 0, $text, $frame->[TAIL] + 1, 0 ];
+    }
+    else {
+	push @frames, [ $code, 0, $text, 0, 0 ];
+    }
+    $jumped = 1;
+}
+
+#  ? runs a line of standard input as a macro.
+sub op_read {
+    error('Runtime', 'read() call inside of a read() call')
+	if grep { $_->[READ] } @frames;
+    #  a last line without a newline is the end of the input, too
+    my $text = <STDIN>;
+    error('Runtime', 'bad read() expression')
+	unless defined $text and $text =~ /\n\z/;
+    my $code = do {
+	local $file = '<stdin>';
+	my $line = 1;
+	compile($text, \$line, undef, 1);
+    };
+    push @frames, [ $code, 0, '(read)', 0, 1 ];
+    $jumped = 1;
+}
+
+#  q leaves two levels of macros, and Q leaves as many as its number
+#  says. A level that tail calls replaced counts as all of them.
+sub op_quit {
+    my ($op) = @_;
+    my $levels = 2;
+    if ($op->[1] eq 'Q') {
+	need(1);
+	$levels = whole_number(pop_number());
+    }
+    my $i = 0;
+    for (; $levels and $i < @frames; $i++) {
+	my $calls = $frames[-1 - $i][TAIL] + 1;
+	$levels = $calls >= $levels ? 0 : $levels - $calls;
+    }
+    finish() if $i == @frames;
+    splice @frames, -$i if $i;
+    $jumped = 1;
+}
+
+sub op_exec_depth {
+    my $depth = @frames;
+    $depth += $_->[TAIL] for @frames;
+    push @stack, $depth;
+}
+
+#  The registers. Each one is a stack that starts with a zero, which
+#  L can't pop. Its array is separate, and starts with one element.
+
+sub op_store {
+    need(1);
+    ($register{ $_[0][1] } ||= ['0'])->[-1] = pop @stack;
+}
+
+sub op_store_push {
+    need(1);
+    push @{ $register{ $_[0][1] } ||= ['0'] }, pop @stack;
+}
+
+sub op_load {
+    push @stack, $register{ $_[0][1] } ? $register{ $_[0][1] }[-1] : '0';
+}
+
+sub op_load_pop {
+    my $name = $_[0][1];
+    my $values = $register{$name};
+    error('Runtime', qq(stack for register "$name" has too few elements))
+	unless $values and @$values > 1;
+    push @stack, pop @$values;
+}
+
+sub op_register_depth {
+    push @stack, $register{ $_[0][1] } ? scalar @{ $register{ $_[0][1] } } : 1;
+}
+
+sub op_array_store {
+    my $name = $_[0][1];
+    need(1);
+    my $index = whole_number(pop_number());
+    need(1);
+    $array{$name}{$index} = pop @stack;
+    $array_length{$name} = $index + 1
+	if $index >= ($array_length{$name} || 1);
+}
+
+sub op_array_load {
+    my $name = $_[0][1];
+    need(1);
+    my $index = whole_number(pop_number());
+    my $value = $array{$name} && $array{$name}{$index};
+    push @stack, defined $value ? $value : '0';
+}
+
+sub op_array_length {
+    push @stack, $array_length{ $_[0][1] } || 1;
+}
+
+#  The settings.
+
+sub op_get {
+    my $c = $_[0][1];
+    push @stack, $c eq 'K' ? $scale : $c eq 'I' ? $ibase : $c eq 'O' ? $obase
+	: $c eq 'T' ? MAX_IBASE : $c eq 'U' ? MAX_OBASE
+	: $c eq 'V' ? MAX_SCALE : MAX_RAND;
+}
+
+sub op_set {
+    my $c = $_[0][1];
+    need(1);
+    my $value = whole_number(pop_number());
+    my ($name, $min, $max) = $c eq 'k' ? ('scale', 0, MAX_SCALE)
+			   : $c eq 'i' ? ('ibase', 2, MAX_IBASE)
+			   :             ('obase', 0, MAX_OBASE);
+    error('Runtime', "bad $name: must be [$min, $max]")
+	if compare_whole($value, $min) < 0 or compare_whole($value, $max) > 0;
+    if    ($c eq 'k') { $scale = $value }
+    elsif ($c eq 'i') { $ibase = $value }
+    else              { $obase = $value }
+}
+
+#  Questions about the top item.
+
+sub op_sqrt {
+    need(1);
+    my $x = pop_number();
+    math_error('negative number') if $x =~ /\A-/;
+    my ($digits, $x_scale) = to_digits($x);
+    my $want = $x_scale > $scale ? $x_scale : $scale;
+    push @stack, from_digits(
+	square_root(shift10($digits, 2 * $want - $x_scale)), $want);
+}
+
+sub op_asciify {
+    need(1);
+    my $x = pop @stack;
+    if (ref $x) {
+	my $first = substr $$x, 0, 1;
+	push @stack, \$first;
+	return;
+    }
+    (my $whole = $x) =~ s/\..*|-//gs;
+    my $byte = substr('0' x 8 . $whole, -8) % 256;	# 256 divides 10**8
+    push @stack, \ ($byte ? chr $byte : '');
+}
+
+sub op_is {
+    need(1);
+    my $string = ref pop @stack;
+    push @stack, (($_[0][1] eq 't') xor $string) ? 0 : 1;
+}
+
+sub op_scale {
+    need(1);
+    my $x = pop @stack;
+    push @stack, ref $x ? 0 : $x =~ /\.(\d*)/ ? length $1 : 0;
+}
+
+#  Z is the length of a string, or the number of significant digits
+#  of a number, which for zero is its scale, or 1.
+sub op_length {
+    need(1);
+    my $x = pop @stack;
+    if (ref $x) {
+	push @stack, length $$x;
+	return;
+    }
+    my ($int, $frac) = $x =~ /\A-?(\d*)\.?(\d*)\z/;
+    if (is_zero($x)) {
+	push @stack, length $frac || 1;
+    }
+    elsif ($int eq '' or $int eq '0') {
+	$frac =~ s/\A0*//;
+	push @stack, length $frac;
+    }
+    else {
+	push @stack, length($int) + length $frac;
+    }
+}
+
+#  Printing.
+
+sub op_print {
+    my $c = $_[0][1];
+    need(1);
+    my $x = $c eq 'p' ? $stack[-1] : pop @stack;
+    if ($c eq 'P') {
+	put(ref $x ? $$x : number_bytes($x));
+    }
+    elsif (ref $x) {
+	put_string($$x);
+	put("\n") if $c eq 'p';
+    }
+    else {
+	put_number($x, $c eq 'p');
+    }
+}
+
+sub op_print_stack {
+    for my $x (reverse @stack) {
+	if (ref $x) {
+	    put_string($$x);
+	    put("\n");
 	}
-	s/(\|\?[^]]*)\[([^]]*)]/$1|{$2|}/;
-    } while /\|\?\[/;
-    s/(.*\|\?)\|\{(.*)\|}/$2~${1}[/s;
-    s/\|\{/[/g;
-    s/\|\}/]/g;
-    s/^(?=-?\d*\.?\d+~)/\034/;	# mark a string that looks like a number
-    next;
-
-  Binop:
-    /^[^~|]*~[^|]/ or too_few();
-    s/^\034//;
-    s/^([^~]*~)\034/$1/;
-    /^-?\d*\.?\d+~/       ||  s/[^~]*(.*\|\?!*[^!=<>])/0$1/s;
-    /^[^~]*~-?\d*\.?\d+~/ || s/~[^~]*(.*\|\?!*[^!=<>])/~0$1/s;
-    $hold = $_;
-    goto Div   if /\|\?[\/%\037]/;
-    goto Arith if /\|\?[-+*]/;
-    goto Exp   if /\|\?\^/;
-
-    #  The rest of Binop compares, for <, >, = and their ! forms.
-    s/([^.~]*)([^~]*~[^.~]*)(.*)/<$1,$2,$3|=-~.0,123456789<></s;
-    /^<([^,]*,[^~]*)\.*0*~\1\.*0*~/ && s/</=/;
-    1 while
-	s/^(<[^,]*)(\d),([^,]*)(\d),/$1,$2$3,$4/;
-    /^<([^~]*)([^~])[^~]*~\1(.).*\|=.*\3.*\2/s && s/</>/;
-    s/^([<>])(-[^~]*~-.*\1)(.)/$3$2/s;
-    s/^(.)(.*\|\?!*)\1/$2!$1/s;
-    s/(\|\?![^!](.))/$1l$2x/s;
-    s/[^~]*~[^~]*~(.*\|\?)!*.(.*)\|=.*/$1$2/s;
-    next;
-
-  Normal:
-    s/^(-*)0*([\d.]*\d)[^~]*/$1$2/;
-    s/^[^1-9~]*~/0~/;
-    next;
-
-  Div:
-    /^[-.0]*[1-9]/ or error('Math', 'divide by 0');
-  Arith:
-    s/^([^~]*)~([^~]*)~(.*\|K(\d+).*\|\?(.))/arithmetic($2, $1, $4, $5) . "~$3"/se;
-    goto Normal;
-
-  Exp:
-    /^-?\d*\.\d*[1-9]/ and error('Math', 'non-integer number');
-    #  a negative exponent on 0 divides by 0
-    /^-[1-9][^~]*~[.0]*~/ and error('Math', 'divide by 0');
-    goto Arith;
-
-  Sqrt:
-    #  first square root using sed:  8k2v at 1:30am Dec 17, 1996
-    /^-/ and error('Math', 'negative number');
-    next  if /^[-0]/;
-    s/~.*//s;
-    /^\./ ? s/0(\d)/$1/g : s/\d\d/7/g;
-    $_ .= "~"; $_ .= $hold;
-    s{(\|\?.)}
-     {$1KSbSb[dk]SadXdK<asadlb/lb+[.5]*[sbdlb/lb+[.5]*dlb>a]dsaxsasaLbsaLatLbk};
-
-    #  work around 0k16v17v195v224v precision glitch found by Ken Pizzini
-    /^\d*~.*\|K0/s && s/(\|\?.KSb)([^t]*)/${1}1k${2}0k/;
-    next;
-}
-
-#  END OF GSU dc.sed  [dc.pl]
-
-#  The next line of input, remembering which file and line it came
-#  from for Parse errors. <> numbers lines across all of the files,
-#  so this counts from where each file starts.
-sub next_line {
-    my $line = <>;
-    return $line unless defined $line;
-    ($file, $first_line) = ($ARGV, $. - 1) if $ARGV ne $file;
-    $source = ($file eq '-' ? '<stdin>' : $file) . ':' . ($. - $first_line);
-    return $line;
-}
-
-#  Report an error of KIND (Math, Parse or Runtime) with MESSAGE the
-#  way dc 6.7.6 does, and stop with its exit status for that kind. A
-#  Parse error says where the input came from. The others say where
-#  in the program it happened, but this doesn't track the macros that
-#  dc 6.7.6 lists, so it always says (main).
-sub error {
-    my ($kind, $message) = @_;
-    my $where = $kind eq 'Parse' ? $source : '0: (main)';
-    print STDERR "\n$kind error: $message\n    $where\n\n";
-    exit({ Math => 1, Parse => 2, Runtime => 3 }->{$kind});
-}
-
-#  The Runtime error for too few items on the stack, or on the stack
-#  of REGISTER if there is one.
-sub too_few {
-    my ($register) = @_;
-    error('Runtime', 'stack has too few elements') unless defined $register;
-    $register =~ tr/\36\37/|~/;
-    error('Runtime', qq(stack for register "$register" has too few elements));
+	else {
+	    put_number($x, 1);
+	}
+    }
 }
 
 #  Print TEXT and keep track of the output column.
 sub put {
     my ($text) = @_;
     print $text;
-    $column = $text =~ /\n([^\n]*)\z/ ? length $1 : $column + length $text;
+    my $newline = rindex $text, "\n";
+    $column = $newline < 0 ? $column + length $text
+	    : length($text) - $newline - 1;
 }
 
-#  Print the characters of a number, NUMBER, wrapping it as dc 6.7.6
-#  does with its default line length of 69: a backslash and a newline
-#  go before the number, and before each of its characters, when the
-#  line already has 68 characters, except before the characters whose
-#  positions are in EXEMPT, which may take the last column instead.
-sub LINE_LENGTH () { 69 }
+#  Print the string STRING with its escapes: a backslash and one of
+#  a b e f n q r t or another backslash stands for a character. An
+#  empty string prints as a zero byte.
+my %escape = (
+    'a' => "\a", 'b' => "\b", '\\' => '\\', 'e' => '\\', 'f' => "\f",
+    'n' => "\n", 'q' => '"',  'r' => "\r",  't' => "\t",
+);
+sub put_string {
+    my ($string) = @_;
+    return put("\0") unless length $string;
+    $string =~ s/\\(.)/exists $escape{$1} ? $escape{$1} : "\\$1"/ges;
+    put($string);
+}
+
+#  Print the number NUMBER in the output base, and a newline if
+#  NEWLINE is true. A long number wraps the way dc 6.7.6 does with
+#  its default line length of 69: a backslash and a newline go before
+#  the number, and before each of its characters, when the line
+#  already has 68 characters. When the number ends the line, some of
+#  its characters may take the last column instead, as format_number
+#  says.
 sub put_number {
-    my ($number, @exempt) = @_;
-    my %exempt = map { $_ => 1 } @exempt;
+    my ($number, $newline) = @_;
+    my ($text, $exempt) = format_number($number, $obase, $newline);
     my $out = '';
     if ($column >= LINE_LENGTH - 1) {
 	$out .= "\\\n";
 	$column = 0;
     }
-    for my $i (0 .. length($number) - 1) {
-	if ($column >= LINE_LENGTH - 1 and not $exempt{$i}) {
+    for my $i (0 .. length($text) - 1) {
+	if ($column >= LINE_LENGTH - 1 and not ($exempt and $exempt->{$i})) {
 	    $out .= "\\\n";
 	    $column = 0;
 	}
-	$out .= substr $number, $i, 1;
+	$out .= substr $text, $i, 1;
 	$column++;
     }
     print $out;
+    put("\n") if $newline;
 }
 
-#  The positions of the characters of TEXT, NUMBER printed in output
-#  base BASE by p, that dc 6.7.6 lets take the last column: the last
-#  digit of the integer part if NUMBER has no fraction, and each digit
-#  of the fraction for which the power of BASE has as many digits as
-#  NUMBER has after its decimal point. A digit in a base above 16 is
-#  a space or point and then two or more characters, and only its
-#  last character can be exempt. This handles only whole bases from 2.
-sub exempt_digits {
-    my ($text, $base, $number) = @_;
-    return length($text) - 1 if $text eq '0';
-    return unless $base =~ /\A[1-9]\d*\z/ and $base >= 2;
-    my $scale = $number =~ /\.(\d*)/ ? length $1 : 0;
-    my $digit = $base > 16 ? length($base - 1) : 1;	# characters in a digit
-    my $step  = $base > 16 ? $digit + 1 : $digit;	# with its space
-    my ($sign, $int, $frac) = $text =~ /\A(-?)([^.]*)(?:\.(.*))?\z/s;
-    my @exempt;
-    push @exempt, length($sign) + length($int) - 1 if !$scale and length $int;
-    return @exempt unless defined $frac;
-    #  the point takes the place of the first fraction digit's space
-    my $last = length($sign) + length($int) + $digit;
-    for (my $radix = '1'; $last < length $text;
-	 $radix = integer('*', $radix, $base), $last += $step) {
-	push @exempt, $last if length $radix == $scale;
+#  NUMBER as dc 6.7.6 prints it in BASE, and a hash of the positions
+#  of the characters that may take the last column of a line, which
+#  only happens when NEWLINE is true: the last digit of a decimal
+#  number, of a whole number, and of each part of an exponent, and,
+#  in other bases, the digits of the fraction for which the power of
+#  the base has as many digits as the number's scale. A base above 16
+#  prints each digit as decimal digits after a space, or after the
+#  point for the first digit of the fraction, and only the last of
+#  those may take the last column.
+sub format_number {
+    my ($number, $base, $newline) = @_;
+    return ('0', $newline && { 0 => 1 }) if is_zero($number);
+    my $last = $newline && { length($number) - 1 => 1 };
+    return ($number, $last) if $base == 10;
+
+    my ($sign, $int, $frac) = $number =~ /\A(-?)(\d*)\.?(\d*)\z/;
+    my $number_scale = length $frac;
+    my %exempt;
+    my $text = $sign;
+
+    if ($base < 2) {
+	#  0 and 1 print in scientific and engineering notation
+	my ($digits, $x_scale) = to_digits($number);
+	$digits =~ s/\A-//;
+	my ($places, $negative, $mantissa);
+	if ($int eq '' or $int eq '0') {
+	    $frac =~ /\A(0*)/;
+	    $places = length($1) + 1;
+	    $places += 3 - $places % 3 if $base == 1 and $places % 3;
+	    $negative = 1;
+	    $mantissa = $places <= $x_scale
+		? from_digits($digits, $x_scale - $places)
+		: from_digits(shift10($digits, $places - $x_scale), 0);
+	}
+	else {
+	    $places = length($int) - 1;
+	    $places -= $places % 3 if $base == 1;
+	    $mantissa = from_digits($digits, $x_scale + $places);
+	}
+	$text .= $mantissa;
+	$exempt{ length($text) - 1 } = 1;
+	$text .= 'e';
+	$exempt{ length($text) - 1 } = 1;
+	$text .= '-' if $negative and $places;
+	$text .= $places;
+	$exempt{ length($text) - 1 } = 1;
+	return ($text, $newline && \%exempt);
     }
-    return @exempt;
+
+    my $width = $base > 16 ? length($base - 1) : 0;
+    my $digit = $width
+	? sub { my ($d, $point) = @_; ($point ? '.' : ' ') . sprintf '%0*d', $width, $d }
+	: sub { my ($d, $point) = @_; ($point ? '.' : '') . ('0' .. '9', 'A' .. 'F')[$d] };
+
+    $int = '' if $int eq '0';
+    my @int_digits = whole_digits($int, $base);
+    for my $d (@int_digits) {
+	$text .= $digit->($d);
+    }
+    $exempt{ length($text) - 1 } = 1 if @int_digits and !$number_scale;
+
+    my $power = '1';
+    $frac =~ s/\A0*(?=\d)//;
+    for (my $first = 1; length $power <= $number_scale; $first = 0) {
+	$frac = integer('*', $frac, $base);
+	my $d = 0;
+	if (length $frac > $number_scale) {
+	    $d = substr $frac, 0, length($frac) - $number_scale, '';
+	    $frac =~ s/\A0*(?=\d)//;
+	}
+	$text .= $digit->($d, $first);
+	$exempt{ length($text) - 1 } = 1 if length $power == $number_scale;
+	$power = integer('*', $power, $base);
+    }
+    return ($text, $newline && \%exempt);
+}
+
+#  The digits, most significant first, of the whole number N in BASE,
+#  or none if N is empty.
+sub whole_digits {
+    my ($n, $base) = @_;
+    return unless length $n;
+    if (length $n <= NATIVE_DIGITS) {
+	use integer;
+	my @digits;
+	while ($n > 0) {
+	    unshift @digits, $n % $base;
+	    $n /= $base;
+	}
+	return @digits;
+    }
+    require Math::BigInt;
+    return @{ Math::BigInt->new($n)->to_base_num($base) };
 }
 
 #  The bytes that P prints for NUMBER, as dc 6.7.6 does: the integer
@@ -432,12 +940,7 @@ sub exempt_digits {
 sub number_bytes {
     my ($number) = @_;
     my ($int, $frac) = $number =~ /\A-?0*(\d*)\.?(\d*)\z/;
-    my $bytes = '';
-    while (length $int) {
-	my $quotient = integer('/', $int, 256);
-	$bytes = chr(integer('-', $int, integer('*', $quotient, 256))) . $bytes;
-	$int = $quotient eq '0' ? '' : $quotient;
-    }
+    my $bytes = join '', map { chr } whole_digits($int, 256);
     my $scale = length $frac;
     (my $f = $frac) =~ s/\A0*(?=\d)//;
     for (my $radix = '1'; length $radix <= $scale;
@@ -450,42 +953,102 @@ sub number_bytes {
     return length $bytes ? $bytes : "\0";
 }
 
-#  NUMBER with no more than SCALE digits after the decimal point, for
-#  the t command that dc.sed's routines use.
-sub truncate_scale {
-    my ($number, $scale) = @_;
-    my ($int, $frac) = split /\./, $number, 2;
-    return $number unless defined $frac;
-    $frac = substr $frac, 0, $scale;
-    return length $frac ? "$int.$frac" : $int;
+#  Numbers.
+
+#  The number that the digits TEXT, which may have a point, are in
+#  BASE. A digit can be as large as F in any base, and a single digit
+#  always means its own value. In decimal, a zero keeps its scale.
+my %digit_value = map { (0 .. 9, 'A' .. 'F')[$_] => $_ } 0 .. 15;
+sub parse_number {
+    my ($text, $base) = @_;
+    return $digit_value{$text} if length $text == 1;
+    my ($int, $frac) = split /\./, $text, 2;
+    $frac = '' unless defined $frac;
+    if ($base == 10 and $text !~ /[A-F]/) {
+	$int =~ s/\A0+//;
+	return length $frac ? "$int.$frac" : length $int ? $int : '0';
+    }
+    my $value = '0';
+    $value = integer('+', integer('*', $value, $base), $digit_value{$_})
+	for split //, $int;
+    my $places = length $frac;
+    return $value unless $places;
+    my $numerator = '0';
+    $numerator = integer('+', integer('*', $numerator, $base), $digit_value{$_})
+	for split //, $frac;
+    my $fraction = integer('/', shift10($numerator, $places), power($base, $places));
+    my $total = integer('+', shift10($value, $places), $fraction);
+    return '0' if $base != 10 and $total eq '0';
+    return from_digits($total, $places);
+}
+
+sub is_zero { $_[0] !~ /[1-9]/ }
+
+sub negate {
+    my ($x) = @_;
+    return $x if is_zero($x);
+    return $x =~ s/\A-// ? $x : "-$x";
+}
+
+#  -1, 0, or 1 as the number X is less than, equal to, or greater
+#  than the number Y.
+sub compare {
+    my ($x, $y) = @_;
+    return $x <=> $y
+	if index($x, '.') < 0 and index($y, '.') < 0
+	and length $x < NATIVE_DIGITS and length $y < NATIVE_DIGITS;
+    my $x_negative = $x =~ s/\A-//;
+    my $y_negative = $y =~ s/\A-//;
+    return $x_negative ? -1 : 1 if $x_negative xor $y_negative;
+    my ($xi, $xf) = $x =~ /\A0*(\d*)\.?(\d*)\z/;
+    my ($yi, $yf) = $y =~ /\A0*(\d*)\.?(\d*)\z/;
+    my $places = length $xf > length $yf ? length $xf : length $yf;
+    $_ .= '0' x ($places - length) for $xf, $yf;
+    my $c = length $xi <=> length $yi || $xi cmp $yi || $xf cmp $yf;
+    return $x_negative ? -$c : $c;
 }
 
 #  The +, -, *, /, %, ~ and ^ commands, as OP, for LEFT and RIGHT, the
 #  second and top items on the stack, with the scale register SCALE.
-#  For / % ~, RIGHT is not zero. For ^, RIGHT is a whole number,
-#  though it may have zeros after the decimal point, and LEFT is not
-#  zero if RIGHT is negative.
+#  This gives two numbers for ~, the quotient and then the remainder.
 #
 #  A sum or difference has as many digits after the decimal point as
-#  the operand with more. A product is truncated to as many as the
+#  the operand with more, but adding or subtracting a zero gives the
+#  other operand as it is. A product is truncated to as many as the
 #  larger of SCALE and the operands have, but never more than the
-#  operands have together. A quotient is truncated toward zero and has
-#  exactly SCALE digits after the decimal point. A remainder is LEFT
-#  minus the quotient times RIGHT, with as many digits after the
-#  decimal point as the larger of SCALE plus RIGHT's and LEFT's. The ~
-#  command, which arrives as \037, gives the remainder on top of the
-#  quotient.
+#  operands have together. A quotient is truncated toward zero and
+#  has exactly SCALE digits after the decimal point. A remainder is
+#  LEFT minus the quotient times RIGHT, with as many digits after the
+#  decimal point as the larger of SCALE plus RIGHT's and LEFT's.
 #
 #  A power is the exact power truncated to as many digits after the
 #  decimal point as the larger of SCALE and LEFT has, but never more
 #  than LEFT's times the exponent. A negative exponent gives 1 divided
 #  by the power, with SCALE digits after the decimal point.
-#
-#  The digit-by-digit substitutions in dc.sed were slow, its
-#  reciprocal method for division lost digits and got 48 18 / wrong,
-#  and its powers went wrong for exponents from about 980 up.
 sub arithmetic {
     my ($left, $right, $scale, $op) = @_;
+
+    #  whole numbers small enough for Perl's own arithmetic
+    if ($op ne '^' and index($left, '.') < 0 and index($right, '.') < 0
+	and length($left) + length($right) <= NATIVE_DIGITS) {
+	use integer;
+	return $left + $right if $op eq '+';
+	return $left - $right if $op eq '-';
+	return $left * $right if $op eq '*';
+	if (!$scale) {
+	    math_error('divide by 0') if $right == 0;
+	    my $quotient = $left / $right;
+	    return $quotient if $op eq '/';
+	    my $remainder = $left - $quotient * $right;
+	    return $op eq '%' ? $remainder : ($quotient, $remainder);
+	}
+    }
+
+    if ($op eq '+' or $op eq '-') {
+	return $left if is_zero($right);
+	return $op eq '+' ? $right : negate($right) if is_zero($left);
+    }
+
     my ($x, $x_scale) = to_digits($left);
     my ($y, $y_scale) = to_digits($right);
     my $max = $x_scale > $y_scale ? $x_scale : $y_scale;
@@ -497,8 +1060,14 @@ sub arithmetic {
     }
 
     if ($op eq '^') {
+	math_error('non-integer number') if $right =~ /\.\d*[1-9]/;
 	my $exponent = chop10($y, $y_scale);
+	return '1' if $exponent eq '0';
 	my $negative = $exponent =~ s/\A-//;
+	if ($x eq '0') {
+	    math_error('divide by 0') if $negative;
+	    return from_digits('0', $scale);
+	}
 	my $p_scale = $x_scale * $exponent;
 	my $power = power($x, $exponent);
 	return arithmetic('1', from_digits($power, $p_scale), $scale, '/')
@@ -514,11 +1083,20 @@ sub arithmetic {
 	my $want = $max > $scale ? $max : $scale;
 	$want = $p_scale if $p_scale < $want;
 	my $product = integer('*', $x, $y);
+	#  dc 6.7.6 multiplies by a whole number under 10**9 without a
+	#  scale when neither operand is negative or has fraction digits
+	$want = 0 if $product eq '0' and quick_product($left, $right);
 	return from_digits(chop10($product, $p_scale - $want), $want);
     }
 
-    my $quotient = integer('/',
-	shift10($x, $y_scale + $scale), shift10($y, $x_scale));
+    math_error('divide by 0') if $y eq '0';
+
+    #  LEFT * 10**(y_scale + scale) / (RIGHT * 10**x_scale), with the
+    #  powers of ten that cancel left out, so the division is smaller
+    my $shift = $y_scale + $scale - $x_scale;
+    my $quotient = $shift >= 0
+	? integer('/', shift10($x, $shift), $y)
+	: integer('/', $x, shift10($y, -$shift));
     return from_digits($quotient, $scale) if $op eq '/';
 
     my $r_scale = $scale + $y_scale;
@@ -526,8 +1104,13 @@ sub arithmetic {
     my $remainder = integer('-', shift10($x, $r_scale - $x_scale),
 	shift10(integer('*', $quotient, $y), $r_scale - $scale - $y_scale));
     return from_digits($remainder, $r_scale) if $op eq '%';
-    return from_digits($remainder, $r_scale) . '~'
-	. from_digits($quotient, $scale);
+    return (from_digits($quotient, $scale), from_digits($remainder, $r_scale));
+}
+
+#  Whether dc 6.7.6 takes its shortcut for the product of X and Y.
+sub quick_product {
+    my @plain = grep { !/\A-/ and (!/\./ or is_zero($_)) } @_;
+    return @plain == 2 && grep { !/\./ and !is_zero($_) and length() <= 9 } @_;
 }
 
 #  OP, which is +, -, * or / (truncated toward zero), on the integers
@@ -535,7 +1118,6 @@ sub arithmetic {
 #  and no leading zeros. When the answer has to fit in a native
 #  integer, this uses those. Otherwise, it loads Math::BigInt, which
 #  takes longer to load than most dc programs take to run.
-sub NATIVE_DIGITS () { length(~0) - 2 }
 sub integer {
     my ($op, $m, $n) = @_;
     if (length($m) + length($n) <= NATIVE_DIGITS) {
@@ -566,6 +1148,19 @@ sub power {
     return $power;
 }
 
+#  The largest whole number whose square is at most the whole number N.
+sub square_root {
+    my ($n) = @_;
+    if (length $n <= 15) {		# exact as a floating-point number
+	my $root = int sqrt $n;
+	$root-- while $root * $root > $n;
+	$root++ while ($root + 1) * ($root + 1) <= $n;
+	return $root;
+    }
+    require Math::BigInt;
+    return Math::BigInt->new($n)->bsqrt->bstr;
+}
+
 #  The dc number NUMBER as the integer of all of its digits, and the
 #  count of digits after its decimal point: -3.50 is -350 and 2.
 sub to_digits {
@@ -578,11 +1173,11 @@ sub to_digits {
 
 #  The dc number with the digits of the integer N and SCALE of them
 #  after the decimal point: 350 and 2 is 3.50, 5 and 2 is .05, and
-#  zero is 0 at any scale.
+#  zero is 0, or .00 for a scale of 2.
 sub from_digits {
     my ($n, $scale) = @_;
     my $sign = $n =~ s/\A-// ? '-' : '';
-    return '0' unless $n =~ /[1-9]/;
+    return $scale ? '.' . '0' x $scale : '0' unless $n =~ /[1-9]/;
     my $digits = sprintf '%0*s', $scale + 1, $n;
     substr($digits, -$scale, 0) = '.' if $scale;
     $digits =~ s/\A0\././;
@@ -604,6 +1199,9 @@ sub chop10 {
     return '0' if length $n <= $places;
     return $sign . substr($n, 0, -$places);
 }
+
+main();
+exit;
 
 =encoding utf8
 
