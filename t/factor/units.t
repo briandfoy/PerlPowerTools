@@ -174,7 +174,7 @@ subtest formats => sub {
 
 subtest usage_message => sub {
 	can_ok( $class, 'usage_message' ) or return;
-	like $class->usage_message, qr/\Ausage: \S+ \[-h\] \[value \.\.\.\]\n\z/,
+	is $class->usage_message, "usage: factor [-h] [value ...]\n",
 		'usage line';
 	};
 
