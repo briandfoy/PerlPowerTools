@@ -1,0 +1,13 @@
+#!/usr/bin/dc -f
+
+1 sn
+50 sc
+
+[
+    ln 2 ln ^ * 1 - p
+    ln 1 + sn
+    lc 1 - sc
+    0 lc >L
+] sL
+
+lL x

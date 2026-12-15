@@ -1,0 +1,22 @@
+# Prime numbers in [1, 10000), matching primes.pl's exclusive stop.
+# c = candidate, d = trial divisor, f = prime flag.
+
+# Mark the current candidate composite.
+[0 sf]sZ
+
+# Print the candidate if it is prime.
+[lc p]sP
+
+# Continue trial division only while d*d <= candidate.
+[lc ld ld * !>D]sR
+
+# Test one odd divisor; stop immediately when one divides candidate.
+[lc ld % 0 =Z ld 2 + sd lf 1 =R]sD
+
+# Test and (if prime) print current odd candidate, then advance.
+[1 sf 3 sd lc ld ld * !>D lf 1 =P lc 2 + sc 10000 lc <L]sL
+
+# The only even prime, followed by all odd candidates below 10000.
+2 p
+3 sc
+10000 lc <L

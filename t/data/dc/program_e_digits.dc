@@ -1,0 +1,17 @@
+#!/usr/bin/dc -f
+# Read requested decimal places from standard input.
+? sP
+# Guard digits reduce error from intermediate truncation.
+lP 8 + k
+1 sT
+1 sS
+1 sN
+# term = term/n; sum += term; n++; repeat until term is zero.
+[ lT lN / sT lS lT + sS lN 1 + sN 0 lT !=L ] sL
+lL x
+# Round to the requested number of decimal places.
+10 lP ^ sF
+lS lF * .5 +
+0 k 1 /
+lP k lF / p
+q

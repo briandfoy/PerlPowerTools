@@ -1,0 +1,4 @@
+# From Rosetta Code: https://rosettacode.org/wiki/Pseudo-random_numbers/Middle-square_method#dc
+675248 5 sn
+[d * 1000 / 1000000 %] sr
+[lr x p ln 1 - d sn 0 <l] d sl x
