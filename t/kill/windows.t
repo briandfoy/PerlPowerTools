@@ -37,7 +37,7 @@ my $program = 'bin/kill';
 my $table   = kill_signal_table();
 my @children;
 
-END { foreach my $pid ( @children ) { kill 'KILL', $pid; waitpid $pid, 0 } }
+END { local $?; foreach my $pid ( @children ) { kill 'KILL', $pid; waitpid $pid, 0 } }
 
 sanity_test($program);
 
