@@ -1,0 +1,31 @@
+# From Rosetta Code: https://rosettacode.org/wiki/99_bottles_of_beer#Dc
+# Licensed under the GNU Free Documentation License 1.3: https://www.gnu.org/licenses/fdl-1.3.en.html
+[
+  dnrpr
+  dnlBP
+  lCP
+  1-dnrp
+  rd2r >L
+]sL
+
+[Take one down, pass it around
+]sC
+[ bottles of beer
+]sB
+[ bottles of beer on the wall]
+99
+
+lLx
+
+dnrpsA
+dnlBP
+lCP
+1-
+dn[ bottle of beer on the wall]p
+rdnrpsA
+n[ bottle of beer
+]P
+[Take it down, pass it around
+]P
+[no more bottles of beer on the wall
+]P

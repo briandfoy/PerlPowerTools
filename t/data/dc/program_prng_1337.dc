@@ -1,0 +1,12 @@
+#!/usr/bin/dc -f
+
+? sx
+0 si
+
+[
+    lx 3456634 * d 2147483647 / 2147483647 * - d sx p
+    li 1 + si
+    10 li <L
+] sL
+
+lLx

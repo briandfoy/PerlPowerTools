@@ -1,0 +1,45 @@
+# Run with: dc -f sierpinski.dc
+
+# B: store a valid pixel using the saved row and pixel index.
+[lY lW * lI + 1 r :A]sB
+
+# E: set the pixel at (x, y), where x and y are saved on register stacks.
+[sZ La d Sa Lb d Sb sY lY + sI lI lW >B lZ]se
+
+# N: draw the three half-sized triangles.
+[Lc d 2 / sH Sc
+ La d Sa lH + Lb d Sb lH lD x
+ La d Sa Lb d Sb lH + lH lD x
+ La d Sa Lc d Sc + Lb d Sb lH + lH lD x]sn
+
+# D: recursively draw a triangle.  The stack holds x, y, size.
+[lH Sh Sc Sb Sa
+ Lc d 1 =e Sc
+ 1 Lc d Sc >n
+ Lc c La c Lb c Lh sH]sD
+
+# Z: print a newline.
+[10 P]sz
+
+# S: print a space.
+[32 P 0 r sX]ss
+
+# T: print a star.
+[42 P 0 r sX]st
+
+# R: print one pixel and advance to the next column.
+[Lq d Sq Lp d Sp d lW * r sY + ;A
+ d 0 =s d 0 r >t sX
+ Lq d Sq 1 + Lp d Sp r lO x]sr
+
+# O: print one row, recursively advancing across columns.
+[Sq Sp Lq d lW =z Sq Lq d Sq lW >r Lq sX Lp sY]sO
+
+# Q: print rows from y until the requested height is reached.
+[d 0 lO x 1 + d r lS >Q]sQ
+
+# Main: save size, derive width, draw, and print the canvas.
+32 sS lS 2 * sW
+0 0 lS lD x
+0 lQ x
+c

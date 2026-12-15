@@ -101,6 +101,13 @@ t/data/bc-experiment
 
 # local working files, not part of the distribution
 ^scratch/
+^plans/
+
+# test data is only in the repo, so tests that use it skip without it
+^t/data/
+
+# instructions for Claude, not part of the distribution
+CLAUDE\.md
 
 packed/
 packer/

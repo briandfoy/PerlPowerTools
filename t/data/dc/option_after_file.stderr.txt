@@ -1,0 +1,4 @@
+
+Fatal error: cannot open file: -e
+    0: (main)
+

@@ -1,0 +1,4 @@
+
+Fatal error: cannot open file: -
+    0: (main)
+

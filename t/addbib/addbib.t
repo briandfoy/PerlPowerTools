@@ -3,6 +3,7 @@ use strict;
 
 use lib qw(t/lib);
 require "common.pl";
+skip_without_test_data();
 
 use File::Basename qw(basename);
 use File::Spec::Functions qw(catfile);
