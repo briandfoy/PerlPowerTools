@@ -1,0 +1,4 @@
+dest/ dir mode=0755 mtime=other
+dest/hard file mode=0644 mtime=fixture links=2 data=Hello,\x20world!\x0a
+dest/hello.txt file mode=0644 mtime=fixture links=2 data=Hello,\x20world!\x0a
+dest/link symlink target=hello.txt

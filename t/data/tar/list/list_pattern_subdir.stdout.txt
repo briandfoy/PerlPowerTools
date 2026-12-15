@@ -1,0 +1,2 @@
+dir/sub/
+dir/sub/b.txt

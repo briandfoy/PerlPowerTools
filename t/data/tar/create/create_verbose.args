@@ -1,0 +1,4 @@
+-cvf
+%ROOT%/out.tar
+hello.txt
+dir

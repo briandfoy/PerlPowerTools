@@ -1,0 +1,6 @@
+a hello.txt
+a dir
+a dir/empty.txt
+a dir/sub
+a dir/a.txt
+a dir/sub/b.txt

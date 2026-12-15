@@ -1,0 +1,8 @@
+-cf
+%ROOT%/out.tar
+-C
+dir
+a.txt
+-C
+sub
+b.txt

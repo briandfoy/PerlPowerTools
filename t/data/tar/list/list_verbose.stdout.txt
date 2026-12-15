@@ -1,0 +1,8 @@
+-rw-r--r--  0 user   group      14 Feb  3  2001 hello.txt
+hrw-r--r--  0 user   group       0 Feb  3  2001 hard link to hello.txt
+lrwxr-xr-x  0 user   group       0 Feb  3  2001 link -> hello.txt
+drwxr-xr-x  0 user   group       0 Feb  3  2001 dir/
+-rw-r--r--  0 user   group       0 Feb  3  2001 dir/empty.txt
+drwxr-xr-x  0 user   group       0 Feb  3  2001 dir/sub/
+-rw-r--r--  0 user   group      18 Feb  3  2001 dir/a.txt
+-rwxr-xr-x  0 user   group       5 Feb  3  2001 dir/sub/b.txt

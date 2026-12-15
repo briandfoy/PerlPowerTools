@@ -1,0 +1,3 @@
+dest/ dir mode=0755 mtime=other
+dest/pax/ dir mode=0755 mtime=fixture
+dest/pax/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp.txt file mode=0644 mtime=fixture links=1 data=pax\x20name\x0a

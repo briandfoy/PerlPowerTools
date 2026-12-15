@@ -1,0 +1,2 @@
+x ../hello.txt: Path contains '..': Unknown error: -1
+tar: Error exit delayed from previous errors

@@ -1,0 +1,3 @@
+compression=none length=3072 trailing_zero_blocks=2 leftover_bytes=0
+name=dir/a.txt prefix= type=0 mode=0644 size=18 mtime=fixture linkname= magic=ustar version=00 checksum=ok data=line\x20one\x0aline\x20two\x0a
+name=hello.txt prefix= type=0 mode=0644 size=14 mtime=fixture linkname= magic=ustar version=00 checksum=ok data=Hello,\x20world!\x0a

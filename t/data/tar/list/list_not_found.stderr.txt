@@ -1,0 +1,3 @@
+tar: nothere: Not found in archive
+tar: other: Not found in archive
+tar: Error exit delayed from previous errors

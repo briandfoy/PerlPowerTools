@@ -1,0 +1,4 @@
+dest/ dir mode=0755 mtime=other
+dest/dir/ dir mode=0755 mtime=other
+dest/dir/sub/ dir mode=0755 mtime=fixture
+dest/dir/sub/b.txt file mode=0755 mtime=fixture links=1 data=deep\x0a

@@ -1,0 +1,2 @@
+hard: Hard-link target 'hello.txt' does not exist: No such file or directory
+tar: Error exit delayed from previous errors

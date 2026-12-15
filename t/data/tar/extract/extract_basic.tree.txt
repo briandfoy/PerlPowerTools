@@ -1,0 +1,7 @@
+dest/ dir mode=0755 mtime=other
+dest/dir/ dir mode=0755 mtime=fixture
+dest/dir/a.txt file mode=0644 mtime=fixture links=1 data=line\x20one\x0aline\x20two\x0a
+dest/dir/empty.txt file mode=0644 mtime=fixture links=1 data=
+dest/dir/sub/ dir mode=0755 mtime=fixture
+dest/dir/sub/b.txt file mode=0755 mtime=fixture links=1 data=deep\x0a
+dest/hello.txt file mode=0644 mtime=fixture links=1 data=Hello,\x20world!\x0a

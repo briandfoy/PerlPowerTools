@@ -1,0 +1,4 @@
+-xf
+%DATA%/plain.ustar
+-C
+%ROOT%/other

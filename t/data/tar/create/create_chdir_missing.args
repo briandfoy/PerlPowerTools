@@ -1,0 +1,5 @@
+-cf
+%ROOT%/out.tar
+-C
+%ROOT%/nothere
+hello.txt

@@ -1,0 +1,2 @@
+compression=none length=1536 trailing_zero_blocks=2 leftover_bytes=0
+name=link prefix= type=2 mode=0755 size=0 mtime=other linkname=hello.txt magic=ustar version=00 checksum=ok data=
