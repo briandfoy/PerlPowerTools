@@ -141,13 +141,10 @@ t/990.pod.t
 t/addbib/addbib.t
 t/apply/apply.t
 t/ar/ar.t
-t/bc/input.t
 t/cat/cat.t
 t/cp/gh-115-copy-into-dir.t
 t/cut/cut.t
-t/data/ar
 t/data/ar/a
-t/data/ar/another
 t/data/ar/another/a
 t/data/ar/another/b
 t/data/ar/archive_freebsd_long_filename_1.a
