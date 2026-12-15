@@ -405,12 +405,9 @@ uppercase letters, and smaller factors use lowercase letters:
 
 =head1 EXIT STATUS
 
-I<factor> always exits with 0, even after an error, while FreeBSD's
-I<factor> exits with 1 at the first error. To catch an error, look
-for a message on standard error.
-
-Like FreeBSD's, it stops at the first error without factoring the
-numbers after it, and stops quietly at a value of 0.
+I<factor> exits with 0 when it reaches the end of its arguments or
+standard input, or when it reads a value of 0. It exits with 1 at the
+first error, without factoring the numbers after it.
 
 =head1 DIAGNOSTICS
 
