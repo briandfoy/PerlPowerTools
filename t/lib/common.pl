@@ -93,9 +93,12 @@ use IPC::Run3 qw(run3);
 sub run_command {
 	my( $program, $args, $input ) = @_;
 
+	# Send the input bytes as they are. On Windows, IPC::Run3 otherwise
+	# writes standard input with :crlf, so each \n arrives as \r\n.
 	run3(
 		[$^X, $program, @$args ],
-		\$input, \my $output, \my $error
+		\$input, \my $output, \my $error,
+		{ binmode_stdin => ':raw' }
 		);
 
 	my %result;
