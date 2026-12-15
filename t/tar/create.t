@@ -7,6 +7,7 @@ use File::Temp qw(tempdir);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 require './t/tar/lib/harness.pl';
 
 # Each NAME.args file in t/data/tar/create has the arguments for one

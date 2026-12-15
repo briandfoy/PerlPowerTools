@@ -175,6 +175,7 @@ t/mimedecode/000.basic.t
 t/nl/nl.t
 t/od/od.t
 t/pom/pom.t
+t/ppt/ppt.t
 t/pr/pr.t
 t/rev/rev.t
 t/rm/process_options.t

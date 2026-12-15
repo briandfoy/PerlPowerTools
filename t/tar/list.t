@@ -6,6 +6,7 @@ use File::Spec::Functions qw(catfile);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 require './t/tar/lib/harness.pl';
 
 # Each NAME.args file in t/data/tar/list has the arguments for one run
