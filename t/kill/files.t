@@ -7,7 +7,8 @@ use POSIX qw(WNOHANG);
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/lib/kill_signals.pl';
+skip_without_test_data();
+require './t/kill/kill_signals.pl';
 
 # Each NAME.args file in t/data/kill is one run of kill, with its
 # arguments one per line:
@@ -40,7 +41,7 @@ require './t/lib/kill_signals.pl';
 #     .derived file says which part of the source it follows.
 #
 # No signal name or number is hard-coded. They come from this perl's
-# %Config, through the placeholders in t/lib/kill_signals.pl:
+# %Config, through the placeholders in t/kill/kill_signals.pl:
 # {SIGNAL_LIST}, {TOO_BIG}, {NUM:X}, {NAME:X}, {LC:X}, {STATUS:X},
 # {ALIAS}, {UNNAMED}, {ESRCH}, and {EINVAL}. A case that needs a
 # signal this system doesn't have (RTMIN on macOS, say) skips.

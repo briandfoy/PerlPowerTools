@@ -6,11 +6,11 @@ use Errno qw(ESRCH EINVAL);
 
 =head1 NAME
 
-t/lib/kill_signals.pl - the running system's signals, for the kill tests
+t/kill/kill_signals.pl - the running system's signals, for the kill tests
 
 =head1 SYNOPSIS
 
-	require './t/lib/kill_signals.pl';
+	require './t/kill/kill_signals.pl';
 
 	my $table = kill_signal_table();
 	my $text  = kill_expand( $table, '-l {NUM:KILL}' );

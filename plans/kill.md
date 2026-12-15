@@ -179,7 +179,7 @@ From that:
   signal or `-NAME` forms, which make Perl signal process groups, or
   process trees on Windows.
 
-The tests use the same derivation (t/lib/kill_signals.pl). Every
+The tests use the same derivation (t/kill/kill_signals.pl). Every
 signal name and number in the case files is a placeholder, such as
 `{NUM:KILL}`, `{NAME:HUP}`, `{STATUS:TERM}`, `{TOO_BIG}`, or `{ALIAS}`,
 filled in from `%Config` at run time. t/kill/files.t also checks that
@@ -455,5 +455,5 @@ passing. The rest stay TODO until their step.
 6. **Perl 5.8.x on Windows.** The win32.c read here is blead. Whether
    5.8's `win32_kill` already had the console events is unverified.
    Tree kill is documented from 5.10.0.
-7. **MANIFEST.** Should t/kill, t/lib/kill_signals.pl, and t/data/kill
+7. **MANIFEST.** Should t/kill, t/kill/kill_signals.pl, and t/data/kill
    go into MANIFEST? t/data/bc and t/data/dc aren't listed now.

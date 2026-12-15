@@ -9,7 +9,7 @@ BEGIN {
 	}
 
 require './t/lib/common.pl';
-require './t/lib/kill_signals.pl';
+require './t/kill/kill_signals.pl';
 
 # kill on Windows. Perl's own kill() is the only way to signal a
 # process with core modules, and on Windows it's emulated (win32_kill
