@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Make the test data for t/factor/freebsd.t by running FreeBSD's own
+# Make the test data for t/factor/run.t by running FreeBSD's own
 # factor(6). Run this on a FreeBSD machine, then copy the directory
 # back into t/data/factor:
 #

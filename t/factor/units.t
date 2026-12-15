@@ -4,15 +4,43 @@ use warnings;
 use Test::More 0.95;
 
 require './t/lib/common.pl';
-require './t/factor/lib/run_status.pl';
 
 my $class   = 'PerlPowerTools::factor';
 my $program = 'bin/factor';
 
 subtest setup => sub {
 	use lib qw(.);
+	local $0 = $program;
 	require_ok( $program );
 	};
+
+# A subclass that reads standard input from $Input, prints to $Output
+# and $Error, and doesn't exit. It opens each handle the first time
+# factor asks for it, so a run gets new ones when it localizes them.
+{
+package Local::factor;
+our @ISA = ( 'PerlPowerTools::factor' );
+
+our( $Input, $Output, $Error ) = ( '', '', '' );
+our( $in_fh, $out_fh, $err_fh );
+
+sub input_fh {
+	unless( defined $in_fh ) { open $in_fh, '<', \$Input }
+	$in_fh;
+	}
+
+sub output_fh {
+	unless( defined $out_fh ) { open $out_fh, '>', \$Output }
+	$out_fh;
+	}
+
+sub error_fh {
+	unless( defined $err_fh ) { open $err_fh, '>', \$Error }
+	$err_fh;
+	}
+
+sub exit { $_[1] }
+}
 
 # Call the sub NAME in the factor package with ARGS.
 sub f {
@@ -55,11 +83,13 @@ subtest 'parse_number values' => sub {
 
 	foreach my $row ( @table ) {
 		my( $input, $expected ) = @$row;
-		my $n = eval { f( 'parse_number', $input ) };
-		is defined $n ? "$n" : "died: $@", $expected, "<$input> is $expected";
+		local( $Local::factor::Error, $Local::factor::err_fh ) = ( '' );
+		my $n = Local::factor->parse_number( $input );
+		is defined $n ? "$n" : "error: $Local::factor::Error", $expected,
+			"<$input> is $expected";
 		}
 
-	isa_ok f( 'parse_number', '12' ), 'Math::BigInt';
+	isa_ok( Local::factor->parse_number( '12' ), 'Math::BigInt' );
 	};
 
 subtest 'parse_number errors' => sub {
@@ -78,8 +108,10 @@ subtest 'parse_number errors' => sub {
 
 	foreach my $row ( @table ) {
 		my( $input, $expected ) = @$row;
-		my $n = eval { f( 'parse_number', $input ) };
-		is $@, $expected, "<$input> has the right error";
+		local( $Local::factor::Error, $Local::factor::err_fh ) = ( '' );
+		my $n = Local::factor->parse_number( $input );
+		is $n, undef, "<$input> is an error";
+		is $Local::factor::Error, "factor: $expected", "<$input> has the right error";
 		}
 	};
 
@@ -95,12 +127,16 @@ subtest parse_options => sub {
 
 	foreach my $row ( @table ) {
 		my( $args, $expected ) = @$row;
-		is_deeply [ f( 'parse_options', $args ) ], $expected,
+		is_deeply [ Local::factor->parse_options( $args ) ], $expected,
 			"options <@$args>";
 		}
 
-	eval { f( 'parse_options', [ qw(-x 12) ] ) };
-	is $@, "illegal option -- x\n", '-x is an illegal option';
+	local( $Local::factor::Error, $Local::factor::err_fh ) = ( '' );
+	is_deeply [ Local::factor->parse_options( [ qw(-x 12) ] ) ], [],
+		'-x returns nothing';
+	is $Local::factor::Error,
+		"factor: illegal option -- x\nusage: factor [-h] [value ...]\n",
+		'-x is an illegal option';
 	};
 
 subtest stdin_pieces => sub {
@@ -289,8 +325,13 @@ subtest run => sub {
 			( my $stderr = $r->{stderr} ) =~ s/\r\n/\n/g;
 			is $stdout,    $t->{stdout}, 'stdout';
 			is $stderr,    $t->{stderr}, 'stderr';
-			is $r->{exit}, 0, 'exits 0';
-			is run_status( $t->{args}, $t->{stdin} ), $t->{exit}, "run returns FreeBSD's status";
+			is $r->{exit}, $t->{exit}, "exits with FreeBSD's status";
+
+			local $Local::factor::Input = $stdin;
+			local( $Local::factor::Output, $Local::factor::Error ) = ( '', '' );
+			local( $Local::factor::in_fh, $Local::factor::out_fh, $Local::factor::err_fh );
+			is( Local::factor->run( @{ $t->{args} } ), $t->{exit},
+				"run returns FreeBSD's status" );
 			};
 		}
 	};

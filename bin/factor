@@ -15,6 +15,9 @@ package PerlPowerTools::factor;
 
 use strict;
 use File::Basename qw(basename);
+
+use constant EXIT_SUCCESS => 0;
+use constant EXIT_FAILURE => 1;
 $|++;
 
 use Math::BigInt try => 'GMP';
@@ -22,6 +25,8 @@ use Math::BigInt try => 'GMP';
 my $VERSION = '2.000';
 
 my $PROGRAM_NAME = basename($0);
+
+my $errors = 0;
 
 # FreeBSD reads standard input with fgets() into a LINE_MAX (2048)
 # buffer, so a longer line arrives in pieces of at most 2047 bytes.
@@ -48,29 +53,47 @@ __PACKAGE__->run(@ARGV) unless caller;
 sub run {
     my ($class, @args) = @_;
 
-    my ($hex, @operands) = eval { parse_options(\@args) };
-    if (my $error = $@) {
-        $class->error("$PROGRAM_NAME: $error", $class->usage_message);
-        return 1;
+    $errors = 0;
+
+    my ($hex, @operands) = $class->parse_options(\@args);
+
+    if (not defined $hex) {
+        $errors++;
+    } elsif (@operands) {
+        $errors++ unless defined $class->factor_strings($hex, @operands);
+    } else {
+        my $in = $class->input_fh;
+        binmode $in;
+        while (<$in>) {
+            my $result = $class->factor_strings($hex, stdin_pieces($_));
+            next if $result;
+            $errors++ unless defined $result;
+            last;
+        }
     }
 
-    my $next = @operands ? sub { shift @operands } : $class->stdin_reader;
+    $class->exit($errors ? EXIT_FAILURE : EXIT_SUCCESS);
+}
 
-    while (defined(my $string = $next->())) {
-        my $n = eval { parse_number($string) };
-        if (my $error = $@) {
-            $class->error("$PROGRAM_NAME: $error");
-            return 1;
-        }
+# Factor each string in turn. Return 1 to go on, 0 after a value of 0,
+# and undef after an error.
+sub factor_strings {
+    my ($class, $hex, @strings) = @_;
+
+    foreach my $string (@strings) {
+        my $n = $class->parse_number($string);
+        return undef unless defined $n;
 
         # Historical practice: 0 just exits.
         return 0 if $n->is_zero;
 
-        $class->output(factor_line($n, $hex))
-            or die "$PROGRAM_NAME: print failed: $!\n";
+        unless ($class->output(factor_line($n, $hex))) {
+            $class->error("$PROGRAM_NAME: print failed: $!\n");
+            return undef;
+        }
     }
 
-    return 0;
+    return 1;
 }
 
 sub big_hex {
@@ -82,6 +105,8 @@ sub big_hex {
 sub error  { my $class = shift; print {$class->error_fh}  @_ }
 
 sub error_fh  { \*STDERR }
+
+sub exit { CORE::exit $_[1] }
 
 sub factor_line {
     my ($n, $hex) = @_;
@@ -198,10 +223,13 @@ sub output { my $class = shift; print {$class->output_fh} @_ }
 sub output_fh { \*STDOUT }
 
 sub parse_number {
-    my ($p) = @_;
+    my ($class, $p) = @_;
 
     $p =~ s/\A\+//;
-    die "negative numbers aren't permitted.\n" if $p =~ /\A-/;
+    if ($p =~ /\A-/) {
+        $class->error("$PROGRAM_NAME: negative numbers aren't permitted.\n");
+        return;
+    }
 
     my $n;
     if ($p =~ s/\A0//) {
@@ -210,22 +238,29 @@ sub parse_number {
         $n = leading_number($p, is_hex_str($p) ? 16 : 10);
     }
 
-    die "$p: illegal numeric format.\n" unless defined $n;
+    unless (defined $n) {
+        $class->error("$PROGRAM_NAME: $p: illegal numeric format.\n");
+        return;
+    }
     return $n;
 }
 
 sub parse_options {
-    my ($args) = @_;
+    my ($class, $args) = @_;
     my @args = @$args;
-    my $hex = 0;
 
-    while (@args and $args[0] =~ /\A-./s) {
-        my $arg = shift @args;
-        last if $arg eq '--';
-        foreach my $c (split //, substr($arg, 1)) {
-            die "illegal option -- $c\n" unless $c eq 'h';
-            $hex = 1;
-        }
+    my $hex = 0;
+    while (@args and $args[0] =~ /\A-h+\z/) {
+        shift @args;
+        $hex = 1;
+    }
+
+    if (@args and $args[0] eq '--') {
+        shift @args;
+    } elsif (@args and $args[0] =~ /\A-h*([^h])/s) {
+        $class->error("$PROGRAM_NAME: illegal option -- $1\n",
+            $class->usage_message);
+        return;
     }
 
     return ($hex, @args);
@@ -265,27 +300,9 @@ sub pollard_pminus1 {
 
 sub stdin_pieces {
     my ($line) = @_;
-    return unpack "(a$PIECE_MAX)*", $line;
-}
-
-sub stdin_reader {
-    my ($class) = @_;
-    my $in = $class->input_fh;
-    binmode $in;
-    my @pending;
-
-    return sub {
-        while (1) {
-            unless (@pending) {
-                defined(my $line = readline $in) or return;
-                @pending = stdin_pieces($line);
-            }
-            my $piece = shift @pending;
-            $piece =~ s/\A[ \t]+//;
-            next if $piece eq '' or $piece =~ /\A\n/;
-            return $piece;
-        }
-    };
+    my @pieces = unpack "(a$PIECE_MAX)*", $line;
+    s/\A[ \t]+// foreach @pieces;
+    return grep { $_ ne '' and !/\A\n/ } @pieces;
 }
 
 sub table_primes {

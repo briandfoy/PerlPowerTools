@@ -17,7 +17,34 @@ sanity_test($program);
 	local $0 = $program;
 	require "./$program";
 }
-require './t/factor/lib/harness.pl';
+
+# A subclass that reads standard input from $Input and prints to
+# $Output and $Error. It opens each handle the first time factor asks
+# for it, so a case gets new ones when it localizes the handles.
+{
+package Local::factor;
+our @ISA = ( 'PerlPowerTools::factor' );
+
+our( $Input, $Output, $Error ) = ( '', '', '' );
+our( $in_fh, $out_fh, $err_fh );
+
+sub input_fh {
+	unless( defined $in_fh ) { open $in_fh, '<', \$Input }
+	$in_fh;
+	}
+
+sub output_fh {
+	unless( defined $out_fh ) { open $out_fh, '>', \$Output }
+	$out_fh;
+	}
+
+sub error_fh {
+	unless( defined $err_fh ) { open $err_fh, '>', \$Error }
+	$err_fh;
+	}
+
+sub exit { $_[1] }
+}
 
 # Each NAME.args file in t/data/factor has the command-line arguments
 # for one case, one per line, and an optional NAME.stdin file has its
@@ -41,13 +68,16 @@ foreach my $args_file ( @cases ) {
 			}
 
 		my @args  = lines( $args_file );
-		my $stdin = -e "$base.stdin" ? slurp( "$base.stdin" ) : '';
 
-		my $r = Local::factor->run( $stdin, @args );
+		local $Local::factor::Input = -e "$base.stdin" ? slurp( "$base.stdin" ) : '';
+		local( $Local::factor::Output, $Local::factor::Error ) = ( '', '' );
+		local( $Local::factor::in_fh, $Local::factor::out_fh, $Local::factor::err_fh );
 
-		is $r->{stdout}, slurp( "$base.stdout.txt" ), 'stdout matches';
-		is $r->{stderr}, slurp( "$base.stderr.txt" ), 'stderr matches';
-		is $r->{exit},   ( lines( "$base.exit" ) )[0], "run returns FreeBSD's status";
+		my $exit = Local::factor->run( @args );
+
+		is $Local::factor::Output, slurp( "$base.stdout.txt" ), 'stdout matches';
+		is $Local::factor::Error,  slurp( "$base.stderr.txt" ), 'stderr matches';
+		is $exit, ( lines( "$base.exit" ) )[0], "run returns FreeBSD's status";
 		};
 	}
 

@@ -5,14 +5,30 @@ use Test::More 0.95;
 
 my $class = 'PerlPowerTools::factor';
 
+# A subclass that prints to $Output and doesn't exit. It opens the
+# handle the first time factor asks for it, so a run gets a new one
+# when it localizes the handle.
+{
+package Local::factor;
+our @ISA = ( 'PerlPowerTools::factor' );
+
+our( $Output, $out_fh );
+
+sub output_fh {
+	unless( defined $out_fh ) { open $out_fh, '>', \$Output }
+	$out_fh;
+	}
+
+sub exit { $_[1] }
+}
+
 # Run factor with ARGS and return what it prints.
 sub output_of {
 	my @args = @_;
-	open my $fh, '>', \ my $string;
-	no warnings 'redefine';
-	local *PerlPowerTools::factor::output_fh = sub { $fh };
-	$class->run( @args );
-	return $string;
+	local $Local::factor::Output = '';
+	local $Local::factor::out_fh;
+	Local::factor->run( @args );
+	return $Local::factor::Output;
 	}
 
 subtest setup => sub {
