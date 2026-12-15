@@ -128,7 +128,10 @@ sub main {
 sub read_file {
     my ($name) = @_;
     local $/;
-    return scalar <STDIN> // '' if $name eq '-';
+    if ($name eq '-') {
+	my $text = <STDIN>;
+	return defined $text ? $text : '';
+    }
     fatal("path is a directory: $name") if -d $name;
     open my $fh, '<:raw', $name or fatal("cannot open file: $name");
     my $text = <$fh>;
@@ -930,7 +933,14 @@ sub whole_digits {
 	return @digits;
     }
     require Math::BigInt;
-    return @{ Math::BigInt->new($n)->to_base_num($base) };
+    my $x = Math::BigInt->new($n);
+    return @{ $x->to_base_num($base) } if $x->can('to_base_num');
+    my @digits;			# Math::BigInt before 1.999818
+    while (!$x->is_zero) {
+	(undef, my $remainder) = $x->bdiv($base);
+	unshift @digits, $remainder->numify;
+    }
+    return @digits;
 }
 
 #  The bytes that P prints for NUMBER, as dc 6.7.6 does: the integer
