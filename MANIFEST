@@ -165,6 +165,8 @@ t/date/date.t
 t/dc/files.t
 t/echo/echo.t
 t/factor/factor.t
+t/factor/run.t
+t/factor/units.t
 t/false/false.t
 t/find/find.t
 t/glob/glob.t
