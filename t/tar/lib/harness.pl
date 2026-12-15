@@ -303,8 +303,8 @@ sub dump_tree {
 		no_chdir => 1,
 		wanted   => sub {
 			my $path = $File::Find::name;
-			return if $path eq $root;
 			( my $rel = substr $path, length $root ) =~ s{\A[\\/]+}{};
+			return unless length $rel;
 			$rel =~ tr{\\}{/};
 
 			my @stat  = lstat $path;
