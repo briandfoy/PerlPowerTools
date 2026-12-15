@@ -1,4 +1,5 @@
 # From Rosetta Code: https://rosettacode.org/wiki/Calculating_the_value_of_e#dc
+# Licensed under the GNU Free Documentation License 1.3: https://www.gnu.org/licenses/fdl-1.3.en.html
 1000 sn                 [ n = number of iterations ]sx
 2574k                   [ precision to use during computation ]sx
 1 d sf                  [ set e (kept on the stack) and f to 1 ]sx
