@@ -3,7 +3,7 @@ use warnings;
 
 use Cwd qw(getcwd);
 use Digest::MD5 qw(md5_hex);
-use File::Basename qw(basename);
+use File::Basename qw(dirname);
 use File::Copy qw(copy);
 use File::Find qw(find);
 use File::Path qw(mkpath);
@@ -134,8 +134,7 @@ sub copy_tree {
 	my( $from, $to ) = @_;
 	foreach my $file ( keys %{ tree( $from ) } ) {
 		my $target = catfile $to, split m{/}, $file;
-		my( undef, $target_dir ) = File::Spec->splitpath( $target );
-		mkpath $target_dir;
+		mkpath dirname( $target );
 		copy( catfile( $from, split m{/}, $file ), $target )
 			or die "Could not copy <$file> to <$target>: $!";
 		}
