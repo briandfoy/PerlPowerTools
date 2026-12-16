@@ -37,9 +37,9 @@ skip_without_test_data();
 # directory. Anything that shows up beside "work" escaped the output
 # directory.
 #
-# The expected files came from MIME-tools 5.509 (the CPAN origin of
-# bin/mimedecode) except where NAME.todo says the behavior is
-# proposed. See plans/mimedecode.md.
+# The expected files for the first cases came from MIME-tools 5.509
+# (the CPAN origin of bin/mimedecode); see plans/mimedecode.md. Later
+# cases record what bin/mimedecode does.
 #
 # Extracted files are compared by MD5 digest. Line endings in stdout
 # and stderr are compared as \n, because Windows Perl prints \r\n.
