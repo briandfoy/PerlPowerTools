@@ -7,21 +7,20 @@ tests in `t/mimedecode/files.t`, the gaps, and the order of work.
 
 ## The current program does not work at all
 
-The current program is a 60-line wrapper around `MIME::Parser` from the
+The current program is a 60-line wrapper around the parser from the
 CPAN distribution MIME-tools. It subclasses the parser to override
 `new_body_for`, so parts with a recommended file name are written to
 disk and all other parts stay in memory.
 
 It has been broken since commit 460169d (2023-06-16, "Individual test
-directories for programs"). That commit replaced `use base
-'MIME::Parser'` with `push @INC, 'MIME::Parser'`, where it meant
-`@ISA`. Even with MIME-tools installed, every run dies:
+directories for programs"). That commit replaced `use base` with
+`push @INC` for the parser class, where it meant `@ISA`. Even with
+MIME-tools installed, every run dies because the subclass has no
+`new` method.
 
-    Can't locate object method "new" via package "PerlPowerTools::MIME::Parser" at bin/mimedecode line 46.
-
-Without MIME-tools, it dies with "This program needs the MIME::Parser
-module." and exits 2. `t/mimedecode/000.basic.t` only compiles the
-program, so neither failure was caught.
+Without MIME-tools, it dies saying that it needs the parser module,
+and exits 2. `t/mimedecode/000.basic.t` only compiles the program, so
+neither failure was caught.
 
 ## Choosing the reference
 
@@ -30,7 +29,7 @@ program, so neither failure was caught.
 | Debian `mimedecode` 1.9 (C)       | stdin-to-stdout filter that decodes text/* parts in place        | not used          |
 | GNU `mimedecode`                  | does not exist                                                   | not available     |
 | Python `mimedecode` (Broytman)    | another filter; its pages could not be reached                   | not used          |
-| MIME-tools 5.509 (`MIME::Parser`) | the CPAN origin; the current program is a thin wrapper around it | **the reference** |
+| MIME-tools 5.509                  | the CPAN origin; the current program is a thin wrapper around it | **the reference** |
 
 Sources:
 
@@ -52,9 +51,9 @@ Sources:
 **The reference was runnable here.** `/usr/bin/perl` (5.34.1) has
 MIME-tools 5.509. The default `perl` (5.42.1) does not. I captured
 the expected output by running a scratch copy of `bin/mimedecode`
-under `/usr/bin/perl`, with only line 24 changed to `our @ISA =
-('MIME::Parser');`. In this document, "MIME-tools" means that
-captured behavior.
+under `/usr/bin/perl`, with only line 24 changed to set `@ISA` to
+the MIME-tools parser class. In this document, "MIME-tools" means
+that captured behavior.
 
 ### Reference synopsis and options
 
@@ -79,7 +78,7 @@ captured behavior.
 | unknown option                          | 0    | `Unknown option: x` on stderr, then reads input anyway |
 | missing input file                      | 2    | `die` with Perl file and line; later files are skipped |
 | `-d` directory missing                  | 2    | `die` from MIME::Body::File with Perl file and line    |
-| MIME::Parser not installed              | 2    | `This program needs the MIME::Parser module.`          |
+| MIME-tools not installed                | 2    | a message saying it needs the parser module            |
 
 The 2 is `$!` (ENOENT) leaking through `die`, not a designed status.
 
@@ -201,7 +200,7 @@ CR LF on purpose.
 
 | TODO             | Current or reference behavior                            | Planned behavior                                          |
 | ---------------- | -------------------------------------------------------- | --------------------------------------------------------- |
-| every case       | dies: MIME::Parser missing, and the `@ISA` bug           | core-only, so it runs everywhere                          |
+| every case       | dies: MIME-tools missing, and the `@ISA` bug             | core-only, so it runs everywhere                          |
 | bad_option       | warns `Unknown option: x`, reads stdin, exits 0          | that warning, then the usage line, and exit 2             |
 | option_d_no_arg  | treats the bare `-d` as `.`, exits 0                     | `Option d requires an argument`, usage, exit 2            |
 | missing_file     | dies with a Perl location, exits 2, skips later files    | `mimedecode: FILE: $!`, goes on to the next file, exits 1 |
@@ -283,8 +282,8 @@ modules only.
 | `-`               | current program, via two-arg open | keep as an explicit "read stdin"                          |
 | `--`              | Getopt convention                 | keep, so a file named `-d` can be read                    |
 | `-h`, `-d level`  | Debian C filter                   | leave out; a different tool, and `-d` would clash         |
-| uuencode scanning | `MIME::Parser` `extract_uuencode` | leave out; the program never turned it on (open question) |
-| synthesized names | `MIME::Parser` `output_filename`  | leave out; the program never saved nameless parts         |
+| uuencode scanning | MIME-tools `extract_uuencode`     | leave out; the program never turned it on (open question) |
+| synthesized names | MIME-tools `output_filename`      | leave out; the program never saved nameless parts         |
 | `--help`, `-V`    | none                              | leave out, per PROGRAMMING_STYLE.md                       |
 
 ## Implementation steps
