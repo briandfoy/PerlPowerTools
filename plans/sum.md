@@ -257,9 +257,9 @@ The usage has -a in it:
 
 * File::Basename, Getopt::Std, IO::Handle, constant, and Digest::MD5
   come with Perl 5.8, and they are in PREREQ_PM. The other Digest::
-  modules are optional: Makefile.PL lists them as recommended runtime
-  prerequisites in META_MERGE. Digest::SHA comes with Perl 5.10 and
-  later.
+  modules are optional: Makefile.PL lists them as suggested runtime
+  prerequisites in META_MERGE, which CPAN clients don't install by
+  default. Digest::SHA comes with Perl 5.10 and later.
 * No `use integer`. It masks with `& 0xffff` and `& 0xffffffff`, which
   works on 32-bit and 64-bit perls.
 * The byte count is a plain number that can go past 2^32 (an NV is

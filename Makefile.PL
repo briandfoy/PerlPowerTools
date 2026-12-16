@@ -147,10 +147,12 @@ my %WriteMakefile = (
 		'meta-spec' => { version => 2 },
 		# Optional modules: programs use these only when they are
 		# installed. bin/sum's -a loads the Digest:: modules when it
-		# needs them.
+		# needs them. They're suggests, not recommends, because CPAN.pm
+		# installs recommends by default, and Digest::MD6 doesn't build
+		# on newer perls.
 		prereqs => {
 			runtime => {
-				recommends => {
+				suggests => {
 					'Digest::BLAKE'     => '0',
 					'Digest::Haval256'  => '0',
 					'Digest::JH'        => '0',
