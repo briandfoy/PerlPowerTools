@@ -15,6 +15,7 @@
 /MYMETA.*
 /Makefile
 /Makefile.old
+/bin/cksum
 /blib/
 /pm_to_blib
 Build
