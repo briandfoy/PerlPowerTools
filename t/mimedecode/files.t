@@ -11,6 +11,7 @@ use File::Temp qw(tempdir);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # Each case in t/data/mimedecode is named by its NAME.stdout.txt file.
 # These files describe the case:
