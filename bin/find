@@ -98,7 +98,7 @@ if ($error) {
                 if $ARGV[$i] =~ s/^(-[acm])min$/${1}time/;
         }
 
-        system $find2perl, @ARGV;
+        system $^X, $find2perl, @ARGV;
         $child_error = $?;
     } else {
         warn $error;
