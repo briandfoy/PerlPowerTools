@@ -14,7 +14,6 @@ License: artistic2
 use strict;
 use warnings;
 
-MIMEDECODE: {
 package PerlPowerTools::mimedecode;
 
 our $VERSION = '0.001';
@@ -23,10 +22,8 @@ use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 use constant EX_USAGE   => 2;
 
-# Parts nested deeper than this are not searched for more parts
 use constant MAX_DEPTH => 50;
 
-# MIME-tools' limits for file names (MIME::Parser::Filer)
 use constant MAX_NAME  => 80;
 use constant TRIM_ROOT => 14;
 use constant TRIM_EXT  => 3;
@@ -48,34 +45,12 @@ sub run {
 	my $run_options = ref $_[0] eq ref {} ? shift : {};
 
 	my $self = $class->new( %$run_options );
-	return $self->_run(@_);
-	}
 
-sub new {
-	my( $class, %args ) = @_;
-	require File::Basename;
-	my $self = bless {
-		output_dir => '.',
-		program    => File::Basename::basename($0),
-		stdin      => \*STDIN,
-		stderr     => \*STDERR,
-		status     => EX_SUCCESS,
-		synthesized => 0,
-		%args,
-		}, $class;
-	return $self;
-	}
-
-sub _run {
-	my( $self, @args ) = @_;
-
-	my( $options, @files ) = $self->process_arguments(@args);
+	my( $options, @files ) = $self->process_arguments(@_);
 	return $self->usage unless defined $options;
 
 	$self->{output_dir} = $options->{d} if defined $options->{d};
 
-	# Check the directory before reading any input, so a typo doesn't
-	# use up standard input
 	my $dh;
 	unless( opendir $dh, $self->{output_dir} ) {
 		$self->error( "$self->{output_dir}: $!" );
@@ -93,8 +68,21 @@ sub _run {
 	return $self->{status};
 	}
 
-# Returns the options hash and the file arguments, or nothing after it
-# shows Getopt::Long's complaint.
+sub new {
+	my( $class, %args ) = @_;
+	require File::Basename;
+	my $self = bless {
+		output_dir => '.',
+		program    => File::Basename::basename($0),
+		stdin      => \*STDIN,
+		stderr     => \*STDERR,
+		status     => EX_SUCCESS,
+		synthesized => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
+
 sub process_arguments {
 	my( $self, @args ) = @_;
 
@@ -132,7 +120,6 @@ sub _print_error {
 	print { $self->{stderr} } @_;
 	}
 
-# A problem that makes the exit status EX_FAILURE
 sub error {
 	my( $self, $message ) = @_;
 	$self->{status} = EX_FAILURE;
@@ -144,8 +131,6 @@ sub warning {
 	$self->_print_error( "$self->{program}: $message\n" );
 	}
 
-# The whole message from FILE, or standard input for -. This is a
-# three-argument open, so a name such as "|cmd" is only a file name.
 sub read_input {
 	my( $self, $file ) = @_;
 
@@ -173,7 +158,7 @@ sub read_input {
 
 =begin comment
 
-The parser works like MIME-tools' MIME::Parser, which reads a message
+The parser works like MIME-tools' parser, which reads a message
 line by line. A reader knows the boundaries that end what it reads,
 innermost first, and while it reads a header, the blank line that ends
 it. All the readers for one message share the state that says where
@@ -228,7 +213,6 @@ sub _eos_type {
 	return( ( @{ $reader->{bounds} } and $bound eq $reader->{bounds}[0] ) ? $type : 'EXT' );
 	}
 
-# The next line of the input, with its line ending
 sub _getline {
 	my( $state ) = @_;
 	my $text = $state->{text};
@@ -241,9 +225,6 @@ sub _getline {
 	return $line;
 	}
 
-# Read lines up to a boundary or terminator line, or the end of the
-# input, and add them to OUT if it is defined. The line break before a
-# boundary belongs to the boundary.
 sub _read_chunk {
 	my( $self, $state, $reader, $out, %args ) = @_;
 
@@ -331,7 +312,6 @@ sub _process_multipart {
 	# otherwise
 	my $retype = $subtype eq 'digest' ? 'message/rfc822' : undef;
 
-	# Without a boundary, the whole body is one part
 	my $bound = $self->_param( $head, 'content-type', 'boundary' );
 	if( ! defined $bound or $bound =~ m/[\r\n]/ ) {
 		$self->_process_singlepart( $state, $reader, $head );
@@ -419,7 +399,6 @@ sub parse_headers {
 	return \@fields;
 	}
 
-# The value of the first field with this name
 sub _header {
 	my( $self, $head, $name ) = @_;
 	foreach my $field ( @$head ) {
@@ -428,7 +407,6 @@ sub _header {
 	return;
 	}
 
-# A parameter from a field, where _ is the value before the parameters
 sub _param {
 	my( $self, $head, $field, $param ) = @_;
 	return $self->parse_params( $self->_header( $head, $field ) )->{$param};
@@ -526,8 +504,6 @@ sub parse_params {
 	return \%params;
 	}
 
-# The name to save the part as, before any cleanup: the first
-# non-blank Content-Disposition filename or Content-Type name
 sub recommended_filename {
 	my( $self, $head ) = @_;
 	foreach my $pair ( [ 'content-disposition', 'filename' ], [ 'content-type', 'name' ] ) {
@@ -631,8 +607,6 @@ sub uudecode {
 	return $decoded;
 	}
 
-# Save DATA under a safe version of NAME in the output directory,
-# without overwriting anything. Returns the name it used.
 sub save {
 	my( $self, $name, $data ) = @_;
 
@@ -689,7 +663,7 @@ sub safe_filename {
 	return 'msg-' . ++$self->{synthesized} . $ext;
 	}
 
-# MIME::Parser::Filer's evil_filename
+# like MIME-tools' evil_filename
 sub _is_evil {
 	my( $name ) = @_;
 	return 1 if ! defined $name or $name eq '';
@@ -700,7 +674,7 @@ sub _is_evil {
 	return 0;
 	}
 
-# MIME::Parser::Filer's exorcise_filename: try the last path element,
+# like MIME-tools' exorcise_filename: try the last path element,
 # then a shortened one, then one with the bad characters escaped
 sub _exorcise {
 	my( $name ) = @_;
@@ -724,8 +698,6 @@ sub _exorcise {
 
 	return;
 	}
-
-}
 
 __END__
 
@@ -815,8 +787,29 @@ goes on to the next input file.
 
 =head1 SEE ALSO
 
-MIME-tools (L<https://metacpan.org/dist/MIME-tools>), RFC 2045,
-RFC 2046, RFC 2047, RFC 2183, RFC 2231
+=over 4
+
+=item * L<MIME-tools|https://metacpan.org/dist/MIME-tools>
+
+=item * L<RFC 2045: Multipurpose Internet Mail Extensions (MIME) Part
+One: Format of Internet Message Bodies|https://www.rfc-editor.org/rfc/rfc2045>
+
+=item * L<RFC 2046: Multipurpose Internet Mail Extensions (MIME) Part
+Two: Media Types|https://www.rfc-editor.org/rfc/rfc2046>
+
+=item * L<RFC 2047: MIME (Multipurpose Internet Mail Extensions) Part
+Three: Message Header Extensions for Non-ASCII
+Text|https://www.rfc-editor.org/rfc/rfc2047>
+
+=item * L<RFC 2183: Communicating Presentation Information in Internet
+Messages: The Content-Disposition Header
+Field|https://www.rfc-editor.org/rfc/rfc2183>
+
+=item * L<RFC 2231: MIME Parameter Value and Encoded Word Extensions:
+Character Sets, Languages, and
+Continuations|https://www.rfc-editor.org/rfc/rfc2231>
+
+=back
 
 =head1 AUTHOR
 
