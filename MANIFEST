@@ -141,9 +141,6 @@ t/990.pod.t
 t/addbib/addbib.t
 t/apply/apply.t
 t/ar/ar.t
-t/cat/cat.t
-t/cp/gh-115-copy-into-dir.t
-t/cut/cut.t
 t/arch/arch.t
 t/bc/expr.t
 t/bc/functions.t
@@ -170,6 +167,10 @@ t/factor/units.t
 t/false/false.t
 t/find/find.t
 t/glob/glob.t
+t/kill/files.t
+t/kill/kill_signals.pl
+t/kill/tables.t
+t/kill/windows.t
 t/lib/common.pl
 t/lib/utils.pm
 t/ls/ls.t
@@ -193,6 +194,7 @@ t/tar/extract.t
 t/tar/lib/harness.pl
 t/tar/list.t
 t/true/true.t
+t/tty/tty.t
 t/units/units.t
 t/uudecode/uudecode.t
 t/xargs/xargs.t
