@@ -215,6 +215,7 @@ sub digests {
 		'md2'       => [ 'Digest::MD2' ],
 		'md4'       => [ 'Digest::MD4' ],
 		'md5'       => [ 'Digest::MD5' ],
+		'md6'       => [ 'Digest::MD6' ],
 		'sha1'      => [ 'Digest::SHA', 'sha1' ],
 		'sha224'    => [ 'Digest::SHA', 'sha224' ],
 		'sha256'    => [ 'Digest::SHA', 'sha256' ],
@@ -502,6 +503,7 @@ algorithm can be in either case, and is one of:
     haval256                              (Digest::Haval256)
     md2                                   (Digest::MD2)
     md4                                   (Digest::MD4)
+    md6                                   (Digest::MD6)
     whirlpool                             (Digest::Whirlpool)
 
 Digest::MD5 comes with Perl, and Digest::SHA comes with Perl 5.10 and
