@@ -14,7 +14,6 @@ License: artistic2
 use strict;
 use warnings;
 
-SUM: {
 package PerlPowerTools::sum;
 
 our $VERSION = '1.000';
@@ -442,7 +441,6 @@ usage: cksum [-a alg | -o 1 | 2 | 3] [file ...]
 USAGE
 	return EX_USAGE;
 	}
-}
 
 =encoding utf8
 
