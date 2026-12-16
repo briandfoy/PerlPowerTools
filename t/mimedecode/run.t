@@ -28,7 +28,8 @@ EOF
 sub run_in {
 	my( $dir ) = @_;
 	open my $stdin,  '<', \$message or die "Could not open stdin: $!";
-	open my $stderr, '>', \my $error or die "Could not open stderr: $!";
+	my $error = '';
+	open my $stderr, '>', \$error or die "Could not open stderr: $!";
 	my $status = $class->run(
 		{
 		output_dir => $dir,
