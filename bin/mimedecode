@@ -47,6 +47,7 @@ sub run {
 	my $self = $class->new( %$run_options );
 
 	my( $options, @files ) = $self->process_arguments(@_);
+	@files = ('-') unless @files;
 	return $self->usage unless defined $options;
 
 	$self->{output_dir} = $options->{d} if defined $options->{d};
@@ -58,7 +59,6 @@ sub run {
 		}
 	closedir $dh;
 
-	@files = ('-') unless @files;
 	foreach my $file ( @files ) {
 		my $text = $self->read_input($file);
 		next unless defined $text;
