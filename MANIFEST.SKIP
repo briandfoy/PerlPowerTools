@@ -117,3 +117,10 @@ PROGRAMMING_STYLE.md
 .token
 
 .downstream.json
+
+# local tool state and output, not part of the distribution
+^\.claude/
+^\.ryl_cache/
+^nytprof\.
+^fatpacker\.
+^docs/
