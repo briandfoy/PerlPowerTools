@@ -1,0 +1,31 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: partial messages
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: message/partial; id="x"; number=1; total=2
+
+Content-Type: text/plain; name="part-one.txt"
+
+part one
+--b
+Content-Type: message/partial; id="x"; number=2; total=2
+
+Content-Type: text/plain; name="part-two.txt"
+
+part two
+--b
+Content-Type: message/external-body; access-type=local-file; name="/x"
+
+Content-Type: text/plain; name="external.txt"
+
+external
+--b
+Content-Type: message/partial; id="y"
+
+Content-Type: text/plain; name="no-number.txt"
+
+no number
+--b--

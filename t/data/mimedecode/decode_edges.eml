@@ -1,0 +1,30 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: decoding edge cases
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: application/octet-stream; name="base64-extra.bin"
+Content-Transfer-Encoding: base64
+
+aGVsbG8K!x
+--b
+Content-Type: application/octet-stream; name="no-begin.txt"
+Content-Transfer-Encoding: x-uuencode
+
+#:&D
+
+end
+--b
+Content-Type: application/octet-stream; name="uu-skips.txt"
+Content-Transfer-Encoding: x-uuencode
+
+begin 644 uu-skips.txt
+this line has lowercase letters
+#:&DA:&DA
+#:&DA
+";VL`
+`
+end
+--b--

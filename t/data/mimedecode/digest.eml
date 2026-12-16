@@ -1,0 +1,17 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: digest
+Content-Type: multipart/digest; boundary="d"
+
+--d
+
+From: first@example.com
+Content-Type: text/plain; name="first-digest.txt"
+
+first
+--d
+Content-Type: text/plain; name="typed.txt"
+
+typed
+--d--

@@ -1,0 +1,7 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: read once
+Content-Type: text/plain; name="once.txt"
+
+only once

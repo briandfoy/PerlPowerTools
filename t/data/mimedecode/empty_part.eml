@@ -1,0 +1,12 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: empty part
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+--b
+Content-Type: text/plain; name="real.txt"
+
+real
+--b--

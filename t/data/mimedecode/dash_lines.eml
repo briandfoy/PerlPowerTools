@@ -1,0 +1,12 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: dash lines
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain; name="dashes.txt"
+
+-- sig
+--not the boundary
+--b--
