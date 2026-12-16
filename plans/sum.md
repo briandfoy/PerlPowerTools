@@ -1,25 +1,33 @@
 # Reimplementation plan for sum (and cksum)
 
-bin/sum has an empty License in its metadata, so it gets a new
+Status: done. bin/sum was rewritten from scratch in
+briandfoy/PerlPowerTools#1104. This file now records what was built,
+where it differs from the first plan, and what is still open.
+
+bin/sum had an empty License in its metadata, so it got a new
 implementation in the style of bin/bc: Author brian d foy, License
-artistic2. The new code must not copy from the current bin/sum, since
-that code has no license. That includes its literal CRC table; the new
-code should compute its tables from the polynomials.
+artistic2. The new code doesn't copy from the old bin/sum, since that
+code had no license. That includes its literal CRC table; the new code
+computes its tables from the polynomials.
 
 The reference is FreeBSD's usr.bin/cksum, which provides both cksum and
-sum. Where macOS differs, FreeBSD wins (see "macOS differs" below).
+sum. Where macOS differs, FreeBSD wins (see "macOS differs" below). The
+one addition is -a, which FreeBSD doesn't have (see "Decisions").
 
-The tests are already in place:
+## Tests
 
 * t/sum/files.t runs each case in t/data/sum (NAME.args, with optional
   NAME.program, NAME.stdin, NAME.skip, and NAME.todo) and compares
-  stdout, stderr, and the exit status.
+  stdout, stderr, and the exit status. No .todo files are left.
 * t/sum/large.t makes a 1 MiB + 1 byte file and a 16 MiB file at test
   time, since they are too big to keep in the repo.
 
-The cksum cases run bin/cksum if it exists, and otherwise a copy of
-bin/sum named cksum, since the current bin/sum acts like cksum when
-its name has cksum in it.
+A case whose NAME.program is `cksum` runs bin/cksum if it exists, and
+otherwise a copy of bin/sum named cksum in a temporary directory.
+
+t/data is only in the repo, not in the distribution, so files.t calls
+skip_without_test_data() and skips without it. large.t makes its own
+input, so it runs anywhere.
 
 ## Sources
 
@@ -33,6 +41,7 @@ its name has cksum in it.
   differs.
 * /usr/bin/sum and /usr/bin/cksum on macOS 15.7.9. They are one file
   with two names (same inode, file_cmds-457.140.3).
+* OpenBSD's bin/md5/md5.c 1.99, for -a.
 
 ### Where the expected output came from
 
@@ -40,6 +49,10 @@ Every expected file in t/data/sum was captured from the macOS binaries,
 run with the bare program name as argv[0], and then checked against
 the FreeBSD source. FreeBSD and macOS agree on every case in the tests,
 so no expected file had to be derived from the source instead.
+
+The exceptions are -a and the usage message, which has -a in it. The
+-a output follows OpenBSD, and its digests were checked with the macOS
+md5 command.
 
 The checksums were also recomputed with a separate script written from
 FreeBSD's sum1.c, sum2.c, crc.c, and crc32.c. Its tables match the
@@ -129,7 +142,7 @@ Every message starts with `_getprogname()`, which is `__progname`. The
 files read don't show where the C runtime sets it, but setprogname()
 keeps only the part after the last `/`, and FreeBSD's startup code is
 expected to do the same with argv[0]. The tests expect the bare name,
-which is also what bin/sum's `$Program` gives.
+which is also what bin/sum's `basename($0)` gives.
 
 ## macOS differs
 
@@ -142,36 +155,32 @@ FreeBSD. Neither changes any expected output in the tests.
   of them. The tests run the programs by their bare names, where the
   two agree.
 * Apple's cksum.c checks for errors writing stdout at the end and
-  exits 1 with `PROG: stdout: strerror`. FreeBSD doesn't, so the new
-  code shouldn't either.
+  exits 1 with `PROG: stdout: strerror`. FreeBSD doesn't, and neither
+  does bin/sum.
 
-## Gaps in the current bin/sum
+## What the rewrite fixed
 
-| ID  | Gap                                                                                      | TODO cases                                                       |
-| --- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| G1  | sum takes -a and -o; FreeBSD sum has no options, so they are file names                  | sum_option_o, sum_option_a, sum_dash_dash                        |
-| G2  | `-` means stdin; FreeBSD opens a file named `-`                                          | sum_dash, cksum_dash                                             |
-| G3  | open errors say `failed to open 'FILE': ERROR`, not `FILE: ERROR`                        | sum_missing, sum_missing_only, cksum_missing, cksum_option_after |
-| G4  | directories get `'DIR' is a directory`, not `DIR: Is a directory`                        | sum_directory, cksum_directory                                   |
-| G5  | no -o 3                                                                                  | cksum_o3, cksum_o3_sizes, large.t "cksum -o 3"                   |
-| G6  | a bad -o says `-o expects 1 or 2` and has no usage                                       | cksum_o_bad                                                      |
-| G7  | Getopt::Std's messages, and a long usage on stdout                                       | cksum_bad_option, cksum_o_missing_arg                            |
-| G8  | an extra -a option (md5, sha*, and optional Digest modules)                              | cksum_option_a, sum_option_a                                     |
-| G9  | the CRC masks the length to 32 bits, so 4 GiB files get the wrong size and CRC           | none (too big to test)                                           |
-| G10 | `use integer` makes 32-bit perls do signed arithmetic                                    | none                                                             |
-| G11 | no binmode on STDIN, which may matter on Windows (not checked there)                     | sum_stdin_binary would show it                                   |
-| G12 | read errors say `'FILE': ERROR`, and stdin is `'-'`, not `stdin`                         | none                                                             |
-| G13 | it is cksum if the name matches /cksum/, else sum; FreeBSD is sum only for exactly `sum` | none                                                             |
+| ID  | Old bin/sum                                               | Now                                                         |
+| --- | --------------------------------------------------------- | ----------------------------------------------------------- |
+| G1  | sum took -a and -o                                        | sum has no options, so every argument is a file             |
+| G2  | `-` meant stdin                                           | `-` is a file named `-`                                     |
+| G3  | open errors said `failed to open 'FILE': ERROR`           | `PROG: FILE: strerror`                                      |
+| G4  | directories got `'DIR' is a directory`                    | the read fails: `PROG: DIR: Is a directory`                 |
+| G5  | no -o 3                                                   | -o 3 is the CRC-32 that zlib uses                           |
+| G6  | a bad -o said `-o expects 1 or 2`, with no usage          | `PROG: illegal argument to -o option` and the usage         |
+| G7  | Getopt::Std's messages, and a long usage on stdout        | getopt's messages, and the usage on stderr                  |
+| G8  | -a for sum and cksum                                      | -a for cksum only, in OpenBSD's style (see "Decisions")     |
+| G9  | the CRC masked the length to 32 bits                      | the length goes past 2^32 (not tested; the files are big)   |
+| G10 | `use integer` did signed arithmetic on 32-bit perls       | no `use integer`; masks with `& 0xffff` and `& 0xffffffff`  |
+| G11 | no binmode on STDIN                                       | binmode on every handle                                     |
+| G12 | read errors said `'FILE': ERROR`, and stdin was `'-'`     | `PROG: FILE: strerror`, and `stdin` for stdin               |
+| G13 | cksum if the name matched /cksum/, else sum               | sum for `sum` or `sum` with an extension, else cksum        |
 
-Every other case passes now: the three algorithms it has, block
-rounding, empty input, stdin, binary data, multiple files, a name with
-a space, the 32-bit wrap of -o 2, and repeated or attached -o.
-
-## Proposed structure
+## Structure
 
 One modulino, following bin/bc:
 
-    package PerlPowerTools::cksum;
+    package PerlPowerTools::sum;
 
     use constant EX_SUCCESS => 0;
     use constant EX_FAILURE => 1;
@@ -179,128 +188,142 @@ One modulino, following bin/bc:
 
     exit( __PACKAGE__->run(@ARGV) ) unless caller();
 
+The first plan named the package PerlPowerTools::cksum. It is
+PerlPowerTools::sum, after the file, and it has no outer labeled
+block, since the file has only the one package.
+
 Subroutines:
 
 * `run( [ \%options ], @args )`: makes the object with `new`, calls
   `_run` in an eval, and turns anything that escapes into a message
   and EX_FAILURE. The options hash can set `program` (`sum` or
   `cksum`) so tests don't depend on `$0`.
-* `new(%args)`: the program name (from `basename $0` unless given),
-  the algorithm, and the exit status so far.
-* `is_sum`: true when the program name is exactly `sum` (see the open
-  question about extensions).
+* `new(%args)`: the program name (from `basename $0` unless given) and
+  the exit status so far.
+* `is_sum`: true when the program name is `sum`, or `sum` with an
+  extension, such as `sum.pl` or `sum.bat`.
 * `process_arguments(@args)`: for sum, every argument is a file. For
-  cksum, a small hand-written getopt for the one option: `-o N`,
-  `-oN`, `--`, stops at the first operand, a lone `-` is an operand,
-  and the FreeBSD messages. Returns the algorithm and the files, or
-  the usage status.
+  cksum, -a and -o through `_getopts`. -a and -o together is a usage
+  error. Returns the algorithm and the files, or nothing after it has
+  printed the usage.
+* `_getopts($spec, \%opts)`: Getopt::Std's getopts, with its warnings
+  caught and turned into FreeBSD's getopt messages. It also stops
+  Getopt::Std from answering --help and --version, which getopt treats
+  as the unknown option `-`.
 * `algorithm($name)`: a table from `1`, `2`, `3`, and `crc` to the
-  checksum sub and the block size (1024, 512, or none for bytes).
+  checksum method and the block size (1024, 512, or none for bytes).
+  A digest name gives the digest method, its module, and its label.
+* `digests`: the names -a takes, with each one's module and the
+  arguments to its new().
 * `process_file($name)`: opens the file, or stdin when `$name` is
-  undef, sets binmode, reads it in chunks, and prints the line. On an
-  error it reports it and returns EX_FAILURE.
-* `sum1`, `sum2`, `crc_posix`, `crc32`: each takes a filehandle and
-  returns the checksum and the byte count, or nothing if a read fails.
-  The CRC tables are built once from their polynomials.
-* `format_line($sum, $length, $block_size, $name)`
-* `output`, `error`, `usage`: like bin/bc's. `error` flushes stdout
-  first. `usage` prints to stderr and returns EX_USAGE.
-* POD with NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXIT STATUS, AUTHOR,
-  and LICENSE.
+  undef, sets binmode, runs the checksum, and prints the line. On an
+  error, `file_error` reports it and sets the exit status to
+  EX_FAILURE, and the next file still gets its turn.
+* `_each_chunk($fh, $code)`: reads 64 KiB at a time with sysread, and
+  returns the byte count, or nothing if a read fails.
+* `sum1`, `sum2`, `crc_posix`, `crc32`, `digest`: each takes a
+  filehandle and returns the checksum and the byte count, or nothing
+  if a read fails. The CRC tables are built once from their
+  polynomials.
+* `format_line($checksum, $length, $file)`
+* `input_fh`, `output_fh`, `error_fh`, `output`, `error`, `usage`: like
+  bin/bc's. `error` flushes stdout first. `usage` prints to stderr and
+  returns EX_USAGE.
+* POD with NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXIT STATUS, SEE
+  ALSO, AUTHOR, and LICENSE.
 
-### Options to support
+### Options
 
 * sum: none.
-* cksum: `-o 1`, `-o 2`, and `-o 3`, which is everything FreeBSD has.
+* cksum: `-o 1`, `-o 2`, and `-o 3`, which is everything FreeBSD has,
+  and `-a`, which it doesn't.
 
-### Options to leave out
+-a takes a name in either case: `crc` (the same as no -a), md5, md6,
+sha1, sha224 to sha512, sha3-224 to sha3-512, blake224 to blake512,
+jh224 to jh512, haval256, md2, md4, or whirlpool. It prints in
+OpenBSD's style, `MD5 (FILE) = DIGEST`, or only the digest for stdin.
 
-* `-a` (md5, sha1, sha224 to sha512, sha3, blake, jh, haval256, md2,
-  md4, whirlpool). FreeBSD doesn't have it; it comes from OpenBSD's
-  cksum. Most of it isn't in core Perl 5.8 anyway: Digest::SHA first
-  came with 5.9.3, and the others aren't core at all. Digest::MD5 is
-  core, but that alone isn't a reason to keep it.
+A digest module loads only when its name is asked for. One that isn't
+installed gets `PROG: the ALG algorithm needs MODULE, which is not
+installed` and exit 1, with no usage. An unknown name gets
+`PROG: unknown algorithm "NAME"` and the usage, as in OpenBSD.
+
+The usage has -a in it:
+
+    usage: cksum [-a alg | -o 1 | 2 | 3] [file ...]
+           sum [file ...]
 
 ### Perl 5.8 and portability
 
-* Core modules only: File::Basename, and Getopt::Std only if the
-  maintainer would rather not hand-roll the option parsing.
-* No `use integer`. Mask with `& 0xffff` and `& 0xffffffff`, which
+* File::Basename, Getopt::Std, IO::Handle, constant, and Digest::MD5
+  come with Perl 5.8, and they are in PREREQ_PM. The other Digest::
+  modules are optional: Makefile.PL lists them as recommended runtime
+  prerequisites in META_MERGE. Digest::SHA comes with Perl 5.10 and
+  later.
+* No `use integer`. It masks with `& 0xffff` and `& 0xffffffff`, which
   works on 32-bit and 64-bit perls.
-* Keep the byte count as a number that can go past 2^32 (an NV is exact
-  to 2^53), and print it with `%.0f` rather than `%lu`, so 32-bit perls
-  print large sizes right. The block counts use `int()`.
-* Feed the length bytes into the POSIX CRC with division rather than
-  `>>`, which a 32-bit perl can't do past 32 bits.
-* sum2 can add each chunk with `unpack '%32C*'`, which is fast; sum1
-  and the CRCs go a byte at a time. large.t's 1 MiB file takes well
-  under a second for each.
+* The byte count is a plain number that can go past 2^32 (an NV is
+  exact to 2^53), and it prints with `%.0f` rather than `%lu`, so
+  32-bit perls print large sizes right. The block counts use `int()`.
+* The length's bytes go into the POSIX CRC with `%` and `/` rather
+  than `>>`, which a 32-bit perl can't do past 32 bits.
+* sum2 adds each chunk with `unpack '%32C*'`, which is fast; sum1 and
+  the CRCs go a byte at a time.
 * binmode on every handle, including STDIN and STDOUT.
 
-### Proposal: .gitattributes
+### .gitattributes and .gitignore
 
-The test work added one line to .gitattributes that nobody asked for:
+.gitattributes has
 
     t/data/sum/** binary
 
-It keeps a Windows checkout from turning the `\n` in the input files
-into `\r\n`, which would change their checksums and sizes. It is in
-the worktree but not committed. Keep it or drop it; that's the user's
-call.
+so a Windows checkout doesn't turn the `\n` in the input files into
+`\r\n`, which would change their checksums and sizes.
 
-## Implementation steps
+.gitignore has `/bin/cksum`, so a bin/cksum link to bin/sum, made to
+try cksum, doesn't get committed.
 
-Each step leaves `prove -l t/sum` passing and removes the .todo files
-it fixes. Since files.t uses bin/cksum when it exists, the new code can
-start there while bin/sum stays as it is.
+## Implementation
 
-1. Write bin/cksum from scratch as the modulino above: metadata, POD
-   outline, run/new, the default CRC, `-o 1`, `-o 2`, stdin, and the
-   output format. Every cksum case that passes now still passes.
-2. Error messages for files: `PROG: FILE: strerror` for open and read
-   errors, `stdin` for stdin, and no -d check, so directories fail in
-   the read. Removes cksum_missing, cksum_directory,
-   cksum_option_after.
-3. Option parsing: the hand-written getopt, the three FreeBSD
-   messages, the usage on stderr, no -a, and `-` as a file name.
-   Removes cksum_bad_option, cksum_o_missing_arg, cksum_o_bad,
-   cksum_option_a, cksum_dash.
-4. `-o 3`. Removes cksum_o3, cksum_o3_sizes, and the TODO in large.t.
-5. The sum personality: when the name is `sum`, no options, every
-   argument a file, algorithm 1. Check it by running the new code as
-   sum (a temporary copy named sum).
-6. Replace bin/sum with the new code (see the first open question).
-   Removes sum_option_o, sum_option_a, sum_dash, sum_dash_dash,
-   sum_missing, sum_missing_only, sum_directory.
-7. Bookkeeping: MANIFEST, .github/labeler.yml, lib/PerlPowerTools.pm,
-   the list in bin/perlpowertools, and Changes (mention that -a is
-   gone).
+The first plan had seven steps, building the new code in bin/cksum and
+then moving it into bin/sum. Instead, the rewrite replaced bin/sum in
+one commit, and that removed every .todo file.
 
-## Open questions
+Step 7's bookkeeping came out smaller. With no separate bin/cksum,
+.github/labeler.yml, lib/PerlPowerTools.pm, and bin/perlpowertools
+already list sum and needed no change. MANIFEST lists t/sum/files.t
+and t/sum/large.t. Changes has no entry yet.
 
-1. One file or two? Each program must stand alone, so a bin/cksum
-   means two copies of the same code. The choices:
-   * bin/sum and bin/cksum with the same code and only the metadata
-     Name different, picking the mode from the name, with a test that
-     they match apart from that.
-   * bin/cksum with everything, and a small separate bin/sum with only
-     algorithm 1 and no options.
-   * Only bin/sum, as now, and people who want cksum make a link.
-2. FreeBSD runs as sum only when the name is exactly `sum`. Should the
-   Perl version also accept `sum.pl`, `sum.bat`, and other names with
-   an extension, as Windows installs may have? The current bin/sum
-   does the opposite: it is sum unless the name contains `cksum`.
-3. Dropping -a takes away `sum -a sha256` and the like from anyone who
-   uses it. Is that fine, as long as Changes says so?
-4. FreeBSD opens a file named `-` rather than reading stdin. Follow
-   FreeBSD (the tests do), even though some other implementations
-   treat `-` as stdin?
-5. PROGRAMMING_STYLE.md asks for Getopt::Std or Getopt::Long, but
-   neither prints FreeBSD's messages, and Getopt::Long's defaults also
-   allow options after operands. Is a hand-written parser for the one
-   option acceptable, or should it be Getopt::Std with its warnings
-   caught and rewritten?
-6. Opening a directory on Windows probably fails with a different
-   error, so sum_directory and cksum_directory are skipped there.
-   Should the Perl version say "Is a directory" on Windows too?
-7. Keep the .gitattributes line (see the proposal above)?
+## Decisions
+
+These answer the first plan's open questions.
+
+1. One file or two? Only bin/sum. It is cksum under any name but sum,
+   so people who want cksum make a link or a copy named cksum.
+2. Names with an extension: `sum.pl`, `sum.bat`, and the like run as
+   sum, as Windows installs may need. Any other name is cksum.
+3. -a stays, for cksum only, in OpenBSD's style, so nobody loses
+   `cksum -a sha256`. sum has no options, as in FreeBSD, so
+   `sum -a md5` now reads files named `-a` and `md5`.
+4. `-` is a file, as in FreeBSD.
+5. Option parsing uses Getopt::Std, as PROGRAMMING_STYLE.md asks, with
+   its warnings caught and turned into FreeBSD's messages, rather than
+   a hand-written parser.
+6. sum_directory and cksum_directory are skipped on Windows, with
+   NAME.skip files, rather than making Windows say `Is a directory`.
+7. The .gitattributes line stays.
+
+## Still open
+
+* Changes has no entry for the rewrite.
+* No test covers the message for a Digest:: module that isn't
+  installed. A test would need a module that is sure to be missing,
+  such as a subclass whose `digests` names one that doesn't exist.
+* That message also covers a module that is installed but fails to
+  load, and the real error from `require` is thrown away.
+* Files larger than 4 GiB (G9) aren't tested.
+* Digest::MD6 doesn't build on newer perls until its
+  inc/Devel/CheckLib.pm gets a one-line fix upstream, so -a md6 works
+  only with a patched build.
+* Michael Mikonos suggested OpenSSL's format, `MD5(FILE)= DIGEST`, for
+  -a, instead of OpenBSD's. It is still OpenBSD's.
