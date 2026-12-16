@@ -641,9 +641,16 @@ sub _spawn {
 
 # Windows has no fork and exec of its own, so spawn the command with
 # its arguments quoted for the C runtime, with STDIN pointed at the
-# null device (or the console for -o) while it starts.
+# null device (or the console for -o) while it starts. Perl runs a
+# command it can't find through cmd.exe, which says the command "is
+# not recognized" and exits 1, so look for it first, as execvp would.
 sub _spawn_windows {
 	my( $self, @argv ) = @_;
+
+	unless( _win32_find( $argv[0] ) ) {
+		require Errno;
+		$self->_spawn_failed( $argv[0], Errno::ENOENT() );
+		}
 
 	open my $saved, '<&', \*STDIN or $self->_xexit( "can't dup stdin: $!" );
 	my $path = $self->{oflag} ? $self->tty_path : $self->null_path;
@@ -656,15 +663,39 @@ sub _spawn_windows {
 
 	open STDIN, '<&', $saved;
 
-	if( ! defined $pid or $pid <= 0 ) {
-		# Nothing started, so remember why and report it like a child
-		$self->{childerr} = $errno || 2;
-		$self->error( "$self->{program}: $argv[0]: " . _strerror( $self->{childerr} ) . "\n" );
-		$self->wait_children( $argv[0], 1 );
-		$self->_exit( _not_found( $self->{childerr} ) ? EX_NOTFOUND : EX_NOEXEC );
-		}
+	$self->_spawn_failed( $argv[0], $errno || 2 ) if ! defined $pid or $pid <= 0;
 
 	return $pid;
+	}
+
+# Nothing started, so remember why and report it like a child
+sub _spawn_failed {
+	my( $self, $name, $errno ) = @_;
+	$self->{childerr} = $errno;
+	$self->error( "$self->{program}: $name: " . _strerror($errno) . "\n" );
+	$self->wait_children( $name, 1 );
+	$self->_exit( _not_found($errno) ? EX_NOTFOUND : EX_NOEXEC );
+	}
+
+# Whether Windows can find NAME as a file to run: as it is if it has a
+# directory, or else in the current directory and then in PATH, each
+# time with nothing or one of the PATHEXT extensions added
+sub _win32_find {
+	my( $name ) = @_;
+	require File::Spec;
+
+	my $pathext = defined $ENV{PATHEXT} ? $ENV{PATHEXT} : '.COM;.EXE;.BAT;.CMD';
+	my @extensions = ( '', grep { length } split /;/, $pathext );
+	my @dirs = $name =~ m{[\\/:]} ? ( undef ) : ( File::Spec->curdir, File::Spec->path );
+
+	foreach my $dir ( @dirs ) {
+		my $base = defined $dir ? File::Spec->catfile( $dir, $name ) : $name;
+		foreach my $extension ( @extensions ) {
+			return 1 if -f "$base$extension";
+			}
+		}
+
+	return 0;
 	}
 
 # Quote an argument so the Microsoft C runtime reads it back as it is

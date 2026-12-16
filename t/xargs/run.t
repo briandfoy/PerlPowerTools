@@ -212,6 +212,10 @@ subtest 'arg_max' => sub {
 		no warnings 'redefine';
 		local *POSIX::sysconf = sub { $value };
 		my $label = defined $value ? $value : 'undef';
+		if( $^O eq 'MSWin32' ) {
+			is $x->arg_max, 32767, "sysconf returning $label is 32767 on Windows";
+			next;
+			}
 		is exit_status( sub { $x->arg_max } ), 1, "sysconf returning $label exits 1";
 		is $$err, "xargs: sysconf(_SC_ARG_MAX) failed\n", 'the message';
 		}
@@ -365,6 +369,17 @@ subtest '_xexit' => sub {
 	is $$err, '', 'no message';
 	};
 
+# Nothing starts, so this runs everywhere, Windows too
+subtest 'Windows spawn, missing command' => sub {
+	require Errno;
+	my $enoent = do { local $! = Errno::ENOENT(); "$!" };
+
+	my( $x, $err ) = new_xargs();
+	is exit_status( sub { $x->_spawn_windows('no-such-xargs-utility') } ), 127,
+		'a command that is not there exits 127';
+	is $$err, "xargs: no-such-xargs-utility: $enoent\n", 'the message';
+	};
+
 subtest 'Windows spawn' => sub {
 	# On Windows this would start the command for real. Elsewhere,
 	# system(1, ...) tries to run a program named 1, which fails like
@@ -372,16 +387,40 @@ subtest 'Windows spawn' => sub {
 	plan skip_all => 'only for systems other than Windows' if $^O eq 'MSWin32';
 	local $SIG{__WARN__} = sub { warn @_ unless $_[0] =~ m/\ACan't exec "1"/ };
 
-	my( $x, $err ) = new_xargs( av => [ 'nope' ] );
-	is exit_status( sub { $x->_spawn_windows('nope') } ), 127, 'a missing command exits 127';
-	like $$err, qr/\Axargs: nope: /, 'the message';
+	# perl is there, so these get as far as system
+	my( $x, $err ) = new_xargs();
+	is exit_status( sub { $x->_spawn_windows($^X) } ), 127, 'a command that does not start exits 127';
+	like $$err, qr/\Axargs: \Q$^X\E: /, 'the message';
 
 	( $x, $err ) = new_xargs( oflag => 1, test_tty => spew( catfile( $dir, 'tty' ), '' ) );
-	is exit_status( sub { $x->_spawn_windows('nope') } ), 127, 'with -o, a missing command exits 127';
+	is exit_status( sub { $x->_spawn_windows($^X) } ), 127, 'with -o, a command that does not start exits 127';
 
 	( $x, $err ) = new_xargs( oflag => 1, test_tty => catfile( $dir, 'no-such-tty' ) );
-	is exit_status( sub { $x->_spawn_windows('nope') } ), 1, 'with -o and no terminal, exits 1';
+	is exit_status( sub { $x->_spawn_windows($^X) } ), 1, 'with -o and no terminal, exits 1';
 	like $$err, qr/\Axargs: can't open /, 'the message';
+	};
+
+subtest '_win32_find' => sub {
+	my $find = $class->can('_win32_find');
+
+	ok $find->($^X), 'a path to a file';
+	ok ! $find->( catfile( $dir, 'no-such-xargs-utility' ) ), 'a path to nothing';
+	ok ! $find->($dir), 'a path to a directory';
+
+	my $bin = catfile( $dir, 'bin' );
+	mkdir $bin or die "Could not mkdir $bin: $!";
+	spew( catfile( $bin, 'tool.EXE' ), '' );
+	spew( catfile( $bin, 'plain' ),    '' );
+
+	local $ENV{PATH}    = $bin;
+	local $ENV{PATHEXT} = '.COM;;.EXE';
+	ok $find->('tool'),      'a name in PATH with a PATHEXT extension';
+	ok $find->('tool.EXE'),  'a name in PATH with its extension';
+	ok $find->('plain'),     'a name in PATH as it is';
+	ok ! $find->('missing'), 'a name in nothing';
+
+	delete local $ENV{PATHEXT};
+	ok $find->('tool'), 'the default PATHEXT has .EXE';
 	};
 
 subtest '_win32_quote' => sub {
