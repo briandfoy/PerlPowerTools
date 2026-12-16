@@ -16,7 +16,7 @@ use warnings;
 
 package PerlPowerTools::mimedecode;
 
-our $VERSION = '0.001';
+our $VERSION = '1.001';
 
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
