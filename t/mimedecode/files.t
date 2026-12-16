@@ -38,8 +38,8 @@ skip_without_test_data();
 # directory.
 #
 # The expected files for the first cases came from MIME-tools 5.509
-# (the CPAN origin of bin/mimedecode); see plans/mimedecode.md. Later
-# cases record what bin/mimedecode does.
+# (the CPAN origin of bin/mimedecode). Later cases record what
+# bin/mimedecode does.
 #
 # Extracted files are compared by MD5 digest. Line endings in stdout
 # and stderr are compared as \n, because Windows Perl prints \r\n.
