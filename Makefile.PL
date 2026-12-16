@@ -128,11 +128,15 @@ my %WriteMakefile = (
 	'PREREQ_PM'     => {
 		'App::a2p'          => '0',
 		'App::find2perl'    => '0',
+		'constant'          => '0',
+		'Digest::MD5'       => '0',
 		'Encode'            => '0',
 		'Fcntl'             => '0',
 		'File::Basename'    => '0',
 		'File::Spec'        => '0',
 		'Getopt::Long'      => '0',
+		'Getopt::Std'       => '0',
+		'IO::Handle'        => '0',
 		'Math::BigInt'      => '2.003003',
 		'MIME::Base64'      => '0',
 		'MIME::QuotedPrint' => '0',
@@ -141,6 +145,24 @@ my %WriteMakefile = (
 
 	'META_MERGE' => {
 		'meta-spec' => { version => 2 },
+		# Optional modules: programs use these only when they are
+		# installed. bin/sum's -a loads the Digest:: modules when it
+		# needs them.
+		prereqs => {
+			runtime => {
+				recommends => {
+					'Digest::BLAKE'     => '0',
+					'Digest::Haval256'  => '0',
+					'Digest::JH'        => '0',
+					'Digest::MD2'       => '0',
+					'Digest::MD4'       => '0',
+					'Digest::MD6'       => '0',
+					'Digest::SHA'       => '0',
+					'Digest::SHA3'      => '0',
+					'Digest::Whirlpool' => '0',
+					},
+				},
+			},
 		resources => {
 			repository => {
 				type => 'git',
