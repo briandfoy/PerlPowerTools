@@ -1,0 +1,21 @@
+From: a@example.com
+Subject: made-up names
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+
+body
+--b
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename*=UTF-8''%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD%E4%B8%AD.%E6%96%87%E5%AD%97%E7%AC%A6
+Content-Transfer-Encoding: base64
+
+aGVsbG8sIHdvcmxkCg==
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename*=UTF-8''%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80.txt
+
+smiles
+--b--

@@ -2,6 +2,7 @@ use strict;
 use warnings;
 
 use Cwd qw(getcwd);
+use Digest::MD5 qw(md5_hex);
 use File::Basename qw(basename);
 use File::Copy qw(copy);
 use File::Find qw(find);
@@ -22,9 +23,10 @@ skip_without_test_data();
 #                    {data} turns into the absolute path of the data
 #                    directory
 #   NAME.setup/      files to put in the working directory first
-#   NAME.out/        every file the working directory should hold
-#                    afterward, including the NAME.setup/ files; no
-#                    NAME.out/ means no files at all
+#   NAME.digests     the MD5 digest and path of every file the working
+#                    directory should hold afterward, including the
+#                    NAME.setup/ files, one per line as md5sum prints
+#                    them; no NAME.digests means no files at all
 #   NAME.stdout.txt  expected standard output
 #   NAME.stderr.txt  expected standard error
 #   NAME.exit        expected exit status, 0 if the file is missing
@@ -39,11 +41,11 @@ skip_without_test_data();
 # bin/mimedecode) except where NAME.todo says the behavior is
 # proposed. See plans/mimedecode.md.
 #
-# Extracted files are compared byte for byte. Line endings in stdout
+# Extracted files are compared by MD5 digest. Line endings in stdout
 # and stderr are compared as \n, because Windows Perl prints \r\n.
 #
 # Set MIMEDECODE_PROGRAM to check these cases against another
-# implementation, such as a reference copy that uses MIME::Parser.
+# implementation, such as a reference copy that uses MIME-tools.
 
 our $TODO;
 
@@ -54,8 +56,8 @@ my $dir     = rel2abs( catdir 't', 'data', 'mimedecode' );
 
 sanity_test($program);
 
-# bin/mimedecode needs MIME::Parser, which isn't core, so it might not
-# run at all. If it can't handle empty input, every case is a TODO.
+# If bin/mimedecode can't handle empty input, it might not run here
+# at all, so every case is a TODO.
 my $cannot_run = do {
 	my $r = run_command( $program, [], '' );
 	if( $r->{exit} == 0 ) { undef }
@@ -84,7 +86,7 @@ foreach my $name ( @cases ) {
 			}
 		my( $exit ) = lines( "$base.exit" );
 		$expected{exit} = defined $exit ? $exit : 0;
-		$expected{files} = -d "$base.out" ? tree( "$base.out" ) : {};
+		$expected{files} = digests( "$base.digests" );
 
 		my @args = lines( "$base.args" );
 		s/\{data\}/$dir/g foreach @args;
@@ -118,8 +120,8 @@ foreach my $name ( @cases ) {
 			'extracted file names match';
 		foreach my $file ( sort keys %{ $expected{files} } ) {
 			next unless exists $got_files->{$file};
-			ok $got_files->{$file} eq $expected{files}{$file},
-				"contents of $file match";
+			is md5_hex( $got_files->{$file} ), $expected{files}{$file},
+				"digest of $file matches";
 			}
 		is_deeply \@escaped, [], 'nothing escaped the working directory';
 		};
@@ -164,6 +166,19 @@ sub slurp {
 	local $/;
 	my $data = <$fh>;
 	defined $data ? $data : '';
+	}
+
+# A hash of the paths in a digests FILE and their MD5 digests, or an
+# empty hash if FILE does not exist.
+sub digests {
+	my( $file ) = @_;
+	my %digests;
+	foreach my $line ( lines( $file ) ) {
+		my( $digest, $path ) = $line =~ m/\A([0-9a-f]{32})  (.+)\z/
+			or die "Bad line in <$file>: $line";
+		$digests{$path} = $digest;
+		}
+	return \%digests;
 	}
 
 # A hash of the files under DIR, keyed by their /-separated paths
