@@ -8,6 +8,7 @@ use File::Temp qw(tempdir);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # Each NAME.args file in t/data/sum is a case. It has the command-line
 # arguments, one per line, and may be empty. The input files are in
