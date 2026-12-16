@@ -4,22 +4,184 @@
 
 Name: tty
 Description: return user's terminal name
-Author:
-License:
+Author: brian d foy <briandfoy@pobox.com>
+License: artistic2
 
 =end metadata
 
 =cut
 
+package PerlPowerTools::tty;
 
-# implementation of tty in perl
-use POSIX ();
-use strict;
-die "not a tty" unless -t;
-print POSIX::ttyname(0), "\n";
+use constant EX_IS_A_TTY  => 0;
+use constant EX_NOT_A_TTY => 1;
+use constant EX_USAGE     => 2;
+
+__PACKAGE__->run(@ARGV) unless caller;
+
+sub run {
+	my $class = shift;
+	my @illegal_options = grep { $_ ne 's' } map { m/^-(.)/ ? $1 : () } @_;
+
+	if( @illegal_options ) {
+		$class->error( "tty: illegal option -- " . $illegal_options[0] . "\n" );
+		$class->usage;
+		return $class->exit(EX_USAGE);
+		}
+
+	my $has_s = grep { $_ eq '-s' } @_;
+	if( ! $class->is_tty ) {
+		$class->output("not a tty\n") unless $has_s;
+		$class->exit(EX_NOT_A_TTY);
+		}
+	else {
+		unless($has_s) {
+			$class->output($class->ttyname . "\n" );
+			}
+		$class->exit(EX_IS_A_TTY);
+		}
+	}
+
+sub error  { print {shift->error_fh}  $_[0] }
+sub output { print {shift->output_fh} $_[0] }
+
+sub error_fh  { \*STDERR }
+sub output_fh { \*STDOUT }
+
+sub is_tty {
+	my $class = shift;
+	$class->is_windows ? defined $class->win32_ttyname : -t STDIN;
+	}
+
+sub ttyname {
+	my $class = shift;
+	return $class->win32_ttyname if $class->is_windows;
+	require POSIX;
+	POSIX::ttyname(0);
+	}
+
+sub is_windows { $^O eq 'MSWin32' }
+
+sub win32_ttyname {
+	my $class = shift;
+	return 'CON' if $class->win32_is_console;
+
+	# MSYS2, Git Bash, and Cygwin terminals are named pipes such as
+	# \msys-1888ae32e00d56aa-pty0-from-master
+	my $pipe = $class->win32_pipe_name;
+	return unless defined $pipe;
+	return "/dev/pty$1"
+		if $pipe =~ m/\\(?:cygwin|msys)-[0-9a-f]+-pty([0-9]+)-from-master/;
+	return;
+	}
+
+sub win32_is_console {
+	if( eval { require Win32::Console; 1 } ) {
+		my $console = Win32::Console->new( Win32::Console::STD_INPUT_HANDLE() );
+		return !! $console->Mode;
+		}
+	elsif( eval { require Win32API::File; 1 } ) {
+		my $handle = Win32API::File::GetOsFHandle( \*STDIN );
+		return Win32API::File::GetFileType( $handle )
+			== Win32API::File::FILE_TYPE_CHAR();
+		}
+	return -t STDIN;
+	}
+
+sub win32_pipe_name {
+	return unless eval { require Win32::API; require Win32API::File; 1 };
+	my $handle = Win32API::File::GetOsFHandle( \*STDIN ) or return;
+
+	# BOOL GetFileInformationByHandleEx(HANDLE, FILE_INFO_BY_HANDLE_CLASS,
+	#     LPVOID, DWORD), with FileNameInfo (2) filling a FILE_NAME_INFO
+	my $function = Win32::API->new(
+		'kernel32', 'GetFileInformationByHandleEx', 'NNPN', 'N'
+		) or return;
+
+	my $buffer = "\0" x 4096;
+	$function->Call( $handle, 2, $buffer, length $buffer ) or return;
+	my $length = unpack 'L', $buffer;
+
+	require Encode;
+	Encode::decode( 'UTF-16LE', substr( $buffer, 4, $length ) );
+	}
+
+sub usage {
+	$_[0]->error("usage: tty [-s]\n");
+	}
+
+sub exit { CORE::exit($_[1]) }
 
 =encoding utf8
 
 =head1 NAME
 
 tty - return user's terminal name
+
+=head1 SYNOPSIS
+
+	$ tty [-s]
+
+Probably a tty:
+
+	$ tty
+	/dev/pts/0
+	$ echo $?
+	0
+
+Not a tty:
+
+	$ tty <<< "hello"
+	not a tty
+	$ echo $?
+	1
+
+Just the exit code:
+
+	$ tty -s
+	$ echo $?
+	0
+
+	$ tty -a <<< "hello"
+	$ echo $?
+	1
+
+The C<-s> is deprecated in favor of B<test>:
+
+	$ test -t 0
+
+=head1 DESCRIPTION
+
+B<tty> outputs to standard output the name of the terminal attached to standard
+input as returned by C<POSIX::ttyname>. If standard input is not attached to a
+terminal, it outputs the message "not a tty" to standard output.
+
+=over 4
+
+=item -s suppress the name of the tty, or the "not a tty" message
+
+=back
+
+=head2 Windows
+
+Windows has no terminal names, so B<tty> outputs C<CON> when standard
+input is a console. It checks with L<Win32::Console> if that is
+available, and otherwise with L<Win32API::File>.
+
+In MSYS2, Git Bash, and Cygwin terminals, standard input is a named
+pipe. If L<Win32::API> is available, B<tty> reads the pipe's name and
+outputs the pty in that name, such as C</dev/pty0>.
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - standard input is a tty
+
+=item * 1 - standard input is not a tty
+
+=item * 2 - improper call
+
+=back
+
+=cut
