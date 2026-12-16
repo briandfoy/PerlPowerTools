@@ -830,6 +830,8 @@ sub new    { bless { status => $_[1] }, $_[0] }
 sub status { $_[0]{status} }
 }
 
+1;
+
 =encoding utf8
 
 =head1 NAME

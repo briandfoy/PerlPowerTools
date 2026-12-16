@@ -5,6 +5,7 @@ use File::Basename qw(basename);
 use Test::More;
 
 require './t/lib/common.pl';
+skip_without_test_data();
 
 # Each NAME.args file is one case, with the command-line arguments
 # for xargs, one per line. An argument that is exactly PERL becomes
