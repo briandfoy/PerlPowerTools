@@ -1,0 +1,18 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: inner multipart without its close
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/mixed; boundary="inner"
+
+--inner
+Content-Type: text/plain; name="inside.txt"
+
+inside
+--outer
+Content-Type: text/plain; name="after.txt"
+
+after
+--outer--

@@ -1,0 +1,31 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: name cleanup
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Disposition: attachment; filename="a=?b.txt"
+
+=? that is not an encoded word
+--b
+Content-Disposition: attachment; filename="=?x-unknown?Q?gone?=kept.txt"
+
+an encoded word in an unknown character set
+--b
+Content-Disposition: attachment; filename=" leading.txt"
+
+a leading space
+--b
+Content-Disposition: attachment; filename="dir/"
+
+no last path element
+--b
+Content-Disposition: attachment; filename="=?x-unknown?Q?all?="
+
+nothing left of the name
+--b
+Content-Disposition: attachment; filename="=?iso-8859-1?Q?caf=E9_au_lait.txt?="
+
+a character that must be escaped
+--b--

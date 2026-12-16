@@ -1,0 +1,27 @@
+From: mallory@example.com
+To: bob@example.com
+Subject: file names that try to leave the output directory
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="../escape.txt"
+
+relative parent path
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="/tmp/absolute.txt"
+
+absolute Unix path
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="..\\..\\windows.txt"
+
+relative Windows path
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="C:drive.txt"
+
+Windows drive-relative path
+--b--

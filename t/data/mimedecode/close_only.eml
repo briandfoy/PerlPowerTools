@@ -1,0 +1,9 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: only a close
+Content-Type: multipart/mixed; boundary="b"
+
+preamble
+--b--
+epilogue

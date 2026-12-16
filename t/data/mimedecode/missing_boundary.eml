@@ -1,0 +1,12 @@
+From: alice@example.com
+To: bob@example.com
+Subject: multipart without a boundary parameter
+MIME-Version: 1.0
+Content-Type: multipart/mixed
+
+--b
+Content-Type: text/plain
+Content-Disposition: attachment; filename="lost.txt"
+
+the parser cannot find this part
+--b--

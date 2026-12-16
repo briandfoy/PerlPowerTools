@@ -1,0 +1,55 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: parameter edge cases
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Disposition: attachment; filename=""
+Content-Type: text/plain; name="empty-filename.txt"
+
+empty filename falls back to name
+--b
+Content-Disposition: attachment; filename="   "
+Content-Type: text/plain; name="blank-filename.txt"
+
+blank filename falls back to name
+--b
+Content-Type: text/plain; junk; name="lost.txt"
+
+a parameter without = stops the parsing
+--b
+Content-Disposition: attachment; filename=
+Content-Type: text/plain; name="no-value.txt"
+
+no value stops the parsing
+--b
+Content-Disposition: attachment; filename==?us-ascii?Q?unquoted-word.txt?=
+
+an unquoted encoded word
+--b
+Content-Disposition: attachment; a*b*c=1; filename*=us-ascii'en'language.txt
+
+a language and a starred name that is not RFC 2231
+--b
+Content-Disposition: attachment; filename*=us-ascii'one-quote.txt
+
+only one quote
+--b
+Content-Disposition: attachment; filename*=no-quotes.txt
+
+no quotes
+--b
+Content-Disposition: attachment; filename*0=@bad; filename*1=tail.txt
+
+a bad first piece
+--b
+Not a header line
+Content-Disposition: attachment; filename="after-junk.txt"
+
+a header line that is not a field
+--b
+Content-Disposition: ; filename="dropped.txt"
+
+no value before the parameters, so no file name
+--b--

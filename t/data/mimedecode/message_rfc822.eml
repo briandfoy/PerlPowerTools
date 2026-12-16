@@ -1,0 +1,31 @@
+From: alice@example.com
+To: bob@example.com
+Subject: Fwd: a forwarded message with its own attachment
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: text/plain
+
+Forwarding this.
+--outer
+Content-Type: message/rfc822
+
+From: carol@example.com
+To: alice@example.com
+Subject: the original
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="inner"
+
+--inner
+Content-Type: text/plain
+
+Original body.
+--inner
+Content-Type: text/plain
+Content-Disposition: attachment; filename="forwarded.txt"
+
+inside the forwarded message
+--inner--
+
+--outer--

@@ -1,0 +1,2 @@
+Unknown option: x
+usage: mimedecode [-d directory] [file ...]

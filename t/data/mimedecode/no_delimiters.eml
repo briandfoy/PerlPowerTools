@@ -1,0 +1,7 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: no delimiters
+Content-Type: multipart/mixed; boundary="b"
+
+There is no boundary line here.

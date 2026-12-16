@@ -1,0 +1,5 @@
+From: alice@example.com
+To: bob@example.com
+Subject: an RFC 822 message with no MIME headers
+
+Nothing to extract here.

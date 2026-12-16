@@ -1,0 +1,11 @@
+From: sender@example.com
+To: rcpt@example.com
+MIME-Version: 1.0
+Subject: boundary with a CR
+Content-Type: multipart/mixed; boundary="ab"; name="whole.txt"
+
+--ab
+Content-Type: text/plain; name="part.txt"
+
+part
+--ab--

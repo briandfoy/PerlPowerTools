@@ -118,6 +118,7 @@ my %WriteMakefile = (
 		},
 
 	'TEST_REQUIRES' => {
+		'Digest::MD5'    => '0',
 		'IPC::Run3'      => '0',
 		'Test::More'     => '1',
 		'Test::Pod'      => '0',
@@ -125,9 +126,17 @@ my %WriteMakefile = (
 		},
 
 	'PREREQ_PM'     => {
-		'App::a2p'       => '0',
-		'App::find2perl' => '0',
-		'Math::BigInt'   => '2.003003',
+		'App::a2p'          => '0',
+		'App::find2perl'    => '0',
+		'Encode'            => '0',
+		'Fcntl'             => '0',
+		'File::Basename'    => '0',
+		'File::Spec'        => '0',
+		'Getopt::Long'      => '0',
+		'Math::BigInt'      => '2.003003',
+		'MIME::Base64'      => '0',
+		'MIME::QuotedPrint' => '0',
+		'POSIX'             => '0',
 		},
 
 	'META_MERGE' => {
@@ -151,10 +160,6 @@ my %WriteMakefile = (
 	clean => { FILES => "$dist-*" },
 	test => {TESTS => 't/*.t t/*/*.t'}
 	);
-
-# This module uses Test::Deep, which has a dependency that requires
-# v5.12.
-$WriteMakefile{PREREQ_PM}{'MIME::Parser'} = 0 if $] >= 5.012;
 
 sub arguments { \%WriteMakefile }
 
