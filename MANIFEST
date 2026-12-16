@@ -189,6 +189,8 @@ t/robots/000.basic.t
 t/rot13/rot13.t
 t/seq/seq.t
 t/sort/sort.t
+t/sum/files.t
+t/sum/large.t
 t/tar/create.t
 t/tar/extract.t
 t/tar/lib/harness.pl
