@@ -825,7 +825,7 @@ sub error {
 sub usage {
 	my( $self ) = @_;
 	$self->error( <<"USAGE" );
-usage: xargs [-0opt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
+usage: xargs [-0oprt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
              [-J replstr] [-L number] [-n number [-x]] [-P maxprocs]
              [-s size] [utility [argument ...]]
 USAGE
@@ -871,7 +871,7 @@ xargs - construct argument list(s) and execute utility
 
 =head1 SYNOPSIS
 
-	xargs [-0opt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
+	xargs [-0oprt] [-E eofstr] [-I replstr [-R replacements] [-S replsize]]
 	      [-J replstr] [-L number] [-n number [-x]] [-P maxprocs]
 	      [-s size] [utility [argument ...]]
 
