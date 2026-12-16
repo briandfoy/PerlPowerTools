@@ -1,1 +1,0 @@
-A single-part message whose body is the attachment.
