@@ -733,10 +733,18 @@ and character sets, or RFC 2047 encoded words. Parts without a name,
 such as the body text, are not saved, and neither are C<begin 644>
 uuencoded blocks inside a text part.
 
+A header's parameters count only if the header has a value before
+them, such as C<attachment> or C<text/plain>, as RFC 2045 and
+RFC 2183 require. C<Content-Disposition: ; filename="x.txt"> gives no
+name.
+
 Each part is decoded according to its C<Content-Transfer-Encoding>:
 C<7bit>, C<8bit>, C<binary>, C<base64>, C<quoted-printable>, and
 C<x-uuencode>. A part with any other encoding is saved as it is, with
 a warning. Files are written exactly, in binary mode.
+
+B<mimedecode> prints nothing on standard output. Warnings and errors
+go to standard error.
 
 =head2 File names
 
@@ -760,6 +768,11 @@ F<..> becomes F<...dat>
 code, so F<cafE<eacute>.txt> becomes F<caf%E9.txt>
 
 =back
+
+If none of those is safe, B<mimedecode> makes up a name: F<msg-1>,
+F<msg-2>, and so on, with the original extension if it has only
+letters, digits, and C<_>, or else F<.dat>. This happens to a name
+that is still too long after its characters are escaped.
 
 If a file with the name already exists, B<mimedecode> adds C<-1>,
 C<-2>, and so on before the first dot, so F<archive.tar.gz> becomes
