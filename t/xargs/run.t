@@ -319,10 +319,12 @@ subtest 'child standard input' => sub {
 	plan skip_all => 'Windows has no fork' if $^O eq 'MSWin32';
 	my $out = catfile( $dir, 'null.txt' );
 
-	my $r = run_xargs( 'Local::Xargs', "stdin\n", [ @writer, $out ],
+	# The utility keeps the test's standard input, which may be a
+	# terminal, so it doesn't read it
+	my $r = run_xargs( 'Local::Xargs', "a\n", [ @writer, $out ],
 		test_null => catfile( $dir, 'no-such-null' ) );
 	is $r->{status}, 0, 'without the null device, the utility still runs';
-	is slurp($out), "stdin\n", 'with no input';
+	is slurp($out), "a\n", 'with its argument';
 
 	# Standard input is closed, so the null device opens as fd 0
 	unlink $out;
