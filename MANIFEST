@@ -197,6 +197,8 @@ t/true/true.t
 t/tty/tty.t
 t/units/units.t
 t/uudecode/uudecode.t
+t/xargs/files.t
+t/xargs/run.t
 t/xargs/xargs.t
 t/yes/yes.t
 xt/changes.t

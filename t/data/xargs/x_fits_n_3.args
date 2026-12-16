@@ -1,0 +1,6 @@
+-n
+3
+-x
+PERL
+-e
+print join( q( ), map { qq([$_]) } @ARGV ), qq(\n)
