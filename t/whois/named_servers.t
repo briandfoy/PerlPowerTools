@@ -16,8 +16,7 @@ require './t/lib/common.pl';
 # The server, the port, whether whois follows referrals, the query it
 # sends, and what it does with each line of an answer come from
 # methods of an object that new makes from the command line, so these
-# tests call the methods and never run whois. t/whois/files.t runs the
-# whole program.
+# tests call the methods and never run whois.
 #
 # Every expected result here comes from reading the reference, current
 # FreeBSD usr.bin/whois/whois.c at commit 0b8224d1 (2023-11-27), not
