@@ -26,7 +26,6 @@ my $class   = 'PerlPowerTools::whois';
 sanity_test($program);
 
 subtest 'load the modulino' => sub {
-	local @ARGV;
 	require_ok "./$program";
 	can_ok $class, 'choose_server';
 	} or do {

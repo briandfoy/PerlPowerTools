@@ -42,7 +42,6 @@ delete @ENV{ qw(WHOIS_SERVER RA_SERVER) };
 sanity_test($program);
 
 my $loaded = do {
-	local @ARGV;
 	my $ok = eval { require "./$program"; 1 };
 	diag( "Could not load $program: $@" ) unless $ok;
 	$ok;
