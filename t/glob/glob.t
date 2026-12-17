@@ -70,7 +70,7 @@ subtest 'one arg, some matches' => sub {
 	is "$Local::Glob::message", '', 'there is no output message';
 	is_deeply
 		[ sort @$Local::Glob::array ],
-		[map { "t/lib/$_" } qw(common.pl utils.pm)],
+		[map { "t/lib/$_" } qw(common.pl utils.pm whois_server.pl)],
 		'list as expected';
 	};
 
@@ -97,7 +97,7 @@ subtest 'two arg, some matches' => sub {
 	is "$Local::Glob::message", '', 'there is no output message';
 	is_deeply
 		[ sort @$Local::Glob::array ],
-		[ 't/glob/glob.t', map { "t/lib/$_" } qw(common.pl utils.pm)],
+		[ 't/glob/glob.t', map { "t/lib/$_" } qw(common.pl utils.pm whois_server.pl)],
 		'list as expected';
 	};
 
