@@ -384,7 +384,7 @@ sub run_whois {
 		};
 	}
 
-# Start t/whois/lib/fake_server.pl with N ports (default 1), which
+# Start t/lib/whois_server.pl with N ports (default 1), which
 # listens on 127.0.0.1 and logs the queries it gets. RESPONSES maps a
 # port index to the file it sends, and the ports in LF end their lines
 # with a bare LF instead of CRLF. This returns a hash reference with
@@ -399,7 +399,7 @@ sub start_server {
 	my $log = catfile( $dir, 'queries.log' );
 
 	my @command = (
-		$^X, catfile( qw(t whois lib fake_server.pl) ),
+		$^X, catfile( qw(t lib whois_server.pl) ),
 		'--ports', $count, '--log', $log,
 		map( { ( '--response', "$_=$responses->{$_}" ) } sort keys %$responses ),
 		map( { ( '--lf', $_ ) } @$lf ),

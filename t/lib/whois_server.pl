@@ -4,11 +4,11 @@ use warnings;
 
 =head1 NAME
 
-t/whois/lib/fake_server.pl - a fake whois server for the whois tests
+t/lib/whois_server.pl - a fake whois server for the whois tests
 
 =head1 SYNOPSIS
 
-	perl t/whois/lib/fake_server.pl --ports 2 --log LOGFILE \
+	perl t/lib/whois_server.pl --ports 2 --log LOGFILE \
 		--response 0=FILE0 --response 1=FILE1
 
 =head1 DESCRIPTION

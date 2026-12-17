@@ -14,7 +14,7 @@ require './t/lib/common.pl';
 
 # Each NAME.args file in t/data/whois is a case. bin/whois runs with
 # those arguments, one per line, against a fake whois server (see
-# t/whois/lib/fake_server.pl) on 127.0.0.1. The server has two ports,
+# t/lib/whois_server.pl) on 127.0.0.1. The server has two ports,
 # and NAME.server0 and NAME.server1 are what each one sends back. An
 # optional NAME.env file has KEY=VALUE environment settings, one per
 # line. WHOIS_SERVER and RA_SERVER are unset unless it sets them.
@@ -155,7 +155,7 @@ sub run_case {
 		};
 	}
 
-# Start t/whois/lib/fake_server.pl with two ports, which listens on
+# Start t/lib/whois_server.pl with two ports, which listens on
 # 127.0.0.1 and logs the queries it gets. RESPONSES maps a port index
 # to the file it sends, and the server replaces %NAME% with VALUE from
 # SET in its responses. This returns a hash reference with pid, ports
@@ -169,7 +169,7 @@ sub start_server {
 	my $log = catfile( $dir, 'queries.log' );
 
 	my @command = (
-		$^X, catfile( qw(t whois lib fake_server.pl) ),
+		$^X, catfile( qw(t lib whois_server.pl) ),
 		'--ports', 2, '--log', $log,
 		map( { ( '--response', "$_=$responses->{$_}" ) } sort keys %$responses ),
 		map( { ( '--set', "$_=$set->{$_}" ) } sort keys %$set ),
