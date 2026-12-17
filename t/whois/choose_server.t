@@ -64,13 +64,15 @@ my %table = (
 		],
 	);
 
-foreach my $server ( sort keys %table ) {
-	subtest $server => sub {
-		foreach my $name ( map { case_variations($_) } @{ $table{$server} } ) {
-			is $class->choose_server($name), $server, "<$name> goes to $server";
-			}
-		};
-	}
+subtest 'default servers' => sub {
+	foreach my $server ( sort keys %table ) {
+		subtest $server => sub {
+			foreach my $name ( map { case_variations($_) } @{ $table{$server} } ) {
+				is $class->choose_server($name), $server, "<$name> goes to $server";
+				}
+			};
+		}
+	};
 
 subtest 'the empty name' => sub {
 	my @got = $class->choose_server('');
