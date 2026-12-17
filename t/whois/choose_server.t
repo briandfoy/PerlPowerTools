@@ -20,73 +20,67 @@ require './t/lib/common.pl';
 # entries can't be checked through the command line without the
 # network.
 
-our $TODO;
-
 my $program = 'bin/whois';
 my $class   = 'PerlPowerTools::whois';
 
 sanity_test($program);
 
-my $loaded = do {
+my $rc = subtest 'load the modulino' => sub {
 	local @ARGV;
-	my $ok = eval { require "./$program"; 1 };
-	diag( "Could not load $program: $@" ) unless $ok;
-	$ok;
+	require_ok "./$program";
+	can_ok $class, 'choose_server';
 	};
-my $can    = $loaded && $class->can('choose_server');
-my $reason = "$program is not a modulino with $class->choose_server yet";
 
-{
-local $TODO = $loaded ? undef : $reason;
-ok $loaded, "$program loads as a modulino";
-ok $can, "$class can choose_server";
-}
-
-my @table = (
-	# handles
-	[ 'EXAMPLE-ARIN',      'whois.arin.net'          ],
-	[ 'example-arin',      'whois.arin.net'          ],
-	[ 'EXAMPLE-NICAT',     'at.whois-servers.net'    ],
-	[ 'EXAMPLE-NORID',     'no.whois-servers.net'    ],
-	[ 'EXAMPLE-RIPE',      'whois.ripe.net'          ],
-	[ 'Example-Ripe',      'whois.ripe.net'          ],
-
-	# Nominet does not refer to JANET, and .gov.uk goes there too
-	[ 'example.ac.uk',     'ac.uk.whois-servers.net' ],
-	[ 'EXAMPLE.AC.UK',     'ac.uk.whois-servers.net' ],
-	[ 'example.gov.uk',    'ac.uk.whois-servers.net' ],
-	[ 'example.co.uk',     'whois.iana.org'          ],
-
-	# the name has to be longer than the suffix
-	[ '-ARIN',             'whois.iana.org'          ],
-	[ '.ac.uk',            'whois.iana.org'          ],
-	[ 'x.ac.uk',           'ac.uk.whois-servers.net' ],
-
-	# a suffix only counts at the end
-	[ 'EXAMPLE-ARIN.com',  'whois.iana.org'          ],
-	[ 'ARINEXAMPLE',       'whois.iana.org'          ],
-
-	# everything else asks IANA, which refers onward
-	[ 'example.com',       'whois.iana.org'          ],
-	[ 'example',           'whois.iana.org'          ],
-	[ '192.0.2.1',         'whois.iana.org'          ],
-	[ '2001:db8::1',       'whois.iana.org'          ],
-	[ 'AS64496',           'whois.iana.org'          ],
-	[ 'x',                 'whois.iana.org'          ],
-	[ ' ',                 'whois.iana.org'          ],
-	);
-
-foreach my $row ( @table ) {
-	my( $name, $expected ) = @$row;
-	local $TODO = $can ? undef : $reason;
-	my $got = $can ? eval { $class->choose_server($name) } : undef;
-	is $got, $expected, "<$name> goes to $expected";
+unless( $rc ) {
+	done_testing();
+	note "No sense continuing without $class->choose_server\n";
+	exit 255;
 	}
 
-{
-local $TODO = $can ? undef : $reason;
-my @got = $can ? eval { $class->choose_server('') } : ('no result');
-ok( ( @got == 0 or ( @got == 1 and ! defined $got[0] ) ), 'the empty name has no default server' );
-}
+# Each server and the names that go to it. Every name is also checked
+# in lowercase, uppercase, and with only its first letter capitalized,
+# since the match ignores case.
+my %table = (
+	'whois.arin.net'          => [ 'example-arin' ],
+	'at.whois-servers.net'    => [ 'example-nicat' ],
+	'no.whois-servers.net'    => [ 'example-norid' ],
+	'whois.ripe.net'          => [ 'example-ripe' ],
+
+	# Nominet does not refer to JANET, and .gov.uk goes there too
+	'ac.uk.whois-servers.net' => [ 'example.ac.uk', 'example.gov.uk', 'x.ac.uk' ],
+
+	'whois.iana.org'          => [
+		'example.co.uk',
+
+		# the name has to be longer than the suffix
+		'-arin', '.ac.uk',
+
+		# a suffix only counts at the end
+		'example-arin.com', 'arinexample',
+
+		# everything else asks IANA, which refers onward
+		'example.com', 'example', '192.0.2.1', '2001:db8::1',
+		'as64496', 'x', ' ',
+		],
+	);
+
+foreach my $server ( sort keys %table ) {
+	subtest $server => sub {
+		foreach my $name ( map { case_variations($_) } @{ $table{$server} } ) {
+			is $class->choose_server($name), $server, "<$name> goes to $server";
+			}
+		};
+	}
+
+subtest 'the empty name' => sub {
+	my @got = $class->choose_server('');
+	ok( ( @got == 0 or ( @got == 1 and ! defined $got[0] ) ), 'has no default server' );
+	};
 
 done_testing();
+
+sub case_variations {
+	my( $name ) = @_;
+	my %seen;
+	grep { ! $seen{$_}++ } ( lc $name, uc $name, ucfirst lc $name );
+	}
