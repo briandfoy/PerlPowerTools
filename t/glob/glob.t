@@ -4,7 +4,8 @@ use strict;
 use Test::More 1;
 
 BEGIN {
-	package Local::Glob;
+	package # hide from PAUSE
+		Local::Glob;
 	our @ISA = qw(PerlPowerTools::glob);
 
 	sub exit {

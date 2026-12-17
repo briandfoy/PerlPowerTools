@@ -9,7 +9,8 @@ my $class = 'PerlPowerTools::factor';
 # handle the first time factor asks for it, so a run gets a new one
 # when it localizes the handle.
 {
-package Local::factor;
+package # hide from PAUSE
+	Local::factor;
 our @ISA = ( 'PerlPowerTools::factor' );
 
 our( $Output, $out_fh );
