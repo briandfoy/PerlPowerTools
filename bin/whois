@@ -14,7 +14,6 @@ License: artistic2
 use strict;
 use warnings;
 
-WHOIS: {
 package PerlPowerTools::whois;
 
 our $VERSION = '0.001';
@@ -46,61 +45,75 @@ use constant VNICHOST  => 'whois.verisign-grs.com';
 # The notice that ends many answers, before the legal text
 use constant CHOPSPAM => '>>> Last update of WHOIS database:';
 
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
 # The option letters that pick a server, and the servers they pick
-our %OPTION_HOST = (
-	a => 'whois.arin.net',      A => 'whois.apnic.net',
-	b => 'whois.abuse.net',     f => 'whois.afrinic.net',
-	g => 'whois.nic.gov',       i => 'whois.internic.net',
-	I => 'whois.iana.org',      k => 'whois.krnic.net',
-	l => 'whois.lacnic.net',    m => 'whois.ra.net',
-	P => 'whois.peeringdb.com', r => 'whois.ripe.net',
-	);
+sub option_hosts {
+	return (
+		a => 'whois.arin.net',      A => 'whois.apnic.net',
+		b => 'whois.abuse.net',     f => 'whois.afrinic.net',
+		g => 'whois.nic.gov',       i => 'whois.internic.net',
+		I => 'whois.iana.org',      k => 'whois.krnic.net',
+		l => 'whois.lacnic.net',    m => 'whois.ra.net',
+		P => 'whois.peeringdb.com', r => 'whois.ripe.net',
+		);
+	}
 
 # The default server for a name, from whoiswhere[] in whois.c: the
 # first suffix that ends the name wins, ignoring case, but only if the
 # name is longer than the suffix. Nominet doesn't refer to JANET, so
 # .ac.uk and .gov.uk names go there first.
-our @WHOISWHERE = (
-	[ '-ARIN',   'whois.arin.net'        ],
-	[ '-NICAT',  'at' . QNICHOST_TAIL    ],
-	[ '-NORID',  'no' . QNICHOST_TAIL    ],
-	[ '-RIPE',   'whois.ripe.net'        ],
-	[ '.ac.uk',  'ac.uk' . QNICHOST_TAIL ],
-	[ '.gov.uk', 'ac.uk' . QNICHOST_TAIL ],
-	[ '',        'whois.iana.org'        ],
-	);
+sub whoiswhere {
+	return (
+		[ '-ARIN',   'whois.arin.net'        ],
+		[ '-NICAT',  'at' . QNICHOST_TAIL    ],
+		[ '-NORID',  'no' . QNICHOST_TAIL    ],
+		[ '-RIPE',   'whois.ripe.net'        ],
+		[ '.ac.uk',  'ac.uk' . QNICHOST_TAIL ],
+		[ '.gov.uk', 'ac.uk' . QNICHOST_TAIL ],
+		[ '',        'whois.iana.org'        ],
+		);
+	}
 
 # The starts of lines that refer to another server, from
 # whois_referral[] in whois.c. Only the first one that matches counts.
-our @REFERRAL_PREFIXES = (
-	'whois:',                                # IANA
-	'Whois Server:',                         # Verisign and more
-	'Registrar WHOIS Server:',               # registrars
-	'ReferralServer:  whois://',             # ARIN
-	'ReferralServer:  rwhois://',            # ARIN
-	'descr:          region. Please query',  # AfriNIC
-	);
+sub referral_prefixes {
+	return (
+		'whois:',                                # IANA
+		'Whois Server:',                         # Verisign and more
+		'Registrar WHOIS Server:',               # registrars
+		'ReferralServer:  whois://',             # ARIN
+		'ReferralServer:  rwhois://',            # ARIN
+		'descr:          region. Please query',  # AfriNIC
+		);
+	}
 
 # Lines that mean "ask ARIN", from actually_arin[] in whois.c. Only a
 # bare LF ending counts.
-our @ACTUALLY_ARIN = (
-	"netname:        ERX-NETBLOCK\n",                        # APNIC
-	"netname:        NON-RIPE-NCC-MANAGED-ADDRESS-BLOCK\n",  # RIPE
-	);
+sub actually_arin {
+	return (
+		"netname:        ERX-NETBLOCK\n",                        # APNIC
+		"netname:        NON-RIPE-NCC-MANAGED-ADDRESS-BLOCK\n",  # RIPE
+		);
+	}
 
 # The regional registries, in the order whois tries them when a
 # referral goes back to one it already asked, from try_rir[] in whois.c
-our @RIRS = ( ANICHOST, RNICHOST, PNICHOST, FNICHOST, LNICHOST );
+sub rirs { return ( ANICHOST, RNICHOST, PNICHOST, FNICHOST, LNICHOST ) }
 
-exit( __PACKAGE__->run(@ARGV) ) unless caller();
+# The value of the environment variable NAME
+sub env_value {
+	my( $self, $name ) = @_;
+	return $ENV{$name};
+	}
 
 sub run {
 	my $class = shift;
 	my $run_options = ref $_[0] eq ref {} ? shift : {};
 
-	my $self = $class->new( %$run_options );
+	my $self = $class->new( run_options => $run_options, args => [ @_ ] );
 
-	my $status = eval { $self->_run(@_) };
+	my $status = eval { $self->_run };
 	return $status if defined $status;
 
 	my $error = $self->_as_error($@);
@@ -108,31 +121,23 @@ sub run {
 	return $error->status;
 	}
 
+# args is the command line, and run_options is the hash that run got
+# before it, if any
 sub new {
 	my( $class, %args ) = @_;
 	my $self = bless { %args }, $class;
+	$self->_configure( @{ $self->{args} || [] } );
 	return $self;
 	}
 
 sub _run {
-	my( $self, @args ) = @_;
+	my( $self ) = @_;
 
-	my( $options, @names ) = $self->process_arguments(@args);
-	return $self->usage unless $options and @names;
-	$self->{options} = $options;
+	my @names = $self->names;
+	return $self->usage unless @names;
 
 	# print the server's CRLF as it is, even on Windows
 	binmode $self->output_fh;
-
-	my $port = defined $options->{port} ? $options->{port} : DEFAULT_PORT;
-	$self->{port} = $port;
-
-	# Follow referrals only when nothing chose a server and there's no
-	# -Q, or with -R, which wins over -Q. A server from the environment
-	# counts as chosen.
-	my $chosen = grep { defined } $options->{country}, $options->{host},
-		@ENV{ qw(WHOIS_SERVER RA_SERVER) };
-	$self->{recurse} = ( $options->{R} or ( ! $chosen and ! $options->{Q} ) ) ? 1 : 0;
 
 	# whois stops at the first error, so a failed name stops the rest
 	foreach my $name ( @names ) {
@@ -142,11 +147,38 @@ sub _run {
 		my $host = $self->server_for($name);
 		die $self->_error( EX_SOFTWARE, 'no default whois server' )
 			unless defined $host;
-		$self->whois( $name, $host, $port );
+		$self->whois( $name, $host, $self->port );
 		}
 
 	return EX_SUCCESS;
 	}
+
+# Set up the object from the command-line ARGS: the options, the
+# names, the port, and whether to follow referrals. A usage error
+# leaves no names.
+sub _configure {
+	my( $self, @args ) = @_;
+
+	my( $options, @names ) = $self->process_arguments(@args);
+	return unless $options and @names;
+	$self->{options} = $options;
+	$self->{names}   = \@names;
+
+	$self->{port} = defined $options->{port} ? $options->{port} : DEFAULT_PORT;
+
+	# Follow referrals only when nothing chose a server and there's no
+	# -Q, or with -R, which wins over -Q. A server from the environment
+	# counts as chosen.
+	my $chosen = grep { defined } $options->{country}, $options->{host},
+		map( { $self->env_value($_) } qw(WHOIS_SERVER RA_SERVER) );
+	$self->{recurse} = ( $options->{R} or ( ! $chosen and ! $options->{Q} ) ) ? 1 : 0;
+
+	return;
+	}
+
+sub names   { @{ $_[0]{names} || [] } }
+sub port    { $_[0]{port} }
+sub recurse { $_[0]{recurse} }
 
 # The server for NAME: -c, then an option that picks a server, then
 # WHOIS_SERVER, then RA_SERVER, then the default for NAME, if any.
@@ -154,18 +186,20 @@ sub server_for {
 	my( $self, $name ) = @_;
 	my $options = $self->{options} || {};
 
-	return $options->{country} . QNICHOST_TAIL if defined $options->{country};
-	return $options->{host}    if defined $options->{host};
-	return $ENV{WHOIS_SERVER}  if defined $ENV{WHOIS_SERVER};
-	return $ENV{RA_SERVER}     if defined $ENV{RA_SERVER};
-	return $self->choose_server($name);
+	return do {
+		if(    defined $options->{country} )              { $options->{country} . QNICHOST_TAIL }
+		elsif( defined $options->{host} )                 { $options->{host} }
+		elsif( defined $self->env_value('WHOIS_SERVER') ) { $self->env_value('WHOIS_SERVER') }
+		elsif( defined $self->env_value('RA_SERVER') )    { $self->env_value('RA_SERVER') }
+		else                                              { $self->choose_server($name) }
+		};
 	}
 
 # The default server for NAME, or nothing.
 sub choose_server {
 	my( $self, $name ) = @_;
 
-	foreach my $row ( @WHOISWHERE ) {
+	foreach my $row ( $self->whoiswhere ) {
 		my( $suffix, $server ) = @$row;
 		next unless length $name > length $suffix;
 		my $end = substr $name, length($name) - length($suffix);
@@ -190,7 +224,7 @@ sub whois {
 	my $spam = $self->{options}{S};
 
 	# 2 skips comments, 1 stops at the next one, 0 does neither
-	my $comment = ( ! $spam and ( lc $host eq ANICHOST or lc $host eq RNICHOST ) ) ? 2 : 0;
+	my $comment = $self->trims_comments($host) ? 2 : 0;
 
 	my( $next_host, $next_port );
 
@@ -199,19 +233,18 @@ sub whois {
 		last if ! $spam and $self->is_nominet_end($line);
 
 		if( $comment == 1 ) {
-			last if $line =~ m/\A#/;
+			last if $self->is_comment($line);
 			}
 		elsif( $comment == 2 ) {
-			# whois.c's strchr("#%\r\n", buf[0]) matches a NUL too
-			next if $line =~ m/\A[#%\r\n\0]/;
+			next if $self->is_leading_comment($line);
 			$comment = 1;
 			}
 
 		$self->output($line);
 
-		if( $self->{recurse} and ! defined $next_host ) {
+		if( $self->recurse and ! defined $next_host ) {
 			( $next_host, $next_port ) = $self->find_referral($line);
-			( $next_host, $next_port ) = ( ANICHOST, $self->{port} )
+			( $next_host, $next_port ) = ( ANICHOST, $self->port )
 				if $self->is_actually_arin($line);
 			}
 
@@ -231,6 +264,27 @@ sub whois {
 	return;
 	}
 
+# True if HOST's answer loses its comments: ARIN and RIPE, unless -S
+# is on
+sub trims_comments {
+	my( $self, $host ) = @_;
+	return 0 if $self->{options}{S};
+	return( lc $host eq ANICHOST or lc $host eq RNICHOST ) ? 1 : 0;
+	}
+
+# A line to skip before the first line of a trimmed answer. whois.c's
+# strchr("#%\r\n", buf[0]) matches a NUL too.
+sub is_leading_comment {
+	my( $self, $line ) = @_;
+	return $line =~ m/\A[#%\r\n\0]/ ? 1 : 0;
+	}
+
+# The comment that ends a trimmed answer
+sub is_comment {
+	my( $self, $line ) = @_;
+	return $line =~ m/\A#/ ? 1 : 0;
+	}
+
 # The (HOST, PORT) that LINE refers to, or nothing. After any spaces,
 # the line starts with one of the prefixes, ignoring case, then any
 # spaces and the host. A colon after the host and 1 to 5 digits is
@@ -241,7 +295,7 @@ sub find_referral {
 	my( $self, $line ) = @_;
 
 	( my $rest = $line ) =~ s/\A +//;
-	foreach my $prefix ( @REFERRAL_PREFIXES ) {
+	foreach my $prefix ( $self->referral_prefixes ) {
 		next unless lc substr( $rest, 0, length $prefix ) eq lc $prefix;
 
 		$rest = substr $rest, length $prefix;
@@ -249,7 +303,7 @@ sub find_referral {
 		return unless $rest =~ m/\A([A-Za-z0-9.\-]+)(:?)([0-9]*)/;
 		my( $host, $colon, $digits ) = ( $1, $2, $3 );
 
-		return( $host, $self->{port} ) unless length $colon;
+		return( $host, $self->port ) unless length $colon;
 		return( $host, $digits ) if length $digits >= 1 and length $digits <= 5;
 		return;
 		}
@@ -262,7 +316,7 @@ sub find_referral {
 # has to be all of it, and a CRLF line can't match.
 sub is_actually_arin {
 	my( $self, $line ) = @_;
-	foreach my $pattern ( @ACTUALLY_ARIN ) {
+	foreach my $pattern ( $self->actually_arin ) {
 		return 1 if length $line and index( $pattern, $line ) == 0;
 		}
 	return 0;
@@ -278,7 +332,7 @@ sub next_server {
 	my $asked = $self->{rirs_asked} ||= {};
 
 	my $replace = 0;
-	foreach my $rir ( @RIRS ) {
+	foreach my $rir ( $self->rirs ) {
 		$asked->{$rir} = 1 if lc $rir eq lc $host;
 		if( $asked->{$rir} and defined $next_host and lc $rir eq lc $next_host ) {
 			( $next_host, $next_port ) = ();
@@ -287,8 +341,8 @@ sub next_server {
 		}
 
 	if( $replace ) {
-		my( $rir ) = grep { ! $asked->{$_} } @RIRS;
-		( $next_host, $next_port ) = ( $rir, $self->{port} ) if defined $rir;
+		my( $rir ) = grep { ! $asked->{$_} } $self->rirs;
+		( $next_host, $next_port ) = ( $rir, $self->port ) if defined $rir;
 		}
 
 	return unless defined $next_host;
@@ -358,9 +412,8 @@ sub open_connection {
 		: $self->_connect_inet( $host, $number );
 
 	unless( $socket ) {
-		require Errno;
-		my $text = do { local $! = Errno::ETIMEDOUT(); "$!" };
-		die $self->_error( EX_OSERR, "connect(): $text" );
+		require POSIX;
+		die $self->_error( EX_OSERR, 'connect(): ' . POSIX::strerror( POSIX::ETIMEDOUT() ) );
 		}
 
 	binmode $socket;
@@ -447,10 +500,11 @@ sub process_arguments {
 	untie %seen;
 	return unless $ok;
 
+	my %option_host = $self->option_hosts;
 	my %options;
 	foreach my $option ( @order ) {
 		my( $letter, $value ) = @$option;
-		if( exists $OPTION_HOST{$letter} ) { $options{host}    = $OPTION_HOST{$letter} }
+		if( exists $option_host{$letter} ) { $options{host}    = $option_host{$letter} }
 		elsif( $letter eq 'h' )            { $options{host}    = $value }
 		elsif( $letter eq 'c' )            { $options{country} = $value }
 		elsif( $letter eq 'p' )            { $options{port}    = $value }
@@ -501,7 +555,6 @@ sub _as_error {
 	chomp $error;
 	return $self->_error( EX_SOFTWARE, "internal error: $error" );
 	}
-}
 
 ERROR: {
 package PerlPowerTools::whois::Error;
