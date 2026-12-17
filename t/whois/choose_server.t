@@ -25,17 +25,15 @@ my $class   = 'PerlPowerTools::whois';
 
 sanity_test($program);
 
-my $rc = subtest 'load the modulino' => sub {
+subtest 'load the modulino' => sub {
 	local @ARGV;
 	require_ok "./$program";
 	can_ok $class, 'choose_server';
-	};
-
-unless( $rc ) {
+	} or do {
 	done_testing();
 	note "No sense continuing without $class->choose_server\n";
 	exit 255;
-	}
+	};
 
 # Each server and the names that go to it. Every name is also checked
 # in lowercase, uppercase, and with only its first letter capitalized,
