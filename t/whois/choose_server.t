@@ -4,7 +4,6 @@ use warnings;
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/whois/lib/harness.pl';
 
 # The server whois picks for a name when no option or environment
 # variable names one. This is choose_server() and its whoiswhere[]
@@ -28,7 +27,12 @@ my $class   = 'PerlPowerTools::whois';
 
 sanity_test($program);
 
-my $loaded = load_whois($program);
+my $loaded = do {
+	local @ARGV;
+	my $ok = eval { require "./$program"; 1 };
+	diag( "Could not load $program: $@" ) unless $ok;
+	$ok;
+	};
 my $can    = $loaded && $class->can('choose_server');
 my $reason = "$program is not a modulino with $class->choose_server yet";
 

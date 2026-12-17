@@ -71,7 +71,6 @@ in both.
 | `t/whois/files.t`            | 64 cases in `t/data/whois`: run `bin/whois` against a fake server, compare stdout, stderr, exit, queries |
 | `t/whois/choose_server.t`    | `PerlPowerTools::whois->choose_server(NAME)`, the default server for a name                              |
 | `t/whois/named_servers.t`    | In-process runs where named servers (ARIN, DENIC, ...) are ports on the fake server                      |
-| `t/whois/lib/harness.pl`     | Starts the fake server, runs a case, runs the modulino in-process with `PerlPowerTools::whois::Test`     |
 | `t/whois/lib/fake_server.pl` | The fake whois server: ephemeral ports on 127.0.0.1, canned responses, a log of the query bytes          |
 
 Nothing touches the network. The fake server runs in its own process

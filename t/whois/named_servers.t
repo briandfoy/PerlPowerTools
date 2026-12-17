@@ -1,10 +1,14 @@
 use strict;
 use warnings;
 
+use File::Spec::Functions qw(catfile);
+use File::Temp qw(tempdir);
+use IO::Socket::INET;
+use IPC::Open3 qw(open3);
+use Symbol qw(gensym);
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/whois/lib/harness.pl';
 
 # Most of what whois does depends on the name of the server: the
 # options -a, -A, -b, -c, -f, -g, -i, -I, -k, -l, -m, -P, and -r pick
@@ -14,7 +18,7 @@ require './t/whois/lib/harness.pl';
 # rules. None of that can run through the command line without the
 # network, so these tests run PerlPowerTools::whois in this process
 # with a subclass that sends every connection to a port on a fake
-# server instead (see run_whois in t/whois/lib/harness.pl).
+# server instead (see run_whois below).
 #
 # That needs a modulino with these methods, which the plan in
 # plans/whois.md describes:
@@ -37,7 +41,12 @@ delete @ENV{ qw(WHOIS_SERVER RA_SERVER) };
 
 sanity_test($program);
 
-my $loaded = load_whois($program);
+my $loaded = do {
+	local @ARGV;
+	my $ok = eval { require "./$program"; 1 };
+	diag( "Could not load $program: $@" ) unless $ok;
+	$ok;
+	};
 my $reason = "$program is not a modulino with $class->run and open_connection yet";
 my $can    = $loaded && $class->can('open_connection');
 
@@ -265,3 +274,173 @@ subtest 'referrals between RIRs' => sub {
 }
 
 done_testing();
+
+# This subclass overrides open_connection, output_fh, and error_fh, so
+# a named whois server, such as whois.arin.net, is a port on the fake
+# server, and the output goes to strings. run_whois sets the package
+# variables for each run. A connection to a host that isn't in
+# %Host_port fails without touching the network.
+{
+package PerlPowerTools::whois::Test;
+BEGIN { our @ISA = ( 'PerlPowerTools::whois' ) }
+
+our( $Out_fh, $Err_fh, %Host_port, %Canonical, @Connections );
+
+sub output_fh { $Out_fh }
+sub error_fh  { $Err_fh }
+
+sub open_connection {
+	my( $self, $host, $port ) = @_;
+	push @Connections, [ $host, $port ];
+
+	my $fake = $Host_port{ lc $host };
+	die "test: no fake server for <$host>\n" unless defined $fake;
+
+	my $socket = IO::Socket::INET->new(
+		PeerAddr => '127.0.0.1',
+		PeerPort => $fake,
+		Proto    => 'tcp',
+		) or die "test: could not connect to the fake server for <$host>: $@\n";
+	binmode $socket;
+
+	my $canonical = exists $Canonical{ lc $host } ? $Canonical{ lc $host } : $host;
+	return ( $socket, $canonical );
+	}
+}
+
+# Run PerlPowerTools::whois->run(ARGS) in this process through
+# PerlPowerTools::whois::Test.
+#
+# HOSTS is a hash of the hostnames that may be used, each with a hash
+# of response (the text the server sends), lf (true if its lines end
+# with a bare LF), and canonical (the canonical name that
+# open_connection reports, which is the hostname by default).
+#
+# It returns a hash reference with rc (what run returned), output,
+# error, died (what run died with, if anything), connections (an
+# array of the [ HOST, PORT ] that run asked for), and queries (an
+# array of "HOST QUERY" strings, with the query escaped as in the
+# server log). It returns an empty hash reference if
+# PerlPowerTools::whois isn't loaded.
+sub run_whois {
+	my( $hosts, @args ) = @_;
+	my $class = 'PerlPowerTools::whois::Test';
+	return {} unless $class->can('run');
+
+	my @names = sort keys %$hosts;
+	my $dir   = tempdir( CLEANUP => 1 );
+
+	my( %responses, @lf );
+	foreach my $i ( 0 .. $#names ) {
+		my $host = $hosts->{ $names[$i] };
+		my $file = catfile( $dir, "response$i" );
+		open my $fh, '>:raw', $file or die "Could not open >$file: $!";
+		print {$fh} defined $host->{response} ? $host->{response} : '';
+		close $fh;
+		$responses{$i} = $file;
+		push @lf, $i if $host->{lf};
+		}
+
+	my $server = start_server(
+		ports     => ( @names ? scalar @names : 1 ),
+		responses => \%responses,
+		lf        => \@lf,
+		);
+
+	no warnings 'once';
+	local %PerlPowerTools::whois::Test::Host_port =
+		map { lc $names[$_] => $server->{ports}[$_] } 0 .. $#names;
+	local %PerlPowerTools::whois::Test::Canonical =
+		map  { lc $_ => $hosts->{$_}{canonical} }
+		grep { defined $hosts->{$_}{canonical} } @names;
+	local @PerlPowerTools::whois::Test::Connections;
+
+	my( $output, $error ) = ( '', '' );
+	local $PerlPowerTools::whois::Test::Out_fh;
+	local $PerlPowerTools::whois::Test::Err_fh;
+	open $PerlPowerTools::whois::Test::Out_fh, '>', \$output
+		or die "Could not open output string: $!";
+	open $PerlPowerTools::whois::Test::Err_fh, '>', \$error
+		or die "Could not open error string: $!";
+
+	my $rc   = eval { $class->run(@args) };
+	my $died = $@;
+	close $PerlPowerTools::whois::Test::Out_fh;
+	close $PerlPowerTools::whois::Test::Err_fh;
+
+	stop_server($server);
+	my @queries = map {
+		my( $index, $query ) = split / /, $_, 2;
+		"$names[$index] $query";
+		} server_queries($server);
+
+	return {
+		rc          => $rc,
+		output      => $output,
+		error       => $error,
+		died        => $died,
+		connections => [ @PerlPowerTools::whois::Test::Connections ],
+		queries     => \@queries,
+		};
+	}
+
+# Start t/whois/lib/fake_server.pl with N ports (default 1), which
+# listens on 127.0.0.1 and logs the queries it gets. RESPONSES maps a
+# port index to the file it sends, and the ports in LF end their lines
+# with a bare LF instead of CRLF. This returns a hash reference with
+# pid, ports (an array reference), log, and out.
+sub start_server {
+	my( %args ) = @_;
+	my $count     = defined $args{ports} ? $args{ports} : 1;
+	my $responses = $args{responses} || {};
+	my $lf        = $args{lf} || [];
+
+	my $dir = tempdir( CLEANUP => 1 );
+	my $log = catfile( $dir, 'queries.log' );
+
+	my @command = (
+		$^X, catfile( qw(t whois lib fake_server.pl) ),
+		'--ports', $count, '--log', $log,
+		map( { ( '--response', "$_=$responses->{$_}" ) } sort keys %$responses ),
+		map( { ( '--lf', $_ ) } @$lf ),
+		);
+
+	my $out = gensym;
+	my $pid = open3( my $in, $out, undef, @command );
+	close $in;
+
+	my $line = <$out>;
+	die "fake whois server did not start\n"
+		unless defined $line and $line =~ m/\Aports: ([0-9 ]+)/;
+
+	return { pid => $pid, ports => [ split ' ', $1 ], log => $log, out => $out };
+	}
+
+# The log lines of the queries that the server got, without their
+# line endings, in the order it got them.
+sub server_queries {
+	my( $server ) = @_;
+	return unless -e $server->{log};
+	open my $fh, '<:raw', $server->{log} or die "Could not open <$server->{log}>: $!";
+	chomp( my @lines = <$fh> );
+	s/\r\z// for @lines;
+	return @lines;
+	}
+
+sub stop_server {
+	my( $server ) = @_;
+	return unless $server->{pid};
+	kill 'KILL', $server->{pid};
+	waitpid $server->{pid}, 0;
+	close $server->{out};
+	delete $server->{pid};
+	}
+
+# TEXT with each run of carriage returns before a newline removed,
+# since whois servers send CRLF and Windows Perl adds another CR.
+sub newlines {
+	my( $text ) = @_;
+	$text = '' unless defined $text;
+	$text =~ s/\r+\n/\n/g;
+	return $text;
+	}

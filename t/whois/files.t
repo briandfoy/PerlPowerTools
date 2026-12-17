@@ -2,10 +2,15 @@ use strict;
 use warnings;
 
 use File::Basename qw(basename);
+use File::Spec::Functions qw(catfile);
+use File::Temp qw(tempdir);
+use IO::Socket::INET;
+use IPC::Open3 qw(open3);
+use IPC::Run3 qw(run3);
+use Symbol qw(gensym);
 use Test::More;
 
 require './t/lib/common.pl';
-require './t/whois/lib/harness.pl';
 
 # Each NAME.args file in t/data/whois is a case. bin/whois runs with
 # those arguments, one per line, against a fake whois server (see
@@ -105,3 +110,165 @@ foreach my $args_file ( @cases ) {
 	}
 
 done_testing();
+
+# Run the case at BASE (such as t/data/whois/basic) with COMMAND (an
+# array reference, such as [ $^X, 'bin/whois' ]) and return a hash
+# reference with stdout, stderr, exit, signal, queries (the server
+# log as one string), and values (the placeholders for this run).
+sub run_case {
+	my( $command, $base ) = @_;
+
+	my %responses;
+	foreach my $i ( 0, 1 ) {
+		$responses{$i} = "$base.server$i" if -e "$base.server$i";
+		}
+
+	my $closed = closed_port();
+	my $server = start_server(
+		responses => \%responses,
+		set       => { CLOSED_PORT => $closed },
+		);
+	$server->{closed_port} = $closed;
+	my %values = placeholders($server);
+
+	my @args = map { fill( $_, \%values ) } case_lines("$base.args");
+	my %env  = map { split /=/, fill( $_, \%values ), 2 } case_lines("$base.env");
+
+	local @ENV{ qw(WHOIS_SERVER RA_SERVER) };
+	delete @ENV{ qw(WHOIS_SERVER RA_SERVER) };
+	local @ENV{ keys %env } = values %env;
+
+	run3( [ @$command, @args ], \'', \my $stdout, \my $stderr );
+	my $exit   = $? >> 8;
+	my $signal = $? & 127;
+
+	stop_server($server);
+	my @queries = server_queries($server);
+
+	return {
+		stdout  => defined $stdout ? $stdout : '',
+		stderr  => defined $stderr ? $stderr : '',
+		exit    => $exit,
+		signal  => $signal,
+		queries => join( '', map { "$_\n" } @queries ),
+		values  => \%values,
+		};
+	}
+
+# Start t/whois/lib/fake_server.pl with two ports, which listens on
+# 127.0.0.1 and logs the queries it gets. RESPONSES maps a port index
+# to the file it sends, and the server replaces %NAME% with VALUE from
+# SET in its responses. This returns a hash reference with pid, ports
+# (an array reference), log, and out.
+sub start_server {
+	my( %args ) = @_;
+	my $responses = $args{responses} || {};
+	my $set       = $args{set} || {};
+
+	my $dir = tempdir( CLEANUP => 1 );
+	my $log = catfile( $dir, 'queries.log' );
+
+	my @command = (
+		$^X, catfile( qw(t whois lib fake_server.pl) ),
+		'--ports', 2, '--log', $log,
+		map( { ( '--response', "$_=$responses->{$_}" ) } sort keys %$responses ),
+		map( { ( '--set', "$_=$set->{$_}" ) } sort keys %$set ),
+		);
+
+	my $out = gensym;
+	my $pid = open3( my $in, $out, undef, @command );
+	close $in;
+
+	my $line = <$out>;
+	die "fake whois server did not start\n"
+		unless defined $line and $line =~ m/\Aports: ([0-9 ]+)/;
+
+	return { pid => $pid, ports => [ split ' ', $1 ], log => $log, out => $out };
+	}
+
+# The log lines of the queries that the server got, without their
+# line endings, in the order it got them.
+sub server_queries {
+	my( $server ) = @_;
+	return unless -e $server->{log};
+	open my $fh, '<:raw', $server->{log} or die "Could not open <$server->{log}>: $!";
+	chomp( my @lines = <$fh> );
+	s/\r\z// for @lines;
+	return @lines;
+	}
+
+sub stop_server {
+	my( $server ) = @_;
+	return unless $server->{pid};
+	kill 'KILL', $server->{pid};
+	waitpid $server->{pid}, 0;
+	close $server->{out};
+	delete $server->{pid};
+	}
+
+# A port on 127.0.0.1 that nothing listens on, as far as we can tell.
+# It was free a moment ago.
+sub closed_port {
+	my $socket = IO::Socket::INET->new(
+		LocalAddr => '127.0.0.1',
+		LocalPort => 0,
+		Proto     => 'tcp',
+		Listen    => 1,
+		) or die "Could not listen: $@";
+	my $port = $socket->sockport;
+	close $socket;
+	return $port;
+	}
+
+# The placeholders that the case files may use, and their values for
+# this server (see the list at the top).
+sub placeholders {
+	my( $server ) = @_;
+	my %values;
+	foreach my $i ( 0 .. $#{ $server->{ports} } ) {
+		$values{"%PORT$i%"} = $server->{ports}[$i];
+		}
+	$values{'%CLOSED_PORT%'} = $server->{closed_port} if defined $server->{closed_port};
+	$values{'%ETIMEDOUT%'}   = do {
+		require Errno;
+		local $! = Errno::ETIMEDOUT();
+		"$!";
+		};
+	return %values;
+	}
+
+# Replace the placeholders in TEXT.
+sub fill {
+	my( $text, $values ) = @_;
+	return $text unless defined $text;
+	$text =~ s/(%[A-Z0-9_]+%)/exists $values->{$1} ? $values->{$1} : $1/ge;
+	return $text;
+	}
+
+# The lines of FILE without their line endings, or nothing if FILE
+# does not exist.
+sub case_lines {
+	my( $file ) = @_;
+	return unless -e $file;
+	open my $fh, '<:raw', $file or die "Could not open <$file>: $!";
+	chomp( my @lines = <$fh> );
+	s/\r\z// for @lines;
+	return @lines;
+	}
+
+sub slurp {
+	my( $file ) = @_;
+	open my $fh, '<:raw', $file or die "Could not open <$file>: $!";
+	local $/;
+	my $data = <$fh>;
+	defined $data ? $data : '';
+	}
+
+# TEXT with each run of carriage returns before a newline removed,
+# since whois servers send CRLF and Windows Perl adds another CR.
+sub newlines {
+	my( $text ) = @_;
+	$text = '' unless defined $text;
+	$text =~ s/\r+\n/\n/g;
+	return $text;
+	}
