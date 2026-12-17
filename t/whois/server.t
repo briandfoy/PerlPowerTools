@@ -31,6 +31,33 @@ subtest 'respond_delay' => sub {
 	ok times_out( respond_delay => $timeout + 3 ), 'the client times out';
 	};
 
+subtest 'response' => sub {
+	my $response = "Domain Name: EXAMPLE.COM\r\n";
+	my( $server, $pid ) = serve( response => $response );
+
+	my $client = connect_to( $server->port );
+	if( ok defined $client, 'the client connects' ) {
+		print {$client} "example.com\r\n";
+		my $got = do { local $/; <$client> };
+		is $got, $response, 'the client gets the response';
+		}
+
+	stop_serving( $pid );
+	};
+
+subtest 'banner' => sub {
+	my $banner = "Welcome to the test whois server\r\n";
+	my( $server, $pid ) = serve( banner => $banner );
+
+	my $client = connect_to( $server->port );
+	if( ok defined $client, 'the client connects' ) {
+		read $client, my $got, length $banner;
+		is $got, $banner, 'the client gets the banner before it sends a query';
+		}
+
+	stop_serving( $pid );
+	};
+
 done_testing();
 
 sub connect_to {
@@ -48,6 +75,25 @@ sub connect_to {
 # before the timeout.
 sub times_out {
 	my( %args ) = @_;
+	my( $server, $pid ) = serve( %args );
+
+	my $timed_out;
+	my $client = connect_to( $server->port );
+	if( ok defined $client, 'the client connects' ) {
+		print {$client} "example.com\r\n";
+		my $rin = '';
+		vec( $rin, fileno $client, 1 ) = 1;
+		$timed_out = select( $rin, undef, undef, $timeout ) == 0;
+		}
+
+	stop_serving( $pid );
+	return $timed_out;
+	}
+
+# Start a server with these options and run its accept loop in a
+# child process. Return the server and the child's process ID.
+sub serve {
+	my( %args ) = @_;
 
 	my $server = Local::whois_server->start( %args );
 	isa_ok $server, 'Local::whois_server';
@@ -59,17 +105,11 @@ sub times_out {
 		exit;
 		}
 
-	my $timed_out;
-	my $client = connect_to( $server->port );
-	if( ok defined $client, 'the client connects' ) {
-		print {$client} "example.com\r\n";
-		my $rin = '';
-		vec( $rin, fileno $client, 1 ) = 1;
-		$timed_out = select( $rin, undef, undef, $timeout ) == 0;
-		}
+	return( $server, $pid );
+	}
 
+sub stop_serving {
+	my( $pid ) = @_;
 	kill 'KILL', $pid;
 	waitpid $pid, 0;
-
-	return $timed_out;
 	}

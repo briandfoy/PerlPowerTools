@@ -36,9 +36,11 @@ sub start {
 sub accept {
 	my( $self ) = @_;
 	while( my $client = $self->{socket}->accept ) {
+		print {$client} $self->{banner} if defined $self->{banner};
 		sleep $self->{read_delay};
 		my $query = <$client>;
 		sleep $self->{respond_delay};
+		print {$client} $self->{response} if defined $self->{response};
 		}
 	}
 
