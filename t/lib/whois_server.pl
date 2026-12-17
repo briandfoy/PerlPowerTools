@@ -15,8 +15,9 @@ t/lib/whois_server.pl - a fake whois server for the whois tests
 
 This listens on several ephemeral ports on 127.0.0.1, so a test can
 pretend there are several whois servers. It prints one line to
-standard output when it is ready, C<ports: PORT0 PORT1 ...>, and then
-nothing else.
+standard output when it is ready, C<ports: PORT0 PORT1 ... closed:
+CLOSED>, and then nothing else. CLOSED is a port on 127.0.0.1 that
+nothing listens on, as far as it can tell: it was free a moment ago.
 
 For each connection, it reads the query up to the first newline,
 appends a line to the log file, sends the response for that port, and
@@ -28,11 +29,11 @@ bytes escaped, such as:
 
 The response for port N comes from the file given with C<--response
 N=FILE>. In a response, C<%PORTn%> becomes the number of port n,
-C<%QUERY%> becomes the query without its line ending, and C<%NAME%>
-becomes VALUE for each C<--set NAME=VALUE>. Every line of
-the response goes out with a CRLF ending, as most whois servers send
-them, unless C<--lf N> says that port N uses bare LF endings, as
-some RIR servers do. A port without a response file sends nothing.
+C<%CLOSED_PORT%> becomes CLOSED, and C<%QUERY%> becomes the query
+without its line ending. Every line of the response goes out with a
+CRLF ending, as most whois servers send them, unless C<--lf N> says
+that port N uses bare LF endings, as some RIR servers do. A port
+without a response file sends nothing.
 
 It exits when nothing has happened for C<--idle> seconds (default
 60), so a test that forgets to stop it does not leave it around.
@@ -43,7 +44,7 @@ use Getopt::Long qw(GetOptions);
 use IO::Select;
 use IO::Socket::INET;
 
-my( %responses, %set, @lf );
+my( %responses, @lf );
 my $count = 2;
 my $idle  = 60;
 my $log;
@@ -56,10 +57,6 @@ GetOptions(
 	'response=s' => sub {
 		my( $index, $file ) = split /=/, $_[1], 2;
 		$responses{$index} = $file;
-		},
-	'set=s'      => sub {
-		my( $name, $value ) = split /=/, $_[1], 2;
-		$set{$name} = $value;
 		},
 	) or die "bad arguments\n";
 die "no --log\n" unless defined $log;
@@ -79,6 +76,19 @@ foreach my $index ( 0 .. $count - 1 ) {
 
 my @ports = map { $_->sockport } @listeners;
 
+# A port that was free a moment ago
+my $closed = do {
+	my $socket = IO::Socket::INET->new(
+		LocalAddr => '127.0.0.1',
+		LocalPort => 0,
+		Proto     => 'tcp',
+		Listen    => 1,
+		) or die "Could not listen: $@\n";
+	my $port = $socket->sockport;
+	close $socket;
+	$port;
+	};
+
 my %lf = map { $_ => 1 } @lf;
 my %text;
 foreach my $index ( keys %responses ) {
@@ -88,13 +98,13 @@ foreach my $index ( keys %responses ) {
 	my $text = <$fh>;
 	$text = '' unless defined $text;
 	$text =~ s/%PORT(\d+)%/defined $ports[$1] ? $ports[$1] : "%PORT$1%"/ge;
-	$text =~ s/%([A-Z0-9_]+)%/exists $set{$1} ? $set{$1} : "%$1%"/ge;
+	$text =~ s/%CLOSED_PORT%/$closed/g;
 	$text =~ s/\r?\n/ $lf{$index} ? "\n" : "\r\n" /ge;
 	$text{$index} = $text;
 	}
 
 $| = 1;
-print "ports: @ports\n";
+print "ports: @ports closed: $closed\n";
 
 my $select = IO::Select->new(@listeners);
 while( my @ready = $select->can_read($idle) ) {
