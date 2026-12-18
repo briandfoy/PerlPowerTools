@@ -930,6 +930,43 @@ It also doesn't look inside libraries: an archive (F<libx.a>) is
 scanned whole, and F<libx.a(foo.o)> is only a file name. macOS scans
 the sections of each object file in one.
 
+=head1 DIFFERENCES FROM GNU
+
+Linux has GNU's strings, from binutils. The two agree on C<-e>, C<-f>,
+C<-o>, C<-t>, and how offsets look. These are the main differences:
+
+=over 4
+
+=item * Without C<-a>, only some sections of an ELF or Mach-O file are
+scanned. GNU normally scans every file whole, as if it had C<-a>, and
+has C<-d> for only the loaded sections. Use C<-a> here to get what GNU
+does.
+
+=item * There is no C<-d>, C<-s>, C<-T>, C<-U>, or C<-w>, nor their
+long forms.
+
+=item * Wide units start at the beginning of the scan. GNU also finds
+wide strings at other offsets, such as UTF-16 at an odd one.
+
+=item * C<-> is a file name. In GNU, it's an option that cancels C<-d>
+for the files after it.
+
+=item * Digit options add up, so C<-1 -2> is 12. In GNU, the last one
+wins, so it's 2, and it also beats any C<-n>.
+
+=item * Anything after the digits in the value for C<-n> is ignored.
+GNU rejects it, but allows octal and hexadecimal numbers, such as
+C<0x10>.
+
+=item * C<-h> prints on standard error and exits 1. GNU prints on
+standard output and exits 0.
+
+=item * A directory is skipped quietly. GNU warns about it and exits 1.
+
+=item * The error messages are FreeBSD's.
+
+=back
+
 =head1 ENVIRONMENT
 
 =over 4
