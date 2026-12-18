@@ -118,6 +118,16 @@ subtest 'an answer with no newline at the end' => sub {
 	is $result->{stdout}, $response, 'whois prints the last line as it is';
 	};
 
+subtest 'a server name that does not resolve' => sub {
+	# a DNS label has at most 63 characters, so this fails without
+	# asking a name server, which can take a long time
+	my $host   = ( 'x' x 64 ) . '.example.com';
+	my $result = run_command( $program, [ '-h', $host, 'example.com' ] );
+	is $result->{exit},   68, 'whois exits with EX_NOHOST';
+	is $result->{stderr}, "whois: $host: Name does not resolve\n", 'whois names the server';
+	is $result->{stdout}, '', 'whois prints nothing to standard output';
+	};
+
 done_testing();
 
 # Start a test server with these options, run whois against it with
