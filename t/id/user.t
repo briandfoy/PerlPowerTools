@@ -32,8 +32,6 @@ require './t/lib/common.pl';
 #	id -p root   uid<TAB>root
 #	             groups<TAB>wheel daemon kmem ...
 #	id -P root   root:*:0:0::0:0:System Administrator:/var/root:/bin/sh
-#	id root daemon   (the same as id root; id ignores extra arguments)
-#	id -u root -n    0  (options stop at the user, so -n is extra)
 #	id NOSUCH    "id: NOSUCH: no such user" on stderr, exit 1
 #	id ''        "id: : no such user" on stderr, exit 1
 #
@@ -74,7 +72,7 @@ subtest 'default format' => sub {
 	my $prefix = "uid=$uid" . paren( user_name($uid) ) . " gid=$gid" . paren( group_name($gid) );
 	my @entries = map { $_ . paren( group_name($_) ) } @groups;
 
-	foreach my $args ( [ $user ], [ $uid ], [ '--', $user ], [ '-a', $user ], [ $user, 'daemon' ] ) {
+	foreach my $args ( [ $user ], [ $uid ], [ '--', $user ], [ '-a', $user ] ) {
 		subtest "id @$args" => sub {
 			my $r = run_command( $program, $args );
 
@@ -101,11 +99,6 @@ subtest '-u and -g' => sub {
 	output_is( [ '-ur', $user ],            "$uid\n" );
 	output_is( [ '-un', $user ],            "$user\n" );
 	output_is( [ '-unr', $user ],           "$user\n" );
-	output_is( [ '-u', $user, 'daemon' ],   "$uid\n" );
-
-	# options stop at the first argument, so this -n is an extra
-	# argument that id ignores
-	output_is( [ '-u', $user, '-n' ],       "$uid\n" );
 
 	output_is( [ '-g', $user ],             "$gid\n" );
 	output_is( [ '-gr', $user ],            "$gid\n" );

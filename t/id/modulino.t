@@ -194,6 +194,7 @@ subtest 'Windows' => sub {
 	# usage errors come first, as everywhere else
 	error_like( \%windows, [ '-n' ],  qr/\Ausage: id \[user\]\n/ );
 	error_like( \%windows, [ '-x' ],  qr/\Aid: illegal option -- x\nusage: id/ );
+	error_like( \%windows, [ 'alice', 'bob' ], qr/\Aid: extra argument: 'bob'\nusage: id/ );
 
 	# no login name
 	foreach my $args ( [], [ '-un' ], [ '-p' ] ) {

@@ -132,6 +132,32 @@ foreach my $arg ( qw(--u -u- --help) ) {
 		};
 	}
 
+# FreeBSD ignores everything after the first user. This id rejects it
+# instead, which is PerlPowerTools' own choice. That comes before the
+# user lookup, and options stop at the user, so an option after it is
+# an extra argument too.
+my @extras = (
+	{ args => [ 'root', 'nobody' ],             extra => 'nobody' },
+	{ args => [ 'root', 'nobody', 'daemon' ],   extra => 'nobody' },
+	{ args => [ '-u', 'root', 'nobody' ],       extra => 'nobody' },
+	{ args => [ '-G', '--', 'root', 'nobody' ], extra => 'nobody' },
+	{ args => [ $no_such_user, 'nobody' ],      extra => 'nobody' },
+	{ args => [ '-u', 'root', '-n' ],           extra => '-n'     },
+	);
+
+foreach my $case ( @extras ) {
+	my( $args, $extra ) = @{ $case }{ qw(args extra) };
+
+	subtest "id @$args" => sub {
+		my $r = run_command( $program, $args );
+
+		is $r->{exit}, 1, 'exit status is 1';
+		is $r->{stdout}, '', 'nothing on stdout';
+		is newlines( $r->{stderr} ), "id: extra argument: '$extra'\n$usage",
+			'extra argument message and usage on stderr';
+		};
+	}
+
 done_testing();
 
 sub newlines {

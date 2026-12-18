@@ -78,9 +78,14 @@ sub _run {
 	return $self->usage unless $options;
 	return $self->usage if $self->check_options( $options, @users );
 
+	# FreeBSD ignores everything after the first user
+	if( @users > 1 ) {
+		$self->error( "$self->{program}: extra argument: '$users[1]'\n" );
+		return $self->usage;
+		}
+
 	return $self->windows( $options, @users ) if $self->is_windows;
 
-	# Like FreeBSD, use only the first argument and ignore the rest
 	my $pw = @users ? $self->who( $users[0] ) : undef;
 
 	# Like FreeBSD's main(), the first of these options wins
@@ -590,7 +595,7 @@ only when they differ from the real ones.
 
 With a user name, or a user ID when no user has that name, F<id> shows
 that user's information from the user and group databases instead.
-Only the first argument counts; F<id> ignores any others.
+More than one user is a usage error.
 
 =head1 OPTIONS
 
@@ -674,6 +679,10 @@ group database: the user's primary group, and then each group that
 lists the user as a member. That misses groups that a directory
 service won't list. The process's own groups come from
 C<getgroups(2)>, as in FreeBSD.
+
+FreeBSD's F<id> ignores any arguments after the first user. This one
+shows an error for the first extra argument, and then the usage
+message.
 
 =head1 WINDOWS
 

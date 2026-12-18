@@ -116,6 +116,8 @@ error path in `id.c` exits with 1.
   `-s`, then the default format.
 * Options stop at the first non-option, and only the first argument is
   used. `id root daemon` is `id root`, and `id -u root -n` prints `0`.
+  The new `bin/id` differs here on purpose: an extra argument is a
+  usage error, `id: extra argument: 'daemon'`, as mknos asked in #1100.
 * `who()` tries `getpwnam` first, then `getpwuid` if the whole
   argument is a decimal number (`strtol`). Otherwise it fails with
   `id: NAME: no such user`. The empty string gives `id: : no such user`.
@@ -172,7 +174,6 @@ Each gap has TODO tests in `t/id/`.
 | Usage goes to stdout through `pod2usage` with a different text        | `usage.t` every case                                       |
 | Conflicts print an extra "Choose only one of" line                    | `usage.t` `-ug`, `-Gp`, etc.                               |
 | Unknown option says "Unknown option: x", not "illegal option -- x"    | `usage.t` `-x`, `-y`, `-F`                                 |
-| Extra arguments are a usage error instead of being ignored            | `user.t` `root daemon`, `-u root daemon`, `-u root -n`     |
 | "No such user" instead of "no such user"                              | `user.t` no such user                                      |
 | `-p` separates labels with a space instead of a tab                   | `process.t` `-p`; `user.t` `-p root`                       |
 | `-p` always prints `rgid`, even with a user or equal gids             | `process.t` `-p`; `user.t` `-p root`                       |
@@ -278,8 +279,8 @@ Each step should leave `prove -l t/id` passing, with fewer TODOs.
 3. `-u` and `-g` with `-n` and `-r`, no user.
 4. `-G` and `-G -n`, no user. Clears the `-G` order TODOs.
 5. `who` and the user forms of the default format, `-u`, `-g`, `-G`,
-   with `user_groups` (primary first, unique). Extra arguments ignored.
-   Clears the `user.t` order, second-argument, and error-message TODOs.
+   with `user_groups` (primary first, unique). Extra arguments rejected.
+   Clears the `user.t` order and error-message TODOs.
 6. `-d` and `-s`, with and without a user.
 7. `-p` for both cases, with tabs, the right `login`/`euid`/`rgid`
    lines, and `id: getlogin: ERROR` when `getlogin` fails.
