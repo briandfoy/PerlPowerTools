@@ -1,0 +1,55 @@
+% IP Client: 127.0.0.1
+ 
+% Joint Whois - whois.lacnic.net
+%  This server accepts single ASN, IPv4 or IPv6 queries
+
+% LACNIC resource: whois.lacnic.net
+
+
+% Copyright LACNIC lacnic.net
+%  The data below is provided for information purposes
+%  and to assist persons in obtaining information about or
+%  related to AS and IP numbers registrations
+%  By submitting a whois query, you agree to use this data
+%  only for lawful purposes.
+%  2026-12-18 01:39:58 (Z Z)
+
+inetnum:     190.112.52.0/22
+status:      assigned
+aut-num:     AS7777
+aut-num:     AS264845
+owner:       LACNIC - Latin American and Caribbean IP address
+ownerid:     UY-LACN-LACNIC
+responsible: Ernesto Majó
+address:     Rambla República de México, 6125, Esquina 6 de Abril
+address:     11400 - Montevideo - Montevideo
+country:     UY
+phone:       +598  26042222 [4401]
+owner-c:     AIL
+tech-c:      AIL
+abuse-c:     AIL
+inetrev:     190.112.52.0/22
+nserver:     NS.LACNIC.NET.UY
+nsstat:      20261216 AA
+nslastaa:    20261216
+nserver:     NS2.LACNIC.NET.UY
+nsstat:      20261216 AA
+nslastaa:    20261216
+created:     20131024
+changed:     20131024
+remarks:     leased=false
+
+nic-hdl:     AIL
+person:      Carlos M Martínez
+e-mail:      ipadmin@lacnic.net
+address:     Rambla Rep. de México, 6125, Casa de Internet
+address:     11400 - Montevideo - Montevideo
+country:     UY
+phone:       +598  26042222 [4401]
+created:     20080125
+changed:     20261105
+
+% whois.lacnic.net accepts only direct match queries.
+% Types of queries are: POCs, ownerid, CIDR blocks, IP
+% and AS numbers.
+

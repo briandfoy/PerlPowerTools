@@ -40,8 +40,38 @@ sub accept {
 		sleep $self->{read_delay};
 		my $query = <$client>;
 		sleep $self->{respond_delay};
-		print {$client} $self->{response} if defined $self->{response};
+		my $response = $self->response_to( $query );
+		print {$client} $response if defined $response;
 		}
+	}
+
+# The answer that the real server named in the host option gave to
+# this query, or the response option if there isn't one. Each line of
+# captures.txt is a host, the file with its answer, and the query.
+sub response_to {
+	my( $self, $query ) = @_;
+	return $self->{response} unless defined $self->{host} and defined $query;
+	$query =~ s/\r?\n\z//;
+
+	my $dir = 't/data/whois';
+	open my $captures, '<', "$dir/captures.txt" or do {
+		warn "Could not open $dir/captures.txt: $!\n";
+		return;
+		};
+	while( my $line = <$captures> ) {
+		chomp $line;
+		my( $host, $file, $captured ) = split ' ', $line, 3;
+		next unless $host eq $self->{host} and $captured eq $query;
+
+		open my $fh, '<:raw', "$dir/$file" or do {
+			warn "Could not open $dir/$file: $!\n";
+			return;
+			};
+		local $/;
+		return scalar <$fh>;
+		}
+
+	return $self->{response};
 	}
 
 sub port {
