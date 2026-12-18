@@ -548,39 +548,57 @@ sub port_number {
 	return;
 	}
 
-# Getopt::Std stops at the first argument that isn't an option, as
-# BSD getopt does. Every option that picks a server sets the same
-# thing, so the last one wins, but -c is separate, and -c with any of
-# them is a usage error, whatever the order. This returns nothing for
-# a usage error, and otherwise the options and the names.
+# Every option that picks a server sets the same thing, so the last
+# one wins, but -c is separate, and -c with any of them is a usage
+# error, whatever the order. This returns nothing for a usage error,
+# and otherwise the options and the names.
+#
+# These settings make Getopt::Long act like BSD getopt. It stops at the
+# first argument that isn't an option, and with only - as the prefix,
+# there are no long options.
 sub process_arguments {
 	my( $self, @args ) = @_;
 
-	require Getopt::Std;
-	tie my %seen, 'PerlPowerTools::whois::OptionOrder';
-	local @ARGV = @args;
-	my $ok    = Getopt::Std::getopts( 'aAbc:fgh:iIklmp:PQrRS', \%seen );
-	my @order = ( tied %seen )->order;
-	my @names = @ARGV;
-	untie %seen;
-	return unless $ok;
-
 	my %option_host = $self->option_hosts;
-	my %options;
-	foreach my $option ( @order ) {
-		my( $letter, $value ) = @$option;
-		if( exists $option_host{$letter} ) { $options{host}    = $option_host{$letter} }
-		elsif( $letter eq 'h' )            { $options{host}    = $value }
-		elsif( $letter eq 'c' )            { $options{country} = $value }
-		elsif( $letter eq 'p' )            { $options{port}    = $value }
-		elsif( $letter =~ m/\A[QRS]\z/ )   { $options{$letter} = 1 }
-		# Getopt::Std takes "-:" as an option, since ':' is in its spec
-		else                               { return }
+	my( %options, @warnings );
+	my $pick_server = sub { $options{host} = $option_host{ $_[0] } };
+
+	require Getopt::Long;
+	my $parser = Getopt::Long::Parser->new(
+		config => [ qw(bundling no_ignore_case require_order prefix_pattern=-) ],
+		);
+
+	my @names = do {
+		local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+		local @ARGV = @args;
+		$parser->getoptions(
+			( map { $_ => $pick_server } keys %option_host ),
+			( map { $_ => \$options{$_} } qw(Q R S) ),
+			'c=s' => \$options{country},
+			'h=s' => \$options{host},
+			'p=s' => \$options{port},
+			);
+		@ARGV;
+		};
+
+	# getopt stops at the first problem
+	if( @warnings ) {
+		$self->{option_error} = $self->getopt_message( $warnings[0] );
+		return;
 		}
 
 	return if defined $options{country} and defined $options{host};
 
 	return( \%options, @names );
+	}
+
+# BSD getopt's words for WARNING, which is from Getopt::Long
+sub getopt_message {
+	my( $self, $warning ) = @_;
+	chomp $warning;
+	return "illegal option -- $1"              if $warning =~ m{\AUnknown option: (.)\z}s;
+	return "option requires an argument -- $1" if $warning =~ m{\AOption (.) requires an argument\z};
+	return $warning;
 	}
 
 sub output_fh { \*STDOUT }
@@ -602,6 +620,7 @@ sub error {
 
 sub usage {
 	my( $self ) = @_;
+	$self->error( "whois: $self->{option_error}\n" ) if defined $self->{option_error};
 	$self->error( "usage: whois [-aAbfgiIklmPQrRS] [-c country-code | -h hostname] [-p port] name ...\n" );
 	return EX_USAGE;
 	}
@@ -631,26 +650,6 @@ sub new {
 
 sub status  { $_[0]{status} }
 sub message { $_[0]{message} }
-}
-
-ORDER: {
-# Getopt::Std puts the options in a hash, which loses their order, so
-# process_arguments gives it one of these, which remembers each
-# option and its value in the order they came.
-package PerlPowerTools::whois::OptionOrder;
-# The program runs before this block does, so set @ISA at compile time
-use Tie::Hash ();
-BEGIN { our @ISA = ( 'Tie::ExtraHash' ) }
-
-sub TIEHASH { bless [ {}, [] ], $_[0] }
-
-sub STORE {
-	my( $self, $key, $value ) = @_;
-	push @{ $self->[1] }, [ $key, $value ];
-	$self->[0]{$key} = $value;
-	}
-
-sub order { @{ $_[0][1] } }
 }
 
 1;

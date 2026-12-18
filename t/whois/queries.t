@@ -208,9 +208,6 @@ subtest '-c without its argument' => sub {
 	};
 
 subtest 'unknown options' => sub {
-	# Getopt::Std warns about each of these, except for -:
-	local $SIG{__WARN__} = sub { warn @_ unless $_[0] =~ m/\AUnknown option: / };
-
 	my @table = (
 		[ '-z', 'example.com' ],
 		[ '-az', 'example.com' ],

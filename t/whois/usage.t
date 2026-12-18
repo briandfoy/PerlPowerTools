@@ -34,27 +34,37 @@ subtest 'no names' => sub {
 	gives_usage( $_ ) foreach @table;
 	};
 
-# Getopt::Std says nothing about a missing argument
+# Each command line and the option that has no argument
 subtest 'missing option argument' => sub {
 	my @table = (
-		[ '-c' ],
-		[ '-h' ],
-		[ '-p' ],
-		[ '-ah' ],
-		[ '-Qp' ],
-		[ '-h', 'whois.example.net', '-p' ],
+		[ [ '-c' ],                            'c' ],
+		[ [ '-h' ],                            'h' ],
+		[ [ '-p' ],                            'p' ],
+		[ [ '-ah' ],                           'h' ],
+		[ [ '-Qp' ],                           'p' ],
+		[ [ '-h', 'whois.example.net', '-p' ], 'p' ],
+		);
 
-		# the option takes the next argument, whatever it is, and
-		# that leaves no names
+	foreach my $row ( @table ) {
+		my( $args, $option ) = @$row;
+		gives_usage( $args, "whois: option requires an argument -- $option\n" );
+		}
+	};
+
+subtest 'an option takes the next argument, whatever it is' => sub {
+	my @table = (
 		[ '-h', '--' ],
 		[ '-h', '-a' ],
+		[ '-h', '-z' ],
+		[ '-hz' ],
 		[ '-p', 'example.com' ],
 		);
 
 	gives_usage( $_ ) foreach @table;
 	};
 
-# Each command line and the options that Getopt::Std complains about
+# Each command line and its first illegal option, which is the only
+# one that whois complains about
 subtest 'unknown options' => sub {
 	my @table = (
 		[ [ '-z' ],                      'z' ],
@@ -65,23 +75,42 @@ subtest 'unknown options' => sub {
 		# bundled with other options
 		[ [ '-az', 'example.com' ],      'z' ],
 		[ [ '-za', 'example.com' ],      'z' ],
-		[ [ '-xz', 'example.com' ],      'x', 'z' ],
+		[ [ '-xz', 'example.com' ],      'x' ],
+		[ [ '-zh' ],                     'z' ],
+		[ [ '-z', '-h' ],                'z' ],
 
 		# the wrong case
 		[ [ '-q', 'example.com' ],       'q' ],
 		[ [ '-C', 'us', 'example.com' ], 'C' ],
 
-		# there are no long options, so this is -- and then -h ost
+		# there are no long options
 		[ [ '--host', 'example.com' ],   '-' ],
+		[ [ '--a', 'example.com' ],      '-' ],
+		[ [ '--help' ],                  '-' ],
+		[ [ '--help', 'example.com' ],   '-' ],
+		[ [ '--version' ],               '-' ],
 
-		# Getopt::Std accepts this one, since : is in its spec
-		[ [ '-:', 'example.com' ] ],
+		# these are after options with arguments
+		[ [ '-p', '43', '-z', 'example.com' ],  'z' ],
+		[ [ '-p43', '-z', 'example.com' ],      'z' ],
+		[ [ '-Qh', '-a', '-z', 'example.com' ], 'z' ],
+
+		# this is in BSD getopt's list of options, but it isn't one
+		[ [ '-:', 'example.com' ],       ':' ],
+		[ [ '-:z', 'example.com' ],      ':' ],
 		);
 
 	foreach my $row ( @table ) {
-		my( $args, @unknown ) = @$row;
-		gives_usage( $args, join '', map { "Unknown option: $_\n" } @unknown );
+		my( $args, $option ) = @$row;
+		gives_usage( $args, "whois: illegal option -- $option\n" );
 		}
+	};
+
+# Getopt::Long puts the last - back with another - in front of it, and
+# then that's the -- that ends the options
+subtest 'a dash after other options' => sub {
+	local our $TODO = 'Getopt::Long takes -Q- for -Q --';
+	gives_usage( [ '-Q-', 'example.com' ], "whois: illegal option -- -\n" );
 	};
 
 subtest '-c with an option that picks a server' => sub {
@@ -96,19 +125,6 @@ subtest '-c with an option that picks a server' => sub {
 		}
 
 	gives_usage( [ '-ac', 'us', 'example.com' ] );
-	};
-
-# Getopt::Std prints its own message for these, which depends on its
-# version and perl's, then goes on, and there are no names
-subtest 'long options that Getopt::Std handles' => sub {
-	foreach my $option ( qw(--help --version) ) {
-		subtest "<$option>" => sub {
-			my $result = run_command( $program, [ $option ] );
-			is $result->{exit},   64, 'whois exits with EX_USAGE';
-			is $result->{stdout}, '', 'there is no standard output';
-			like $result->{stderr}, qr/^\Q$usage\E\z/m, 'standard error ends with the usage message';
-			};
-		}
 	};
 
 done_testing();
