@@ -2,11 +2,12 @@ use strict;
 use warnings;
 
 # The tests move this clock instead of waiting. This has to come
-# before anything that uses time.
+# before anything that uses time. Without the return, Perl 5.8 makes
+# this a constant, and the clock never moves.
 my $now;
 BEGIN {
 	$now = 1000;
-	*CORE::GLOBAL::time = sub () { $now };
+	*CORE::GLOBAL::time = sub () { return $now };
 	}
 
 use IO::Socket::INET;
