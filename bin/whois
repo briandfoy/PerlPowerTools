@@ -29,8 +29,10 @@ use constant EX_OSERR    => 71;
 use constant DEFAULT_PORT        => 'whois';
 use constant DEFAULT_PORT_NUMBER => 43;
 
-# Give up on a server that sends nothing for this many seconds
-use constant TIMEOUT => 10;
+# Give up on connecting to a server after this many seconds, and on one
+# that sends nothing for this many seconds
+use constant CONNECT_TIMEOUT => 75;
+use constant TIMEOUT         => 10;
 
 # -c TLD picks TLD.whois-servers.net
 use constant QNICHOST_TAIL => '.whois-servers.net';
@@ -468,7 +470,8 @@ sub _connect_ip {
 	# but FreeBSD's uses the numeric string
 	my $canonical = defined $addresses[0]{canonname} ? $addresses[0]{canonname} : $host;
 
-	my $socket = IO::Socket::IP->new( PeerAddrInfo => \@addresses );
+	my $socket = $self->_connect_first( 'IO::Socket::IP',
+		map { { PeerAddrInfo => [ $_ ] } } @addresses );
 	return( $socket, $canonical );
 	}
 
@@ -480,16 +483,54 @@ sub _connect_inet {
 	die $self->_error( EX_NOHOST, "$host: Name does not resolve" )
 		unless @addresses;
 
-	foreach my $address ( @addresses ) {
-		my $socket = IO::Socket::INET->new(
-			PeerAddr => Socket::inet_ntoa($address),
-			PeerPort => $number,
-			Proto    => 'tcp',
-			) or next;
-		return( $socket, defined $name ? $name : $host );
+	my $socket = $self->_connect_first( 'IO::Socket::INET', map { {
+		PeerAddr => Socket::inet_ntoa($_),
+		PeerPort => $number,
+		Proto    => 'tcp',
+		} } @addresses );
+	return( $socket, defined $name ? $name : $host );
+	}
+
+# Connect to the first of ADDRESSES that takes the connection. Each one
+# is the arguments for CLASS's new. This gives up after CONNECT_TIMEOUT
+# seconds in all, so each address gets an equal share of what's left.
+# If none of them connect, $! is the error from the last one.
+sub _connect_first {
+	my( $self, $class, @addresses ) = @_;
+
+	my $end = time + CONNECT_TIMEOUT;
+	my $error;
+	while( my $address = shift @addresses ) {
+		my $seconds = ( $end - time ) / ( 1 + @addresses );
+		my $socket  = $class->new( %$address, Blocking => 0 );
+		return $socket if $socket and $self->_finish_connecting( $socket, $seconds );
+		$error = $! + 0;
 		}
 
+	$! = $error;
 	return;
+	}
+
+# Wait up to SECONDS for SOCKET to connect. If it doesn't, this is
+# false and $! has the reason. Windows reports a failed connection as
+# an exception instead of as ready to write.
+sub _finish_connecting {
+	my( $self, $socket, $seconds ) = @_;
+
+	my $writable = '';
+	vec( $writable, fileno $socket, 1 ) = 1;
+	my $failed = $writable;
+	if( select( undef, $writable, $failed, $seconds ) > 0 ) {
+		$! = $socket->sockopt( Socket::SO_ERROR() );
+		}
+	else {
+		require POSIX;
+		$! = POSIX::ETIMEDOUT();
+		}
+	return 0 if $!;
+
+	$socket->blocking(1);
+	return 1;
 	}
 
 # PORT is a number or a service name. This returns the number, or
@@ -754,7 +795,7 @@ The server to use when no option and no C<WHOIS_SERVER> picks one.
 
 =item * 70 - there's no default server for a name, such as the empty name
 
-=item * 71 - couldn't connect to the server, or it sent nothing for 10 seconds
+=item * 71 - couldn't connect to the server within 75 seconds, or it sent nothing for 10 seconds
 
 =back
 
