@@ -247,6 +247,7 @@ sub run_id {
 	my $rc = PerlPowerTools::id::Test->run(
 		{
 		program   => 'id',
+		os        => 'freebsd', # the fake users need Unix, even on Windows
 		users     => \@users,
 		groups    => \@groups,
 		%$setup,

@@ -140,14 +140,18 @@ subtest '-p' => sub {
 		};
 	};
 
+# The entry for the uid can differ from the one for the name. On
+# GitHub's macOS runners, they have different shells.
+my @root_by_uid = getpwuid($uid);
+
 subtest '-P' => sub {
 	output_is( [ '-P', $user ], pline(@root) );
-	output_is( [ '-P', $uid ],  pline(@root) );
+	output_is( [ '-P', $uid ],  pline(@root_by_uid) );
 	};
 
 subtest '-d and -s' => sub {
 	output_is( [ '-d', $user ],      "$root[7]\n" );
-	output_is( [ '-d', $uid ],       "$root[7]\n" );
+	output_is( [ '-d', $uid ],       "$root_by_uid[7]\n" );
 	output_is( [ '-s', $user ],      "$root[8]\n" );
 	};
 
