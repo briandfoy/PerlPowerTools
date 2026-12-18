@@ -76,7 +76,7 @@ on:
     pull_request:
     # weekly build on the master branch just to see what CPAN is doing
     schedule:
-        - cron: "18 10 * * 5"
+        - cron: "56 5 * * 6"
 jobs:
     perl:
         environment: automated_testing
