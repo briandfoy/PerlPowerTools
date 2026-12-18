@@ -36,6 +36,8 @@ sub start {
 sub accept {
 	my( $self ) = @_;
 	while( $self->{socket} and my $client = $self->{socket}->accept ) {
+		binmode $client;
+
 		# stop listening before answering the last client, so the next
 		# connection is refused
 		$self->stop if defined $self->{clients} and --$self->{clients} == 0;
