@@ -1,0 +1,17 @@
+aut-num:        AS15169
+as-name:        Google
+descr:          Google, Inc
+import:         from AS-ANY   accept ANY AND NOT {0.0.0.0/0}
+export:         to AS-ANY   announce AS-GOOGLE AND NOT {0.0.0.0/0}
+import:         from AS1273   accept ANY
+import:         from AS3356   accept ANY
+import:         from AS6453   accept ANY
+admin-c:        Google Network Engineering
+tech-c:         Google Network Engineering
+notify:         noc@google.com
+mnt-by:         MAINT-AS15169
+changed:        arin-contact@google.com 20190626
+source:         RADB
+last-modified:  2023-11-13T15:56:40Z
+
+

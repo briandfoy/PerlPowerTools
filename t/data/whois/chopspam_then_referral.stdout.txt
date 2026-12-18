@@ -1,0 +1,8 @@
+whois: 127.0.0.1:%PORT1%
+>>> Last update of WHOIS database: 2024 <<<
+
+# 127.0.0.1
+
+% fake server 1
+domain:  domain example.com
+registrar: Example Registrar

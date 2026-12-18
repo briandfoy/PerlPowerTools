@@ -1,0 +1,88 @@
+
+#
+# ARIN WHOIS data and services are subject to the Terms of Use
+# available at: https://www.arin.net/resources/registry/whois/tou/
+#
+# If you see inaccuracies in the results, please report at
+# https://www.arin.net/resources/registry/whois/inaccuracy_reporting/
+#
+# Copyright 1997-2026, American Registry for Internet Numbers, Ltd.
+#
+
+
+#
+# Query terms are ambiguous.  The query is assumed to be:
+#     "n + 216.218.186.2"
+#
+# Use "?" to get help.
+#
+
+NetRange:       216.218.128.0 - 216.218.255.255
+CIDR:           216.218.128.0/17
+NetName:        HURRICANE-1
+NetHandle:      NET-216-218-128-0-1
+Parent:         NET216 (NET-216-0-0-0-0)
+NetType:        Direct Allocation
+OriginAS:       
+Organization:   Hurricane Electric LLC (HURC)
+RegDate:        1999-08-30
+Updated:        2012-02-24
+Comment:        ADDRESSES WITHIN THIS BLOCK ARE NON-PORTABLE
+Ref:            https://rdap.arin.net/registry/ip/216.218.128.0
+
+
+
+OrgName:        Hurricane Electric LLC
+OrgId:          HURC
+Address:        760 Mission Court
+City:           Fremont
+StateProv:      CA
+PostalCode:     94539
+Country:        US
+RegDate:        
+Updated:        2024-11-25
+Ref:            https://rdap.arin.net/registry/entity/HURC
+
+ReferralServer:  rwhois://rwhois.he.net:4321
+
+OrgTechHandle: ZH17-ARIN
+OrgTechName:   Hurricane Electric
+OrgTechPhone:  +1-510-580-4100 
+OrgTechEmail:  hostmaster@he.net
+OrgTechRef:    https://rdap.arin.net/registry/entity/ZH17-ARIN
+
+OrgAbuseHandle: ABUSE1036-ARIN
+OrgAbuseName:   Abuse Department
+OrgAbusePhone:  +1-510-580-4100 
+OrgAbuseEmail:  abuse@he.net
+OrgAbuseRef:    https://rdap.arin.net/registry/entity/ABUSE1036-ARIN
+
+RNOCHandle: ZH17-ARIN
+RNOCName:   Hurricane Electric
+RNOCPhone:  +1-510-580-4100 
+RNOCEmail:  hostmaster@he.net
+RNOCRef:    https://rdap.arin.net/registry/entity/ZH17-ARIN
+
+RTechHandle: ZH17-ARIN
+RTechName:   Hurricane Electric
+RTechPhone:  +1-510-580-4100 
+RTechEmail:  hostmaster@he.net
+RTechRef:    https://rdap.arin.net/registry/entity/ZH17-ARIN
+
+RAbuseHandle: ABUSE1036-ARIN
+RAbuseName:   Abuse Department
+RAbusePhone:  +1-510-580-4100 
+RAbuseEmail:  abuse@he.net
+RAbuseRef:    https://rdap.arin.net/registry/entity/ABUSE1036-ARIN
+
+
+#
+# ARIN WHOIS data and services are subject to the Terms of Use
+# available at: https://www.arin.net/resources/registry/whois/tou/
+#
+# If you see inaccuracies in the results, please report at
+# https://www.arin.net/resources/registry/whois/inaccuracy_reporting/
+#
+# Copyright 1997-2026, American Registry for Internet Numbers, Ltd.
+#
+

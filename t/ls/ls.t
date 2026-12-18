@@ -2,7 +2,8 @@ use Test::More 1;
 
 
 BEGIN {
-	package Local::ls;
+	package # hide from PAUSE
+		Local::ls;
 	our @ISA = qw(PerlPowerTools::ls);
 
 	sub my_exit { $Local::ls::code   = $_[1] }

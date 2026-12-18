@@ -1,0 +1,80 @@
+NetRange:       199.71.0.0 - 199.71.0.255
+CIDR:           199.71.0.0/24
+NetName:        ARIN-PFS-SJC
+NetHandle:      NET-199-71-0-0-1
+Parent:         NET199 (NET-199-0-0-0-0)
+NetType:        Direct Allocation
+OriginAS:       
+Organization:   ARIN Operations (ARINOPS)
+RegDate:        2008-10-21
+Updated:        2021-12-14
+Ref:            https://rdap.arin.net/registry/ip/199.71.0.0
+
+
+OrgName:        ARIN Operations
+OrgId:          ARINOPS
+Address:        PO Box 232290
+City:           Centreville
+StateProv:      VA
+PostalCode:     20120
+Country:        US
+RegDate:        2012-09-07
+Updated:        2026-04-01
+Ref:            https://rdap.arin.net/registry/entity/ARINOPS
+
+
+OrgAbuseHandle: AOA4-ARIN
+OrgAbuseName:   ARIN Operations Abuse
+OrgAbusePhone:  +1-703-227-0660 
+OrgAbuseEmail:  abuse@arin.net
+OrgAbuseRef:    https://rdap.arin.net/registry/entity/AOA4-ARIN
+
+OrgNOCHandle: JEFFE114-ARIN
+OrgNOCName:   Jeffers, David 
+OrgNOCPhone:  +1-703-227-0660 
+OrgNOCEmail:  david@arin.net
+OrgNOCRef:    https://rdap.arin.net/registry/entity/JEFFE114-ARIN
+
+OrgTechHandle: KASSI16-ARIN
+OrgTechName:   Kassim, Bashir 
+OrgTechPhone:  +1-703-227-0660 
+OrgTechEmail:  bkassim@arin.net
+OrgTechRef:    https://rdap.arin.net/registry/entity/KASSI16-ARIN
+
+OrgNOCHandle: KASSI16-ARIN
+OrgNOCName:   Kassim, Bashir 
+OrgNOCPhone:  +1-703-227-0660 
+OrgNOCEmail:  bkassim@arin.net
+OrgNOCRef:    https://rdap.arin.net/registry/entity/KASSI16-ARIN
+
+OrgTechHandle: MJO282-ARIN
+OrgTechName:   O'Neill, Michael J
+OrgTechPhone:  +1-703-227-0660 
+OrgTechEmail:  mjo@arin.net
+OrgTechRef:    https://rdap.arin.net/registry/entity/MJO282-ARIN
+
+OrgNOCHandle: MJO282-ARIN
+OrgNOCName:   O'Neill, Michael J
+OrgNOCPhone:  +1-703-227-0660 
+OrgNOCEmail:  mjo@arin.net
+OrgNOCRef:    https://rdap.arin.net/registry/entity/MJO282-ARIN
+
+OrgDNSHandle: JEFFE114-ARIN
+OrgDNSName:   Jeffers, David 
+OrgDNSPhone:  +1-703-227-0660 
+OrgDNSEmail:  david@arin.net
+OrgDNSRef:    https://rdap.arin.net/registry/entity/JEFFE114-ARIN
+
+OrgTechHandle: JEFFE114-ARIN
+OrgTechName:   Jeffers, David 
+OrgTechPhone:  +1-703-227-0660 
+OrgTechEmail:  david@arin.net
+OrgTechRef:    https://rdap.arin.net/registry/entity/JEFFE114-ARIN
+
+OrgTechHandle: TOSCA5-ARIN
+OrgTechName:   Toscano, Pete 
+OrgTechPhone:  +1-703-942-9542 
+OrgTechEmail:  pete@arin.net
+OrgTechRef:    https://rdap.arin.net/registry/entity/TOSCA5-ARIN
+
+

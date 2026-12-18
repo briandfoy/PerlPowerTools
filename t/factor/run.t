@@ -19,7 +19,8 @@ require "./$program";
 # $Output and $Error. It opens each handle the first time factor asks
 # for it, so a case gets new ones when it localizes the handles.
 {
-package Local::factor;
+package # hide from PAUSE
+	Local::factor;
 our @ISA = ( 'PerlPowerTools::factor' );
 
 our( $Input, $Output, $Error ) = ( '', '', '' );

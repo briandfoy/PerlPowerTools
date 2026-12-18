@@ -1,0 +1,54 @@
+% IANA WHOIS server
+% for more information on IANA, visit http://www.iana.org
+% This query returned 1 object
+
+refer:        whois.publicinterestregistry.org
+
+domain:       ORG
+
+organisation: Public Interest Registry (PIR)
+address:      11911 Freedom Drive,
+address:      10th Floor, Suite 1000
+address:      Reston VA 20190
+address:      United States of America (the)
+
+contact:      administrative
+name:         Director of Operations, Compliance and Customer Support
+organisation: Public Interest Registry (PIR)
+address:      11911 Freedom Drive,
+address:      10th Floor, Suite 1000
+address:      Reston VA 20190
+address:      United States of America (the)
+phone:        +1 703 889 5778
+fax-no:       +1 703 889 5779
+e-mail:       ops@pir.org
+
+contact:      technical
+name:         Senior Director, DNS Infrastructure Group
+organisation: Identity Digital Limited
+address:      c/o Identity Digital Inc.
+address:      10500 NE 8th Street, Suite 750
+address:      Bellevue WA 98004
+address:      United States of America (the)
+phone:        +1.425.298.2200
+fax-no:       +1.425.671.0020
+e-mail:       tldtech@identity.digital
+
+nserver:      V0N0.PIR-NS.ORG 199.19.56.1 2001:500:e:0:0:0:0:1
+nserver:      V0N1.PIR-NS.ORG 199.19.54.1 2001:500:c:0:0:0:0:1
+nserver:      V0N2.PIR-NS.ORG 199.19.53.1 2001:500:b:0:0:0:0:1
+nserver:      V0N3.PIR-NS.ORG 199.19.57.1 2001:500:f:0:0:0:0:1
+nserver:      V2N0.PIR-NS.ORG 199.249.112.1 2001:500:40:0:0:0:0:1
+nserver:      V2N1.PIR-NS.ORG 199.249.120.1 2001:500:48:0:0:0:0:1
+ds-rdata:     725 8 2 eb3881030d9d34bb7bc40ddc5a198e7c830804c03fb6aa982592946deb27bebe
+
+whois:        whois.publicinterestregistry.org
+
+status:       ACTIVE
+remarks:      Registration information:
+remarks:      http://publicinterestregistry.org
+
+created:      1985-01-01
+changed:      2026-11-13
+source:       IANA
+

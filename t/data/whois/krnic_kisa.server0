@@ -1,0 +1,67 @@
+query : kisa.or.kr
+
+
+# KOREAN(UTF8)
+
+도메인이름                  : kisa.or.kr
+등록인                      : 한국인터넷진흥원
+등록인 주소                 : 전라남도 나주시 진흥길 9(빛가람동) 한국인터넷진흥원
+등록인 우편번호             : 58324
+책임자                      : 도메인관리자
+책임자 전자우편             : kisairm@kisa.or.kr
+책임자 전화번호             : 1433-25
+등록일                      : 1996. 07. 20.
+최근 정보 변경일            : 2025. 05. 09.
+사용 종료일                 : 9999. 12. 31.
+정보공개여부                : Y
+등록대행자                  : 한국인터넷진흥원(http://www.kisa.or.kr)
+DNSSEC                      : 서명
+등록정보 보호               : serverDeleteProhibited
+등록정보 보호               : serverTransferProhibited
+등록정보 보호               : serverUpdateProhibited
+
+1차 네임서버 정보
+   호스트이름               : center.kisa.or.kr
+   IP 주소                  : 211.252.150.11
+
+2차 네임서버 정보
+   호스트이름               : hera.kisa.or.kr
+   IP 주소                  : 211.252.150.20
+   호스트이름               : rhea.kisa.or.kr
+   IP 주소                  : 114.108.133.98
+
+네임서버 이름이 .kr이 아닌 경우는 IP주소가 보이지 않습니다.
+
+
+# ENGLISH
+
+Domain Name                 : kisa.or.kr
+Registrant                  : Korea Internet &amp; Security Agency
+Registrant Address          : KISA, 9, Jinheung-gil, Naju-si, Jeollanam-do
+Registrant Zip Code         : 58324
+Administrative Contact(AC)  : Domain Manager
+AC E-Mail                   : kisairm@kisa.or.kr
+AC Phone Number             : 1433-25
+Registered Date             : 1996. 07. 20.
+Last Updated Date           : 2025. 05. 09.
+Expiration Date             : 9999. 12. 31.
+Publishes                   : Y
+Authorized Agency           : KISA(http://www.kisa.or.kr)
+DNSSEC                      : signed
+Domain Status               : serverDeleteProhibited
+Domain Status               : serverTransferProhibited
+Domain Status               : serverUpdateProhibited
+
+Primary Name Server
+   Host Name                : center.kisa.or.kr
+   IP Address               : 211.252.150.11
+
+Secondary Name Server
+   Host Name                : hera.kisa.or.kr
+   IP Address               : 211.252.150.20
+   Host Name                : rhea.kisa.or.kr
+   IP Address               : 114.108.133.98
+
+
+- KISA/KRNIC WHOIS Service -
+

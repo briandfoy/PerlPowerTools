@@ -67,7 +67,8 @@ $main::error = '';
 open $main::err_fh, '>', \$main::error;
 
 my $subclass = do {
-	package PerlPowerTools::addbib::Test;
+	package # hide from PAUSE
+		PerlPowerTools::addbib::Test;
 	sub output_fh { $main::out_fh }
 	sub error_fh  { $main::err_fh }
 	our @ISA = ($class);

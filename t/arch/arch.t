@@ -18,7 +18,8 @@ subtest setup => sub {
 # A subclass that captures output, does not exit, and pretends to be
 # whatever platform and machine the test wants
 {
-package Local::arch;
+package # hide from PAUSE
+	Local::arch;
 our @ISA = ( 'PerlPowerTools::arch' );
 
 our( $Output, $Error, $Exit, $Platform, @Uname, $Application, $Translated );

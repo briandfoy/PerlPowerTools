@@ -1,0 +1,3 @@
+% fake server 0
+whois: 127.0.0.1:%CLOSED_PORT%
+status:  ACTIVE

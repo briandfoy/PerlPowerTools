@@ -1,0 +1,1 @@
+whois: no default whois server

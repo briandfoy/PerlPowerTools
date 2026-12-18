@@ -30,7 +30,8 @@ delete @ENV{ qw(BC_ENV_ARGS BC_EXPR_EXIT BC_DIGIT_CLAMP) };
 our( $In_fh, $Out_fh, $Err_fh );
 
 {
-package PerlPowerTools::bc::Test;
+package # hide from PAUSE
+	PerlPowerTools::bc::Test;
 our @ISA = ( 'PerlPowerTools::bc' );
 sub input_fh  { $main::In_fh  }
 sub output_fh { $main::Out_fh }

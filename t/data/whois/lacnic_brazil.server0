@@ -1,0 +1,112 @@
+% IP Client: 127.0.0.1
+ % Copyright (c) Nic.br - Use of this data is governed by the Use and
+% Privacy Policy at https://registro.br/upp . Distribution,
+% commercialization, reproduction, and use for advertising or similar
+% purposes are expressly prohibited.
+% 2026-12-17T22:45:08-03:00 - 127.0.0.1
+
+inetnum:     200.160.0.0/20
+aut-num:     AS22548
+abuse-c:     FAN
+owner:       N�cleo de Inf. e Coord. do Ponto BR - NIC.BR
+ownerid:     05.506.560/0001-36
+responsible: Demi Getschko
+country:     BR
+owner-c:     FAN
+tech-c:      FAN
+inetrev:     200.160.0.0/20
+nserver:     a.dns.br
+nsstat:      20261213 AA
+nslastaa:    20261213
+nserver:     b.dns.br
+nsstat:      20261213 AA
+nslastaa:    20261213
+nserver:     c.dns.br
+nsstat:      20261213 AA
+nslastaa:    20261213
+nserver:     d.dns.br
+nsstat:      20261213 AA
+nslastaa:    20261213
+nserver:     e.dns.br
+nsstat:      20261213 AA
+nslastaa:    20261213
+dsinetrev:   200.160.0.0/24
+dsrecord:    40377 ECDSA-SHA-256 026913F691328299B0776074825AF4DB9BB8B8127298480E0DBF9BCCE58533CB
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.1.0/24
+dsrecord:    15445 ECDSA-SHA-256 548199C6CE463E7CC630C793EBE38EE402851C0980C94140F6ACD3362E9EA42A
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.2.0/24
+dsrecord:    57061 ECDSA-SHA-256 4FAFB79A784F219BA59C0743E7E678A4381DC6BB599A7221FBA70D24735D3F7D
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.3.0/24
+dsrecord:    2081 ECDSA-SHA-256 FE0C1BFF9A8006FD8D8C1AECA3F039C7DAAA16F416E28D2088089A04BD023A50
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.4.0/24
+dsrecord:    18509 ECDSA-SHA-256 6603EBCDD03A75F1C2A1FFFBA364F3BCD5B74F818CAC1F5D9DD8F1DA8C490BB6
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.5.0/24
+dsrecord:    6007 ECDSA-SHA-256 F4B57FBF011F37FEE1ECE991669ECBD13AD57AE330C3189C357CAA61E787565D
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.6.0/24
+dsrecord:    23107 ECDSA-SHA-256 F05ACF5B8CD0CD8F0754307E37EBA79840E032C20B1AF1F9FA3D5E1E377ED675
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.7.0/24
+dsrecord:    41905 ECDSA-SHA-256 B838880A47EEADBDA8BDBCBC3F7C84439353F2A6C45A579CAD47E1D50E2137AA
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.8.0/24
+dsrecord:    33800 ECDSA-SHA-256 98DD749C0883C7A13568D6E861D596E82A7B58F863EAB2E7633D3D12A83CAA2A
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.9.0/24
+dsrecord:    8144 ECDSA-SHA-256 66640C78C0798C1F2538337EBC8285ADCEDDEA3DE79973847A2C058B60A82BB6
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.10.0/24
+dsrecord:    42502 ECDSA-SHA-256 73E7ACF717AC0E2FFE654AA3304D6B4F9A914703795AB82433E67BE5CF418FC8
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.11.0/24
+dsrecord:    4253 ECDSA-SHA-256 5AE2A1F01A72A10A4DC4D707DC0F2D762D43BE12DAE29D4B37B44FA6D5D3276A
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.12.0/24
+dsrecord:    13556 ECDSA-SHA-256 744EADB38D2CCD63FD058BE631648800C1B847BCD2DD05FFC1F16F781ACD7779
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.13.0/24
+dsrecord:    64620 ECDSA-SHA-256 C8E3568335AFDC79FF5D63D83FED26298F617D18A8BEB6FCF1F16DBEEC2EC1A7
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.14.0/24
+dsrecord:    23152 ECDSA-SHA-256 D6C72E60C0C59A700F39CA14F01B34B6104CBEE48B533AE21B72BE309D95580D
+dsstatus:    20261213 OK
+dslastok:    20261213
+dsinetrev:   200.160.15.0/24
+dsrecord:    63955 ECDSA-SHA-256 378B68DFCD080C0ED27685F2F0224316FCABA80A23C6EF30F5B085693A87C7F4
+dsstatus:    20261213 OK
+dslastok:    20261213
+created:     20011016
+changed:     20130307
+geofeed:     https://ftp.registro.br/pub/geofeed/22548v4.csv
+
+nic-hdl-br:  FAN
+person:      Frederico Augusto de Carvalho Neves
+e-mail:      fneves@registro.br
+country:     BR
+created:     19971217
+changed:     20261202
+
+% Security and mail abuse issues should also be addressed to cert.br,
+% respectivelly to cert@cert.br and mail-abuse@cert.br
+%
+% whois.registro.br only accepts exact match queries for domains,
+% registrants, contacts, tickets, providers, IPs, and ASNs.

@@ -1,0 +1,61 @@
+%rwhois V-1.5:0012b7:00 concierge.he.net (HE-RWHOISd v:dd31ac8)
+network:ID;I:NET-216.218.186.0/24
+network:Auth-Area:nets
+network:Class-Name:network
+network:Network-Name;I:NET-216.218.186.0/24
+network:Parent;I:NET-216.218.128.0/17
+network:IP-Network:216.218.186.0/24
+network:Org-Contact;I:POC-CE-7
+network:Tech-Contact;I:POC-HE-NOC
+network:Abuse-Contact;I:POC-HE-ABUSE
+network:NOC-Contact;I:POC-HE-NOC
+network:Created:20180817203002000
+network:Updated:20180817203002000
+
+contact:ID;I:POC-CE-7
+contact:Auth-Area:contacts
+contact:Class-Name:contact
+contact:Name:Network Operations
+contact:Company:Hurricane Electric
+contact:Street-Address:760 Mission Court
+contact:City:Fremont
+contact:Province:CA
+contact:Postal-Code:94539
+contact:Country-Code:US
+contact:Phone:-
+contact:E-Mail:-
+contact:Created:20180817203001000
+contact:Updated:20180817203001000
+
+contact:ID;I:POC-HE-NOC
+contact:Auth-Area:contacts
+contact:Class-Name:contact
+contact:Name:Network Operations Center
+contact:Company:Hurricane Electric
+contact:Street-Address:760 Mission Ct
+contact:City:Fremont
+contact:Province:CA
+contact:Postal-Code:94539
+contact:Country-Code:US
+contact:Phone:+1-510-580-4100
+contact:E-Mail:noc@he.net
+contact:Created:20100901200738000
+contact:Updated:20100901200738000
+
+contact:ID;I:POC-HE-ABUSE
+contact:Auth-Area:contacts
+contact:Class-Name:contact
+contact:Name:Abuse Department
+contact:Company:Hurricane Electric
+contact:Street-Address:760 Mission Ct
+contact:City:Fremont
+contact:Province:CA
+contact:Postal-Code:94539
+contact:Country-Code:US
+contact:Phone:+1-510-580-4100
+contact:E-Mail:abuse@he.net
+contact:Created:20100901200738000
+contact:Updated:20100901200738000
+contact:Comment:For email abuse (spam) only
+
+%ok

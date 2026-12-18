@@ -1,0 +1,16 @@
+% fake server 0
+whois: 127.0.0.1:%PORT1%
+status:  ACTIVE
+# 127.0.0.1
+
+% fake server 1
+domain:  domain one.example
+registrar: Example Registrar
+% fake server 0
+whois: 127.0.0.1:%PORT1%
+status:  ACTIVE
+# 127.0.0.1
+
+% fake server 1
+domain:  domain two.example
+registrar: Example Registrar

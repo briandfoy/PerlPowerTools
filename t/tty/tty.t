@@ -15,7 +15,8 @@ subtest setup => sub {
 
 # A subclass that captures output and does not exit
 {
-package Local::tty;
+package # hide from PAUSE
+	Local::tty;
 our @ISA = ( 'PerlPowerTools::tty' );
 
 our( $Output, $Error, $Is_tty, $Exit );
@@ -30,7 +31,8 @@ sub exit     { $Exit = $_[1] }
 # A subclass that thinks it is on Windows, but otherwise acts like
 # Local::tty
 {
-package Local::tty::Windows;
+package # hide from PAUSE
+	Local::tty::Windows;
 our @ISA = ( 'PerlPowerTools::tty' );
 
 no warnings 'once';
@@ -130,19 +132,22 @@ subtest 'base class methods' => sub {
 # Stand-ins for the Win32 modules. A subtest makes one loadable by
 # putting it in %INC.
 {
-package Win32::Console;
+package # hide from PAUSE
+	Win32::Console;
 our $Mode;
 sub STD_INPUT_HANDLE { -10 }
 sub new  { bless {}, $_[0] }
 sub Mode { $Mode }
 
-package Win32API::File;
+package # hide from PAUSE
+	Win32API::File;
 our( $Handle, $Type );
 sub GetOsFHandle   { $Handle }
 sub GetFileType    { $Type }
 sub FILE_TYPE_CHAR { 2 }
 
-package Win32::API;
+package # hide from PAUSE
+	Win32::API;
 our( $New_fails, $Pipe );
 sub new  { $New_fails ? undef : bless {}, $_[0] }
 sub Call {

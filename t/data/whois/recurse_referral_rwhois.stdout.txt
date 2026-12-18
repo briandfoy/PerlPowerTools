@@ -1,0 +1,8 @@
+% fake server 0
+ReferralServer:  rwhois://127.0.0.1:%PORT1%
+status:  ACTIVE
+# 127.0.0.1
+
+% fake server 1
+domain:  n 192.0.2.1
+registrar: Example Registrar

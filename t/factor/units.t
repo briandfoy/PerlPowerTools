@@ -17,7 +17,8 @@ subtest setup => sub {
 # and $Error, and doesn't exit. It opens each handle the first time
 # factor asks for it, so a run gets new ones when it localizes them.
 {
-package Local::factor;
+package # hide from PAUSE
+	Local::factor;
 our @ISA = ( 'PerlPowerTools::factor' );
 
 our( $Input, $Output, $Error ) = ( '', '', '' );

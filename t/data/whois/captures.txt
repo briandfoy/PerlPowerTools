@@ -1,0 +1,40 @@
+ac.uk.whois-servers.net           ox_ac_uk.server0             ox.ac.uk
+com.whois-servers.net             com_whois_servers.server0    domain perl.com
+rwhois.he.net                     arin_rwhois.server1          216.218.186.2
+whois.abuse.net                   abuse_net_perl_org.server0   perl.org
+whois.afrinic.net                 afrinic_own_address.server0  196.216.2.21
+whois.afrinic.net                 afrinic_elsewhere.server0    8.8.8.8
+whois.apnic.net                   apnic_own_address.server0    207.148.30.186
+whois.arin.net                    arin_to_ripe.server0         + 193.0.6.135
+whois.arin.net                    arin_own_address.server0     + 199.71.0.46
+whois.arin.net                    arin_rwhois.server0          + 216.218.186.2
+whois.arin.net                    iana_to_arin.server1         + 8.8.8.8
+whois.cloudflare.com              enhydraservices_com.server2  enhydraservices.com
+whois.cloudflare.com              perlpowertools_com.server2   perlpowertools.com
+whois.cloudflare.com              theperlreview_com.server2    theperlreview.com
+whois.denic.de                    denic_de.server1             -T dn,ace denic.de
+whois.iana.org                    iana_to_arin.server0         8.8.8.8
+whois.iana.org                    denic_de.server0             denic.de
+whois.iana.org                    dk_hostmaster_dk.server0     dk-hostmaster.dk
+whois.iana.org                    enhydraservices_com.server0  enhydraservices.com
+whois.iana.org                    nominet_uk.server0           nominet.uk
+whois.iana.org                    perl_org.server0             perl.org
+whois.iana.org                    perlpowertools_com.server0   perlpowertools.com
+whois.iana.org                    theperlreview_com.server0    theperlreview.com
+whois.internic.net                internic_perl_com.server0    perl.com
+whois.krnic.net                   krnic_kisa.server0           kisa.or.kr
+whois.lacnic.net                  lacnic_own_address.server0   190.112.52.16
+whois.lacnic.net                  lacnic_brazil.server0        200.160.2.3
+whois.lacnic.net                  lacnic_for_arin.server0      8.8.8.8
+whois.nic.gov                     nic_gov_gsa.server0          gsa.gov
+whois.nic.uk                      nominet_direct.server0       nominet.uk
+whois.publicinterestregistry.org  perl_org.server1             perl.org
+whois.punktum.dk                  dk_hostmaster_dk.server1     dk-hostmaster.dk
+whois.ra.net                      radb_as15169.server0         AS15169
+whois.ripe.net                    ripe_own_address.server0     193.0.6.135
+whois.ripe.net                    ripe_to_arin.server0         8.8.8.8
+whois.squarespace.domains         perl_org.server2             perl.org
+whois.verisign-grs.com            enhydraservices_com.server1  domain enhydraservices.com
+whois.verisign-grs.com            nonexistent_com.server0      domain no-such-domain-q7x2v9k4.com
+whois.verisign-grs.com            perlpowertools_com.server1   domain perlpowertools.com
+whois.verisign-grs.com            theperlreview_com.server1    domain theperlreview.com

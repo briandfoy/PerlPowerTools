@@ -21,7 +21,8 @@ my $class = 'PerlPowerTools::xargs';
 my $dir = tempdir( CLEANUP => 1 );
 
 {
-package Local::Xargs;
+package # hide from PAUSE
+	Local::Xargs;
 our @ISA = ( 'PerlPowerTools::xargs' );
 
 sub input_fh  { $_[0]{test_in}  }
@@ -33,7 +34,8 @@ sub null_path { exists $_[0]{test_null} ? $_[0]{test_null} : $_[0]->SUPER::null_
 }
 
 {
-package Local::Recorder;
+package # hide from PAUSE
+	Local::Recorder;
 our @ISA = ( 'Local::Xargs' );
 
 # Remember each command instead of running it
@@ -45,19 +47,22 @@ sub run_command {
 }
 
 {
-package Local::Dies;
+package # hide from PAUSE
+	Local::Dies;
 our @ISA = ( 'Local::Xargs' );
 sub _run { die "boom\n" }
 }
 
 {
-package Local::DiesObject;
+package # hide from PAUSE
+	Local::DiesObject;
 our @ISA = ( 'Local::Xargs' );
 sub _run { die bless {}, 'Local::NotExit' }
 }
 
 {
-package Local::NoStatus;
+package # hide from PAUSE
+	Local::NoStatus;
 our @ISA = ( 'Local::Xargs' );
 sub _run { return }
 }

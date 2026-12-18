@@ -1,0 +1,8 @@
+% fake server 0
+whois: 127.0.0.1
+status:  ACTIVE
+# 127.0.0.1
+
+% fake server 0
+whois: 127.0.0.1
+status:  ACTIVE
