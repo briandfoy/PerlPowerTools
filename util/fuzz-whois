@@ -1,0 +1,613 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+=encoding utf8
+
+=head1 NAME
+
+fuzz-whois - find where bin/whois and /usr/bin/whois don't match
+
+=head1 SYNOPSIS
+
+	% util/fuzz-whois --plan              # the requests and the cases, then exit
+	% util/fuzz-whois                     # run the cases
+	% util/fuzz-whois --report            # what the runs so far found, then exit
+	% util/fuzz-whois --seed 2            # use other random names
+
+=head1 DESCRIPTION
+
+This gives the same command lines to both programs and compares their
+output, error output, exit code, and signal. The same seed always
+makes the same cases.
+
+These are requests to real whois servers, so no server gets more than
+one a minute, but this asks different servers at the same time. Names
+for the same computer count as one server.
+
+F</usr/bin/whois> follows referrals on its own, so this can't slow it
+down between servers. Instead, a program waits to start until every
+server it should ask has been left alone for a minute, and no other
+program asks them until a minute after it ends. The report lists any
+server that got requests closer together than that because a program
+went somewhere unexpected.
+
+A case that doesn't match is run once more. If a server says this has
+asked too much, this stops using it.
+
+The results are in F<scratch/whois_fuzz/SEED>, which git ignores. The
+servers that repeat the client's address have it replaced with
+CLIENT. To stop, use control-C. To continue, run the same command
+again.
+
+=cut
+
+use Cwd            qw(abs_path);
+use Fcntl          qw(:flock);
+use File::Basename qw(dirname);
+use File::Copy     qw(copy);
+use File::Path     qw(make_path);
+use File::Temp     qw(tempfile);
+use Getopt::Long   qw(GetOptions);
+use List::Util     qw(max shuffle sum);
+use POSIX          qw(WNOHANG strftime);
+use Socket         qw(:addrinfo SOCK_STREAM);
+
+use constant WAIT    => 60;     # seconds between requests to a server
+use constant TIMEOUT => 300;    # seconds before giving up on a program
+use constant MOST    => 20;     # programs to run at the same time
+use constant THEIRS  => '/usr/bin/whois';
+
+my $LIMITED = qr/
+	limit \s exceeded | too \s many \s (?: queries | requests | connections ) |
+	quota \s exceeded | access \s denied | access \s control \s limit |
+	%ERROR:20[0-9]
+	/xi;
+
+my $ADDRESS = qr/(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}/i;
+
+my %options = ( seed => 1 );
+GetOptions( \%options, qw(plan report seed=i) ) or exit 2;
+
+chdir dirname( dirname( abs_path(__FILE__) ) ) or die "Could not change directory: $!\n";
+my $root = 'scratch/whois_fuzz';
+my $dir  = "$root/$options{seed}";
+
+srand $options{seed};
+my @cases = cases();
+my %mine  = map { $_ => 1 } local_addresses();
+
+if( $options{plan} )      { print plan() }
+elsif( $options{report} ) { print report() }
+else                      { run_cases() }
+
+# Make the cases. Each one has a description, the command line, the
+# servers it should ask in order, and maybe environment variables.
+sub cases {
+	my $made_up = sub { join '', 'q', map { ('a' .. 'z')[ rand 26 ] } 1 .. 14 };
+	my $mixed   = sub { join '', map { rand() < 0.5 ? uc : lc } split //, $_[0] };
+	my $digits  = sub { 1000 + int rand 9000 };
+
+	my $iana     = 'whois.iana.org';
+	my $arin     = 'whois.arin.net';
+	my $ripe     = 'whois.ripe.net';
+	my $apnic    = 'whois.apnic.net';
+	my $afrinic  = 'whois.afrinic.net';
+	my $lacnic   = 'whois.lacnic.net';
+	my $verisign = 'whois.verisign-grs.com';
+	my $cf       = 'whois.cloudflare.com';
+	my $pir      = 'whois.publicinterestregistry.org';
+	my $denic    = 'whois.denic.de';
+	my $punktum  = 'whois.punktum.dk';
+	my $internic = 'whois.internic.net';
+	my $tail     = 'whois-servers.net';
+
+	my @punctuation = grep { ! m/[A-Za-z0-9 ]/ } map { chr } 33 .. 126;
+	my $odd = join '', 'x', map { $punctuation[ rand @punctuation ] } 1 .. 12;
+
+	my @rows = (
+		# no options
+		( map { [ 'registered .com', [ $_ ], [ $iana, $verisign, $cf ] ] }
+			'theperlreview.com', $mixed->('enhydraservices.com'),
+			'perlpowertools.com', 'cloudflare.com' ),
+		( map { [ 'made-up name', [ $made_up->() . $_ ], [ $iana, $verisign ] ] }
+			qw(.com .com .com .net .net .COM) ),
+		[ 'registered .org', [ 'perl.org' ], [ $iana, $pir, 'whois.squarespace.domains' ] ],
+		( map { [ 'made-up name', [ $made_up->() . $_ ], [ $iana, $pir ] ] } qw(.org .Org) ),
+		[ 'registered .de', [ 'denic.de' ], [ $iana, $denic ] ],
+		[ 'made-up name', [ $made_up->() . '.de' ], [ $iana, $denic ] ],
+		[ 'name that is not ASCII', [ "m\xc3\xbcller-" . $made_up->() . '.de' ], [ $iana, $denic ] ],
+		[ 'registered .dk', [ 'dk-hostmaster.dk' ], [ $iana, $punktum ] ],
+		[ 'made-up name', [ $made_up->() . '.dk' ], [ $iana, $punktum ] ],
+		[ 'registered .uk', [ 'nominet.uk' ], [ $iana ] ],
+		[ 'made-up name', [ $made_up->() . '.co.uk' ], [ $iana ] ],
+		( map { [ '.ac.uk or .gov.uk', [ $_ ], [ "ac.uk.$tail" ] ] }
+			$mixed->('ox.ac.uk'), $made_up->() . '.ac.uk', $made_up->() . '.gov.uk' ),
+		( map { [ 'address or AS number', [ $_ ], [ $iana, $arin ] ] }
+			'8.8.8.8', 'AS15169', '2001:4860:4860::8888', join '.', 17, map { int rand 256 } 1 .. 3 ),
+		( map { [ 'address or AS number', [ $_ ], [ $iana, $ripe ] ] } qw(193.0.6.139 as3333) ),
+		[ 'address', [ '1.1.1.1' ],     [ $iana, $apnic ] ],
+		[ 'address', [ '196.216.2.1' ], [ $iana, $afrinic ] ],
+		[ 'address', [ '200.160.2.3' ], [ $iana, $lacnic ] ],
+		( map { [ 'odd name', [ '--', $_ ], [ $iana ] ] }
+			'-', '', $odd, '  two  words ', "\xc3\xbcn\xc3\xafc\xc3\xb6d\xc3\xa9",
+			$made_up->() x 7, 'arpa.', '-ARIN' ),
+		( map { [ 'ARIN handle', [ $_ ], [ $arin ] ] } $mixed->('ABUSE5250-ARIN'), 'ZZZ' . $digits->() . '-ARIN' ),
+		( map { [ 'RIPE handle', [ $_ ], [ $ripe ] ] } $mixed->('OPS4-RIPE'), 'ZZZ' . $digits->() . '-RIPE' ),
+		[ 'NORID handle',  [ 'ZZZ' . $digits->() . '-NORID' ], [ "no.$tail" ] ],
+		[ 'nic.at handle', [ 'ZZZ' . $digits->() . '-nicat' ], [ "at.$tail" ] ],
+
+		# an option for the server
+		( map { [ 'ARIN', $_, [ $arin ] ] }
+			[qw(-a 8.8.8.8)], [qw(-a as15169)], [ '-a', 'n 8.8.8.8' ], [qw(-Sa 8.8.8.8)],
+			[qw(-aQ NET-8-8-8-0-2)], [qw(-a GOGL)], [ '-a', $made_up->() ], [qw(-a AS15169x)] ),
+		( map { [ 'APNIC', $_, [ $apnic ] ] }
+			[qw(-A 1.1.1.1)], [qw(-A AS4608)], [qw(-AS 1.1.1.1)], [ '-A', $made_up->() ] ),
+		( map { [ 'abuse.net', $_, [ 'whois.abuse.net' ] ] }
+			[qw(-b perl.org)], [ '-b', $made_up->() . '.com' ], [qw(-Sb perl.org)] ),
+		( map { [ 'AfriNIC', $_, [ $afrinic ] ] }
+			[qw(-f 196.216.2.1)], [qw(-f 8.8.8.8)], [qw(-f AS33764)], [qw(-Sf 196.216.2.1)] ),
+		( map { [ '.gov', $_, [ 'whois.nic.gov' ] ] }
+			[qw(-g gsa.gov)], [ '-g', $made_up->() . '.gov' ], [qw(-S -g gsa.gov)] ),
+		( map { [ 'InterNIC', $_, [ $internic ] ] }
+			[qw(-i perl.com)], [ '-i', 'domain perl.com' ], [ '-i', $made_up->() . '.com' ], [qw(-iS perl.com)] ),
+		( map { [ 'IANA', $_, [ $iana ] ] } [qw(-I com)], [qw(-SI example)] ),
+		[ 'WHOIS_SERVER', [ '8.8.8.8' ], [ $iana ], { WHOIS_SERVER => $iana, RA_SERVER => $arin } ],
+		( map { [ 'KRNIC', $_, [ 'whois.krnic.net' ] ] }
+			[qw(-k kisa.or.kr)], [ '-k', $made_up->() . '.kr' ], [qw(-kS kisa.or.kr)] ),
+		( map { [ 'LACNIC', $_, [ $lacnic ] ] }
+			[qw(-l 200.160.2.3)], [qw(-l 8.8.8.8)], [qw(-l AS28000)], [qw(-Sl 190.112.52.16)] ),
+		( map { [ 'RADB', $_, [ 'whois.ra.net' ] ] }
+			[qw(-m AS15169)], [qw(-m 8.8.8.0/24)], [qw(-m !gAS3333)] ),
+		[ 'RA_SERVER', [ 'AS3333' ], [ 'whois.ra.net' ], { RA_SERVER => 'whois.ra.net' } ],
+		[ 'PeeringDB', [qw(-P AS15169)], [ 'whois.peeringdb.com' ] ],
+		( map { [ 'RIPE', $_, [ $ripe ] ] }
+			[qw(-r 193.0.6.139)], [ '-r', '--', '-t domain' ], [qw(-r help)], [qw(-Sr AS3333)], [ '-r', $made_up->() ] ),
+
+		# -c and -h
+		( map { [ '-c', $_, [ "de.$tail" ] ] }
+			[qw(-c de denic.de)], [qw(-S -c de denic.de)], [ '-cde', $made_up->() . '.de' ] ),
+		( map { [ '-c', $_, [ "dk.$tail" ] ] } [qw(-c dk dk-hostmaster.dk)], [ '-Sc', 'dk', 'dk-hostmaster.dk' ] ),
+		( map { [ '-c', $_, [ "com.$tail" ] ] }
+			[qw(-c com perl.com)], [ '-c', 'com', 'domain perl.com' ], [qw(-Sc com perl.com)] ),
+		[ '-h', [ '-h', $mixed->($denic), 'denic.de' ], [ $denic ] ],
+		[ '-h', [ qw(-h whois.dk-hostmaster.dk dk-hostmaster.dk) ], [ 'whois.dk-hostmaster.dk' ] ],
+		[ '-h', [ '-h' . $mixed->($verisign), 'perl.net' ], [ $verisign ] ],
+		[ '-h wins over -a', [ '-ah', $verisign, $made_up->() . '.com' ], [ $verisign ] ],
+
+		# referrals from a server that was picked
+		( map { [ '-R', $_, [ $iana, $arin ] ] } [qw(-RI 8.8.4.4)], [qw(-QRI AS15169)] ),
+		[ '-R', [qw(-Ra 216.218.186.2)],      [ $arin, 'rwhois.he.net' ] ],
+		[ '-R', [qw(-R -r 8.8.8.8)],          [ $ripe, $arin ] ],
+		[ '-R', [qw(-R -f 8.8.8.8)],          [ $afrinic, $arin ] ],
+		[ '-R', [qw(-iR perlpowertools.com)], [ $internic, $cf ] ],
+		);
+
+	# the port is the same one however it's written
+	foreach my $row ( grep { rand() < 0.3 } @rows ) {
+		unshift @{ $row->[1] }, '-p', (qw(43 whois nicname))[ rand 3 ];
+		}
+	@rows = shuffle @rows;
+
+	# none of these makes a request
+	my @illegal = grep { ! m/[aAbcfghiIklmpPQrRS]/ } 'a' .. 'z', 'A' .. 'Z', 0 .. 9;
+	my $illegal = sub { $illegal[ rand @illegal ] };
+	unshift @rows, map { [ 'bad command line', $_, [] ] }
+		[], [ '--' ], [ '-a' ], [qw(-c de)], [ '-h' ], [ '-c' ], [ '-p' ], [ '--help' ], [ '--version' ],
+		( map { [ '-' . $illegal->(), 'perl.com' ] } 1 .. 4 ),
+		( map { [ '-Q' . $illegal->() . 'a', 'perl.com' ] } 1 .. 2 ),
+		[ '-a', '-' . $illegal->() . 'perl.com' ],
+		[qw(-h localhost -p no-such-service perl.com)],
+		[qw(-h localhost -p 1 perl.com)],
+		[ '-h', 'x' x 64 . '.example.com', 'perl.com' ];
+
+	my $id = 0;
+	return map {
+		my( $what, $args, $servers, $env ) = @$_;
+		{
+			id      => sprintf( '%03d', ++$id ),
+			what    => $what,
+			args    => $args,
+			servers => $servers,
+			env     => $env || {},
+			}
+		} @rows;
+	}
+
+# The number of requests each server should get
+sub plan {
+	my %count;
+	my @live = grep { @{ $_->{servers} } } @cases;
+	foreach my $case ( @live ) {
+		$count{$_} += 2 foreach @{ $case->{servers} };
+		}
+
+	my $text = sprintf "%-34s %8s %8s\n", 'server', 'requests', 'maximum';
+	$text .= sprintf "%-34s %8d %8d\n", $_, $count{$_}, 2 * $count{$_}
+		foreach sort { $count{$b} <=> $count{$a} or $a cmp $b } keys %count;
+	$text .= sprintf "%-34s %8d %8d\n", 'total', sum( values %count ), 2 * sum( values %count );
+	$text .= sprintf "%d cases and %d bad command lines, about %.1f hours\n",
+		scalar @live, @cases - @live, max( values %count ) * ( WAIT + 3 ) / 3600;
+	return $text . join '', "\n", map { "$_->{id} " . command_line($_) . "\n" } @cases;
+	}
+
+# Run everything that isn't waiting for a server at the same time. Each
+# case is ours and then theirs, and once more if they don't match.
+sub run_cases {
+	make_path($dir);
+
+	# Only one copy of this can run, whatever the seed
+	open my $lock, '>>', "$root/lock" or die "Could not open $root/lock: $!\n";
+	flock $lock, LOCK_EX | LOCK_NB or die "fuzz-whois is already running\n";
+
+	# Changes to bin/whois while this runs don't matter
+	my $ours = "$dir/whois";
+	copy( 'bin/whois', $ours ) or die "Could not copy bin/whois: $!\n" unless -e $ours;
+	my %command = ( ours => [ $^X, $ours ], theirs => [ THEIRS ] );
+
+	my $group = same_servers( map { @{ $_->{servers} } } @cases );
+	my $name  = sub { my $server = lc $_[0]; defined $group->{$server} ? $group->{$server} : $server };
+
+	# the times that the servers can be asked again
+	my %free;
+	my $asked = sub {
+		my( @servers ) = @_;
+		$free{ $name->($_) } = time + WAIT + 1 foreach @servers;
+		save_times( \%free );
+		};
+	my %saved = load_times();
+	foreach my $server ( keys %saved ) {
+		my $time = $saved{$server} > time + WAIT + 1 ? time + WAIT + 1 : $saved{$server};
+		my $key  = $name->($server);
+		$free{$key} = $time unless defined $free{$key} and $free{$key} > $time;
+		}
+
+	# the cases with the busiest servers go first
+	my %load;
+	foreach my $case ( @cases ) { $load{ $name->($_) }++ foreach @{ $case->{servers} } }
+
+	my( @waiting, %running, %busy, %limited, $stop );
+	my $wait_for = sub {
+		my( $case ) = @_;
+		my( $round, $program ) = next_run($case) or return;
+
+		# the planned servers, and the ones that ours really asked
+		my %servers = map { $name->($_) => 1 } @{ $case->{servers} },
+			map { asked( $case, $_ ) } grep { defined } map { load( $case, $_, 'ours' ) } 1, 2;
+		push @waiting, {
+			case    => $case,
+			round   => $round,
+			program => $program,
+			servers => [ keys %servers ],
+			load    => max( 0, map { $load{$_} || 0 } keys %servers ),
+			};
+		@waiting = sort { $b->{load} <=> $a->{load} or $a->{case}{id} cmp $b->{case}{id} } @waiting;
+		};
+	$wait_for->($_) foreach @cases;
+
+	local $SIG{INT} = local $SIG{TERM} = sub { $stop = 1 };
+	$| = 1;
+
+	while( ! $stop and ( @waiting or %running ) ) {
+		# finish the programs that ended
+		foreach my $job ( values %running ) {
+			my $result = finish_program($job) or next;
+			delete $running{ $job->{pid} };
+			save( $job->{case}, $job->{round}, $job->{program}, $result );
+
+			my @servers = asked( $job->{case}, $result );
+			delete @busy{ @{ $job->{servers} } };
+			$asked->( @{ $job->{servers} }, @servers );
+			$limited{ $name->( $servers[-1] ) }++
+				if @servers and "$result->{stdout}$result->{stderr}" =~ $LIMITED;
+			show_result( @$job{qw(case round)} ) if $job->{program} eq 'theirs';
+			$wait_for->( $job->{case} );
+			}
+
+		# start the ones whose servers are all free
+		my @still_waiting;
+		foreach my $job ( splice @waiting ) {
+			my @servers = @{ $job->{servers} };
+			if( my( $server ) = grep { $limited{$_} } @servers ) {
+				print "$job->{case}{id} skipped: $server has had enough\n";
+				next;
+				}
+
+			if( keys %running >= MOST or grep { $busy{$_} or ( $free{$_} || 0 ) > time } @servers ) {
+				push @still_waiting, $job;
+				next;
+				}
+
+			@busy{@servers} = (1) x @servers;
+			$asked->(@servers);
+			start_program( $job, @{ $command{ $job->{program} } } );
+			$running{ $job->{pid} } = $job;
+			}
+		@waiting = @still_waiting;
+
+		select undef, undef, undef, 0.1;
+		}
+
+	if( %running ) {
+		kill KILL => keys %running;
+		foreach my $job ( values %running ) {
+			waitpid $job->{pid}, 0;
+			unlink @$job{qw(out err)};
+			}
+		}
+	die "Stopped. Run this again to continue.\n" if $stop;
+
+	open my $fh, '>:raw', "$dir/report.txt" or die "Could not write $dir/report.txt: $!\n";
+	print {$fh} report();
+	close $fh;
+	print "The report is in $dir/report.txt\n";
+	}
+
+# The next (ROUND, PROGRAM) to run for this case, or nothing if it's
+# done. Ours goes first, so theirs doesn't follow it in a circle.
+sub next_run {
+	my( $case ) = @_;
+	foreach my $round ( 1, 2 ) {
+		return( $round, 'ours' ) unless load( $case, $round, 'ours' );
+		return if circles( $case, $round );
+		return( $round, 'theirs' ) unless load( $case, $round, 'theirs' );
+		return unless differences( $case, $round );
+		}
+	return;
+	}
+
+sub show_result {
+	my( $case, $round ) = @_;
+	printf "%s %s.%d %-9s %s\n", strftime( '%H:%M:%S', localtime ), $case->{id}, $round,
+		( differences( $case, $round ) ? 'DIFFERENT' : 'same' ), command_line($case);
+	}
+
+# Some servers have several names. Give the names that share an address
+# or a canonical name the same value.
+sub same_servers {
+	my( %group, %seen );
+	foreach my $server ( sort map { lc } @_ ) {
+		next if $group{$server};
+		$group{$server} = $server;
+
+		my( $error, @results ) = getaddrinfo( $server, 'whois', { socktype => SOCK_STREAM, flags => AI_CANONNAME } );
+		next if $error;
+		my @marks = map { ( getnameinfo( $_->{addr}, NI_NUMERICHOST ) )[1], $_->{canonname} || () } @results;
+
+		my %same = map { $_ => 1 } $server, map { $seen{$_} ? $group{ $seen{$_} } : () } map { lc } @marks;
+		my( $first ) = sort keys %same;
+		foreach my $other ( keys %group ) {
+			$group{$other} = $first if $same{ $group{$other} };
+			}
+		$seen{ lc $_ } ||= $server foreach @marks;
+		}
+	return \%group;
+	}
+
+# The times that the servers can be asked again, for the next time this
+# runs
+sub save_times {
+	my( $times ) = @_;
+	open my $fh, '>', "$root/times.new" or die "Could not write $root/times.new: $!\n";
+	printf {$fh} "%s %d\n", $_, $times->{$_} foreach sort keys %$times;
+	close $fh or die "Could not write $root/times.new: $!\n";
+	rename "$root/times.new", "$root/times" or die "Could not write $root/times: $!\n";
+	}
+
+sub load_times {
+	my $text = slurp("$root/times");
+	return defined $text ? map { split / /, $_, 2 } split /\n/, $text : ();
+	}
+
+# Start COMMAND for the job's case. The output doesn't go to the
+# results directory because it has the client's address.
+sub start_program {
+	my( $job, @command ) = @_;
+	my $case = $job->{case};
+	my( $out, $out_file ) = tempfile( UNLINK => 1 );
+	my( $err, $err_file ) = tempfile( UNLINK => 1 );
+
+	my $started = time;
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	unless( $pid ) {
+		$SIG{INT} = $SIG{TERM} = 'DEFAULT';
+		delete @ENV{qw(WHOIS_SERVER RA_SERVER)};
+		%ENV = ( %ENV, %{ $case->{env} } );
+		open STDIN,  '<', '/dev/null' or POSIX::_exit(126);
+		open STDOUT, '>&', $out       or POSIX::_exit(126);
+		open STDERR, '>&', $err       or POSIX::_exit(126);
+		no warnings 'exec';
+		exec { $command[0] } @command, @{ $case->{args} } or POSIX::_exit(127);
+		}
+
+	@$job{qw(pid started out err)} = ( $pid, $started, $out_file, $err_file );
+	}
+
+# What happened, or nothing if the program is still running
+sub finish_program {
+	my( $job ) = @_;
+	if( waitpid( $job->{pid}, WNOHANG ) != $job->{pid} ) {
+		if( time - $job->{started} > TIMEOUT ) {
+			$job->{gave_up} = 1;
+			kill KILL => $job->{pid};
+			}
+		return;
+		}
+
+	my %result = (
+		exit    => $? >> 8,
+		signal  => $? & 127,
+		gave_up => $job->{gave_up} || 0,
+		started => $job->{started},
+		ended   => time,
+		stdout  => hide_client( slurp( $job->{out} ) ),
+		stderr  => hide_client( slurp( $job->{err} ) ),
+		);
+	unlink @$job{qw(out err)};
+	return \%result;
+	}
+
+sub slurp {
+	my( $file ) = @_;
+	open my $fh, '<:raw', $file or return;
+	local $/;
+	my $text = <$fh>;
+	return defined $text ? $text : '';
+	}
+
+# The status file is last, so a result that has one is complete
+sub save {
+	my( $case, $round, $name, $result ) = @_;
+	my $status = join '', map { "$_ $result->{$_}\n" } qw(exit signal gave_up started ended);
+	foreach my $pair ( [ stdout => $result->{stdout} ], [ stderr => $result->{stderr} ], [ status => $status ] ) {
+		my $file = "$dir/$case->{id}.$round.$name.$pair->[0]";
+		open my $fh, '>:raw', $file or die "Could not write $file: $!\n";
+		print {$fh} $pair->[1];
+		close $fh or die "Could not write $file: $!\n";
+		}
+	}
+
+sub load {
+	my( $case, $round, $name ) = @_;
+	my $base = "$dir/$case->{id}.$round.$name";
+	my $status = slurp("$base.status");
+	return unless defined $status;
+	return {
+		( map { split / /, $_, 2 } split /\n/, $status ),
+		stdout => slurp("$base.stdout"),
+		stderr => slurp("$base.stderr"),
+		};
+	}
+
+# The addresses of this computer
+sub local_addresses {
+	open my $fh, '-|', '/sbin/ifconfig' or return;
+	my @addresses = map { m/\A\s+inet6?\s+([0-9a-f.:]+)/ ? $1 : () } <$fh>;
+	return grep { ! m/\A(?:127\.|::1\z|fe80:)/ } @addresses;
+	}
+
+# Some servers tell you your own address, and the results shouldn't
+sub hide_client {
+	my( $text ) = @_;
+	$mine{$1}++ while $text =~ m/^(?:# Hello |% IP Client: |% \S+ - )($ADDRESS)/gmi;
+	$mine{$1}++ while $text =~ m/\byour\b[^\r\n]{0,40}?($ADDRESS)/gi;
+	foreach my $address ( sort { length $b <=> length $a } keys %mine ) {
+		$text =~ s/(?<![\w.:])\Q$address\E(?![\w:]|\.[0-9])/CLIENT/gi;
+		}
+	return $text;
+	}
+
+# Take out what changes from one request to the next: the time of the
+# answer and the particular computer that answered
+sub normalize {
+	my( $text ) = @_;
+	$text =~ s/^(\W*Last update of whois database:)[^\r\n]*/$1 TIME/gmi;
+	$text =~ s/^([#%][^\r\n]*?)[0-9]{2}:[0-9]{2}:[0-9]{2}[^\s]*/$1TIME/gm;
+	$text =~ s/^(% This query was served by [^\r\n]*? version )\S+ \([^)\r\n]*\)/$1VERSION (NAME)/gm;
+	return $text;
+	}
+
+# The servers that a program asked, from the "# HOST" lines it prints
+# before each one after the first
+sub asked {
+	my( $case, $result ) = @_;
+	return unless @{ $case->{servers} };
+	return( $case->{servers}[0], $result->{stdout} =~ m{^# ([A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)+)\n\n}gm );
+	}
+
+sub circles {
+	my( $case, $round ) = @_;
+	my %seen;
+	return scalar grep { $seen{ lc $_ }++ } asked( $case, load( $case, $round, 'ours' ) );
+	}
+
+# The names of the parts that don't match
+sub differences {
+	my( $case, $round ) = @_;
+	my( $ours, $theirs ) = map { load( $case, $round, $_ ) } qw(ours theirs);
+	return unless $ours and $theirs;
+	return grep { normalize( $ours->{$_} ) ne normalize( $theirs->{$_} ) } qw(signal exit stdout stderr);
+	}
+
+sub command_line {
+	my( $case ) = @_;
+	my $quote = sub {
+		my( $string ) = @_;
+		$string =~ s/([^\x20-\x7e])/sprintf '\\x%02x', ord $1/ge;
+		return $string =~ m/\A[A-Za-z0-9_.:\/\-]+\z/ ? $string : "'$string'";
+		};
+	return join ' ', ( map { "$_=$case->{env}{$_}" } sort keys %{ $case->{env} } ),
+		'whois', map { $quote->($_) } @{ $case->{args} };
+	}
+
+# The lines of the unified diff from theirs to ours
+sub diff {
+	my( $theirs, $ours ) = @_;
+	my @files = map {
+		my( $fh, $file ) = tempfile( UNLINK => 1 );
+		binmode $fh;
+		( my $text = normalize($_) ) =~ s/\r/\\r/g;
+		print {$fh} $text;
+		close $fh;
+		$file;
+		} $theirs, $ours;
+	open my $fh, '-|', '/usr/bin/diff', '-a', '-U', 2, @files or die "Could not run diff: $!\n";
+	my @lines = <$fh>;
+	close $fh;
+	unlink @files;
+	return @lines[ 2 .. $#lines ];
+	}
+
+sub report {
+	my( %asked, %tally, %times, $details );
+
+	foreach my $case ( @cases ) {
+		my @rounds = grep { load( $case, $_, 'ours' ) and load( $case, $_, 'theirs' ) } 1, 2;
+		foreach my $round ( 1, 2 ) {
+			foreach my $result ( grep { defined } map { load( $case, $round, $_ ) } qw(ours theirs) ) {
+				$asked{$_}++ foreach asked( $case, $result );
+				push @{ $times{ lc $_ } }, [ @$result{qw(started ended)} ] foreach asked( $case, $result );
+				}
+			}
+
+		$tally{'not run yet'}++, next unless @rounds;
+		my @different = grep { differences( $case, $_ ) } @rounds;
+		my $verdict = ! @different ? 'same' : @different == @rounds ? 'different' : 'different once, then the same';
+		$tally{$verdict}++;
+		next unless @different;
+
+		my $round = $different[-1];
+		my( $ours, $theirs ) = map { load( $case, $round, $_ ) } qw(ours theirs);
+		$details .= "\n=== $case->{id} $case->{what}: " . command_line($case) . "\n";
+		$details .= "$verdict in " . @rounds . " round(s): " . join( ', ', differences( $case, $round ) ) . "\n";
+		foreach my $pair ( [ ours => $ours ], [ theirs => $theirs ] ) {
+			my( $name, $result ) = @$pair;
+			$details .= sprintf "%-6s exit %d, signal %d%s, %d s, %d bytes, asked %s\n", $name,
+				@$result{qw(exit signal)}, ( $result->{gave_up} ? ' (gave up)' : '' ), $result->{ended} - $result->{started},
+				length $result->{stdout}, join( ' ', asked( $case, $result ) ) || 'nothing';
+			}
+		foreach my $part ( grep { m/\Astd/ } differences( $case, $round ) ) {
+			my @lines = diff( $theirs->{$part}, $ours->{$part} );
+			my $more  = @lines - 30;
+			$details .= "$part (- theirs, + ours)\n" . join '', map { "\t$_" } @lines[ 0 .. ( $more > 0 ? 29 : $#lines ) ];
+			$details .= "\t... $more more lines\n" if $more > 0;
+			}
+		}
+
+	my $text = join '', map { sprintf "%4d %s\n", $tally{$_}, $_ } sort keys %tally;
+	$text .= "\nRequests so far:\n" if %asked;
+	$text .= sprintf "%4d %s\n", $asked{$_}, $_
+		foreach sort { $asked{$b} <=> $asked{$a} or $a cmp $b } keys %asked;
+
+	my $group = same_servers( keys %times );
+	my %together;
+	push @{ $together{ $group->{$_} } }, @{ $times{$_} } foreach keys %times;
+	foreach my $server ( sort keys %together ) {
+		my @times = sort { $a->[0] <=> $b->[0] } @{ $together{$server} };
+		my $close = grep { $times[$_][0] < $times[ $_ - 1 ][1] + WAIT } 1 .. $#times;
+		$text .= "$server may have had $close request(s) less than a minute after another\n" if $close;
+		}
+
+	return $text . ( defined $details ? $details : '' );
+	}
