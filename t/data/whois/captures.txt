@@ -35,5 +35,6 @@ whois.ripe.net                    ripe_own_address.server0     193.0.6.135
 whois.ripe.net                    ripe_to_arin.server0         8.8.8.8
 whois.squarespace.domains         perl_org.server2             perl.org
 whois.verisign-grs.com            enhydraservices_com.server1  domain enhydraservices.com
+whois.verisign-grs.com            nonexistent_com.server0      domain no-such-domain-q7x2v9k4.com
 whois.verisign-grs.com            perlpowertools_com.server1   domain perlpowertools.com
 whois.verisign-grs.com            theperlreview_com.server1    domain theperlreview.com

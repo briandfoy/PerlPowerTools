@@ -79,4 +79,28 @@ subtest 'theperlreview.com' => sub {
 	$server->stop;
 	};
 
+subtest 'a domain that does not exist' => sub {
+	my $domain = 'no-such-domain-q7x2v9k4.com';
+	my $server = Local::whois_server->start( host => 'whois.verisign-grs.com' );
+	isa_ok $server, 'Local::whois_server';
+
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	if( $pid == 0 ) {
+		$server->accept;
+		exit;
+		}
+
+	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, "domain $domain" ] );
+
+	# the lookup worked, so this isn't an error
+	is   $result->{exit},   0,  'whois exits with success';
+	is   $result->{stderr}, '', 'whois reports no errors';
+	like $result->{stdout}, qr/\ANo match for domain "\Q$domain\E"/i, 'whois says there is no match';
+
+	kill 'KILL', $pid;
+	waitpid $pid, 0;
+	$server->stop;
+	};
+
 done_testing();
