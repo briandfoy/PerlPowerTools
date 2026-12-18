@@ -29,6 +29,9 @@ use constant EX_OSERR    => 71;
 use constant DEFAULT_PORT        => 'whois';
 use constant DEFAULT_PORT_NUMBER => 43;
 
+# Give up on a server that sends nothing for this many seconds
+use constant TIMEOUT => 10;
+
 # -c TLD picks TLD.whois-servers.net
 use constant QNICHOST_TAIL => '.whois-servers.net';
 
@@ -228,8 +231,8 @@ sub whois {
 
 	my( $next_host, $next_port );
 
-	local $/ = "\n";
-	while( defined( my $line = readline $fh ) ) {
+	my $buffer = '';
+	while( defined( my $line = $self->read_line( $fh, \$buffer ) ) ) {
 		last if ! $spam and $self->is_nominet_end($line);
 
 		if( $comment == 1 ) {
@@ -262,6 +265,30 @@ sub whois {
 	$self->whois( $query, $next_host, $next_port );
 
 	return;
+	}
+
+# Return the next line from FH, or nothing at the end. BUFFER holds
+# what the server sent after that line. A server that sends nothing
+# for TIMEOUT seconds is EX_OSERR with ETIMEDOUT, like a failed
+# connection. This waits with select, since alarm can't interrupt a
+# blocked read on Windows.
+sub read_line {
+	my( $self, $fh, $buffer ) = @_;
+
+	while( index( $$buffer, "\n" ) == -1 ) {
+		my $ready = '';
+		vec( $ready, fileno $fh, 1 ) = 1;
+		unless( select( $ready, undef, undef, TIMEOUT ) > 0 ) {
+			require POSIX;
+			die $self->_error( EX_OSERR, 'read(): ' . POSIX::strerror( POSIX::ETIMEDOUT() ) );
+			}
+		last unless sysread $fh, $$buffer, 4096, length $$buffer;
+		}
+
+	my $end    = index( $$buffer, "\n" );
+	my $length = $end == -1 ? length $$buffer : $end + 1;
+	return unless $length;
+	return substr( $$buffer, 0, $length, '' );
 	}
 
 # True if HOST's answer loses its comments: ARIN and RIPE, unless -S
@@ -730,7 +757,7 @@ The server to use when no option and no C<WHOIS_SERVER> picks one.
 
 =item * 70 - there's no default server for a name, such as the empty name
 
-=item * 71 - couldn't connect to the server
+=item * 71 - couldn't connect to the server, or it sent nothing for 10 seconds
 
 =back
 
