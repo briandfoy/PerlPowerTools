@@ -49,4 +49,34 @@ subtest 'timeout' => sub {
 	$server->stop;
 	};
 
+subtest 'theperlreview.com' => sub {
+	# the registrar's answer, as Cloudflare's server sent it
+	my $file = 't/data/whois/theperlreview_com.server2';
+	open my $fh, '<:raw', $file or die "Could not open $file: $!\n";
+	my $response = do { local $/; <$fh> };
+	close $fh;
+
+	my $server = Local::whois_server->start( response => $response );
+	isa_ok $server, 'Local::whois_server';
+
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	if( $pid == 0 ) {
+		$server->accept;
+		exit;
+		}
+
+	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, 'theperlreview.com' ] );
+
+	# whois stops after the "Last update" line and adds a newline
+	my( $expected ) = $response =~ m/\A(.*?^>>> Last update [^\n]*\n)/ms;
+	is $result->{exit},   0,             'whois exits with success';
+	is $result->{stderr}, '',            'whois reports no errors';
+	is $result->{stdout}, "$expected\n", 'whois prints the answer without the legal text';
+
+	kill 'KILL', $pid;
+	waitpid $pid, 0;
+	$server->stop;
+	};
+
 done_testing();
