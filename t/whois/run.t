@@ -1,7 +1,7 @@
 use strict;
 use warnings;
 
-use POSIX qw(ETIMEDOUT strerror);
+use POSIX qw(ECONNREFUSED ETIMEDOUT strerror);
 use Test::More;
 
 use lib qw(t/lib);
@@ -21,9 +21,8 @@ subtest 'connection refused' => sub {
 
 	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, 'example.com' ] );
 
-	# like FreeBSD, whois reports a refused connection as a timeout
 	is $result->{exit},   71, 'whois exits with EX_OSERR';
-	is $result->{stderr}, 'whois: connect(): ' . strerror(ETIMEDOUT) . "\n", 'whois reports a timeout';
+	is $result->{stderr}, 'whois: connect(): ' . strerror(ECONNREFUSED) . "\n", 'whois reports the refusal';
 
 	$server->stop;
 	};
@@ -100,7 +99,7 @@ subtest 'an error stops the rest of the names' => sub {
 	my $result = run_whois( { host => 'whois.cloudflare.com', clients => 1 },
 		'theperlreview.com', 'perlpowertools.com', 'enhydraservices.com' );
 	is $result->{exit},   71, 'whois exits with EX_OSERR';
-	is $result->{stderr}, 'whois: connect(): ' . strerror(ETIMEDOUT) . "\n",
+	is $result->{stderr}, 'whois: connect(): ' . strerror(ECONNREFUSED) . "\n",
 		'whois reports only the first error';
 	is_deeply [ domains_in( $result->{stdout} ) ], [ 'THEPERLREVIEW.COM' ],
 		'whois prints the answer from before the error';

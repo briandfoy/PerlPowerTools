@@ -269,9 +269,8 @@ sub whois {
 
 # Return the next line from FH, or nothing at the end. BUFFER holds
 # what the server sent after that line. A server that sends nothing
-# for TIMEOUT seconds is EX_OSERR with ETIMEDOUT, like a failed
-# connection. This waits with select, since alarm can't interrupt a
-# blocked read on Windows.
+# for TIMEOUT seconds is EX_OSERR with ETIMEDOUT. This waits with
+# select, since alarm can't interrupt a blocked read on Windows.
 sub read_line {
 	my( $self, $fh, $buffer ) = @_;
 
@@ -425,8 +424,9 @@ sub query_line {
 # Resolve HOST and PORT and connect to the first address that takes
 # the connection. This returns the socket and HOST's canonical name.
 # Like FreeBSD, a name that doesn't resolve is EX_NOHOST, with the
-# text of FreeBSD's gai_strerror, and a failed connection is always
-# EX_OSERR with ETIMEDOUT, even when it was refused.
+# text of FreeBSD's gai_strerror, and a failed connection is EX_OSERR.
+# FreeBSD always calls that a timeout, but this gives the real error,
+# from the last address it tried.
 sub open_connection {
 	my( $self, $host, $port ) = @_;
 
@@ -438,10 +438,7 @@ sub open_connection {
 		? $self->_connect_ip( $host, $number )
 		: $self->_connect_inet( $host, $number );
 
-	unless( $socket ) {
-		require POSIX;
-		die $self->_error( EX_OSERR, 'connect(): ' . POSIX::strerror( POSIX::ETIMEDOUT() ) );
-		}
+	die $self->_error( EX_OSERR, "connect(): $!" ) unless $socket;
 
 	binmode $socket;
 	return( $socket, $canonical );
