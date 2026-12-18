@@ -325,6 +325,10 @@ this program.
 
 brian d foy, C<< <briandfoy@pobox.com> >>
 
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
 =head1 SEE ALSO
 
 uname(1) uname(2) machine(1)

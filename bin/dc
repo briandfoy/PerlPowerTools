@@ -1258,3 +1258,7 @@ An option's argument can also follow it directly, as in C<-e2p>, or
 as the next argument, as in C<--expression 2p>. The options end at
 C<--> or the first I<file> argument.
 
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
+
