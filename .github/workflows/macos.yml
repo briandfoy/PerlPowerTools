@@ -1,5 +1,5 @@
 # brian's standard GitHub Actions macOS config for Perl 5 modules
-# version 20260831.001
+# version 20261216.001
 # https://github.com/briandfoy/github_workflows
 # https://github.com/features/actions
 # This file is licensed under the Artistic License 2.0
@@ -50,7 +50,6 @@ on:
             - '!**notest**'
             - '!**release**'
             - '!**windows**'
-            - '!**freebsd**'
         tags-ignore:
             # I tag release pushes but those should have already been tested
             - 'release-*'
@@ -77,7 +76,7 @@ jobs:
         environment: automated_testing
         runs-on: macOS-latest
         steps:
-            - uses: actions/checkout@v5
+            - uses: actions/checkout@v7
             - name: git corrections
               run: |
                 git config --global --add safe.directory "$(pwd)"
@@ -92,24 +91,26 @@ jobs:
               run: perl -V
 # reload the cache so we don't need to reinstall modules, This can save
 # several minutes. But, if this fails, don't kill the build. We'll have to
-# install
+# install. The key has the perl version so a new Homebrew perl doesn't
+# get XS modules compiled for an older one.
             - name: Load cache
               id: perl-modules-cache-restore
               continue-on-error: true
               uses: actions/cache/restore@v6
               with:
-                key: ${{ runner.os }}-perl-modules
-                path: |
-                  /opt/homebrew/Cellar/perl/*/lib
-                  /opt/homebrew/Cellar/perl/*/bin
+                  key: ${{ runner.os }}-${{ env.PERL_VERSION }}-perl-modules
+                  path: |
+                    /opt/homebrew/Cellar/perl/*/lib
+                    /opt/homebrew/Cellar/perl/*/bin
 # We cannot reuse cache keys, so we'll delete it and then save it again
 # There are various hacks for this, but GitHub has so far declined to
 # do what so many people want
             - name: Delete cache
               id: delete-cache
+              if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
               continue-on-error: true
               env:
-                GH_TOKEN: ${{ github.token }}
+                  GH_TOKEN: ${{ github.token }}
               run: |
                 gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" /repos/${{ github.repository }}/actions/caches \
                   | jq -r '.actions_caches[] | select(.key == "${{ steps.perl-modules-cache-restore.outputs.cache-primary-key }}") | .id' \
@@ -163,10 +164,9 @@ jobs:
                 perl Makefile.PL
                 make disttest
                 make clean
-# And, coverage reports, but only under 5.10 and later since modern
-# Devel::Cover instances don't work with 5.8
+# And, coverage reports. Homebrew always has the latest perl, so
+# there's no version to skip.
             - name: Run coverage tests
-              if: env.PERL_VERSION != 'v5.8'
               continue-on-error: true
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -177,11 +177,11 @@ jobs:
 # Now always save the Perl modules in case we updated some versions
             - name: Save cache
               id: perl-modules-cache-save
+              if: always() && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
               continue-on-error: true
               uses: actions/cache/save@v6
-              if: always()
               with:
-                key: ${{ steps.perl-modules-cache-restore.outputs.cache-primary-key }}
-                path: |
-                  /opt/homebrew/Cellar/perl/*/lib
-                  /opt/homebrew/Cellar/perl/*/bin
+                  key: ${{ steps.perl-modules-cache-restore.outputs.cache-primary-key }}
+                  path: |
+                    /opt/homebrew/Cellar/perl/*/lib
+                    /opt/homebrew/Cellar/perl/*/bin

@@ -1,5 +1,5 @@
 # brian's standard GitHub Actions release config for Perl 5 modules
-# version 20260105.001
+# version 20261216.001
 # https://github.com/briandfoy/github_workflows
 # https://github.com/features/actions
 # This file is licensed under the Artistic License 2.0
@@ -66,7 +66,7 @@ jobs:
         container:
             image: perl:${{ matrix.perl-version }}
         steps:
-            - uses: actions/checkout@v5
+            - uses: actions/checkout@v7
             - name: git corrections
               run: |
                 git config --global --add safe.directory `pwd`
@@ -89,7 +89,7 @@ jobs:
               run: |
                 curl -L https://cpanmin.us | perl - App::cpanminus
                 cpanm --notest IO::Socket::SSL HTTP::Tiny ExtUtils::MakeMaker Test::Manifest ${{ vars.EXTRA_CPANM_MODULES }} ${{ vars.UBUNTU_EXTRA_CPANM_MODULES }}
-                cpan -M http://www.cpan.org -T Test::Manifest ${{ vars.EXTRA_CPAN_MODULES }}
+                cpan -M https://www.cpan.org -T Test::Manifest ${{ vars.EXTRA_CPAN_MODULES }}
 # Install the dependencies, again not testing them. This installs the
 # module in the current directory, so we end up installing the module,
 # but that's not a big deal.
@@ -119,11 +119,11 @@ jobs:
 #  gh attestation verify DISTRO_FILE --owner GITHUB_ACCOUNT
             - name: Generate artifact attestation
               id: attestation
-              uses: actions/attest-build-provenance@v1
+              uses: actions/attest-build-provenance@v4
               with:
                   subject-path: ${{ env.ASSET_NAME }}
             - name: upload
-              uses: softprops/action-gh-release@v1
+              uses: softprops/action-gh-release@v3
               with:
                   body_path: Changes-latest
                   draft: false

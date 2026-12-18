@@ -1,5 +1,5 @@
 # brian's standard GitHub Actions Windows config for Perl 5 modules
-# version 20260126.001
+# version 20261216.001
 # https://github.com/briandfoy/github_workflows
 # https://github.com/features/actions
 # This file is licensed under the Artistic License 2.0
@@ -33,6 +33,10 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
     cancel-in-progress: true
 
+permissions:
+    actions: write
+    contents: read
+
 on:
     push:
         branches:
@@ -44,7 +48,6 @@ on:
             - '!**macos**'
             - '!**notest**'
             - '!**release**'
-            - '!**freebsd**'
         tags-ignore:
             # I tag release pushes but those should have already been tested
             - 'release-*'
@@ -70,7 +73,7 @@ jobs:
     perl:
         environment: automated_testing
         runs-on: ${{ matrix.os }}
-        # store any secrets in an environment named "testing"
+        # store any secrets in an environment named "automated_testing"
         strategy:
             matrix:
                 os:
@@ -78,19 +81,65 @@ jobs:
                     - windows-2025
         steps:
             - run: git config --global core.autocrlf false
-            - uses: actions/checkout@v5
+            - uses: actions/checkout@v7
             - name: git corrections
               run: |
                 git config --global --add safe.directory "%cd%"
+# Find the current Strawberry Perl version so the cache key changes
+# when a new Strawberry Perl comes out. That also keeps XS modules
+# compiled for an older perl out of a newer one.
+            - name: Strawberry Perl version
+              id: strawberry-version
+              run: |
+                $version = (choco search strawberryperl --exact --limit-output).Split('|')[1]
+                "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+# See if we already have this Strawberry Perl and its modules cached.
+# This only looks; it doesn't download anything.
+            - name: Check cache
+              id: perl-cache-check
+              continue-on-error: true
+              uses: actions/cache/restore@v6
+              with:
+                  key: ${{ matrix.os }}-strawberryperl-${{ steps.strawberry-version.outputs.version }}
+                  path: C:\strawberry
+                  lookup-only: true
+# On a cache hit, remove the runner's preinstalled Strawberry Perl so
+# old files don't mix with the restored ones, then restore
+            - name: Remove preinstalled Strawberry Perl
+              if: steps.perl-cache-check.outputs.cache-hit == 'true'
+              run: |
+                Remove-Item -Recurse -Force C:\strawberry -ErrorAction SilentlyContinue
+            - name: Load cache
+              if: steps.perl-cache-check.outputs.cache-hit == 'true'
+              uses: actions/cache/restore@v6
+              with:
+                  key: ${{ steps.perl-cache-check.outputs.cache-primary-key }}
+                  path: C:\strawberry
             - name: Set up Perl
+              if: steps.perl-cache-check.outputs.cache-hit != 'true'
               run: |
                 choco uninstall strawberryperl
                 choco upgrade strawberryperl
+            - name: Add Perl to PATH
+              run: |
                 echo "C:\strawberry\c\bin"         | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
                 echo "C:\strawberry\perl\site\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
                 echo "C:\strawberry\perl\bin"      | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
             - name: Perl version
               run: perl -V
+# We cannot reuse cache keys, so we'll delete it and then save it again
+# There are various hacks for this, but GitHub has so far declined to
+# do what so many people want
+            - name: Delete cache
+              if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+              continue-on-error: true
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" repos/${{ github.repository }}/actions/caches \
+                  | jq -r '.actions_caches[] | select(.key == "${{ steps.perl-cache-check.outputs.cache-primary-key }}") | .id' \
+                  | xargs -I{} gh api --method DELETE -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" repos/${{ github.repository }}/actions/caches/{}
 # cpan can operate with https, but we need IO::SSL::Socket, which
 # does not come with Perl.
 #
@@ -102,7 +151,7 @@ jobs:
 # mainline modules are good and save lots of CI minutes.
             - name: Install cpanm and multiple modules
               run: |
-                cpan -M http://www.cpan.org -T App::cpanminus ${{ vars.EXTRA_CPAN_MODULES }}
+                cpan -M https://www.cpan.org -T App::cpanminus ${{ vars.EXTRA_CPAN_MODULES }}
                 cpanm --notest IO::Socket::SSL LWP::Protocol::https HTTP::Tiny ExtUtils::MakeMaker Test::Manifest Test::More ${{ vars.EXTRA_CPANM_MODULES }} ${{ vars.WINDOWS_EXTRA_CPANM_MODULES }}
 # Install the dependencies, again not testing them. This installs the
 # module in the current directory, so we end up installing the module,
@@ -141,14 +190,43 @@ jobs:
                 perl Makefile.PL
                 make disttest
                 make clean
-# And, coverage reports. Windows Devel::Coverage can't handle threads,
-# so set the env var WINDOWS_SKIP_COVERAGE to skip this part.
+# And, coverage reports. Windows Devel::Cover can't handle threads,
+# so set the repository variable WINDOWS_SKIP_COVERAGE to any value to
+# skip this part. Use a repository variable rather than one in the
+# automated_testing environment so the coveralls job sees it too.
+# Every job uploads to
+# the same Coveralls build in parallel mode, and the coveralls job
+# below closes it once they're all done.
             - name: Run coverage tests
-              if: env.WINDOWS_SKIP_COVERAGE != 0
+              if: vars.WINDOWS_SKIP_COVERAGE == ''
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  COVERALLS_PARALLEL: 1
+                  COVERALLS_FLAG_NAME: ${{ matrix.os }}
               continue-on-error: true
               run: |
                 cpan -M https://www.cpan.org -T Devel::Cover Devel::Cover::Report::Coveralls
                 perl Makefile.PL
                 cover -test +ignore 'Makefile.PL' -report coveralls
+# Now always save Strawberry Perl and its modules in case we updated
+# some versions
+            - name: Save cache
+              if: always() && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+              continue-on-error: true
+              uses: actions/cache/save@v6
+              with:
+                  key: ${{ steps.perl-cache-check.outputs.cache-primary-key }}
+                  path: C:\strawberry
+# Close the parallel Coveralls build that the perl jobs uploaded to.
+# This runs even if some of them failed, so the build doesn't stay
+# open.
+    coveralls:
+        needs: perl
+        if: always() && vars.WINDOWS_SKIP_COVERAGE == ''
+        runs-on: ubuntu-latest
+        steps:
+            - name: Close the Coveralls build
+              continue-on-error: true
+              uses: coverallsapp/github-action@v2
+              with:
+                  parallel-finished: true
