@@ -184,6 +184,10 @@ outputs the pty in that name, such as C</dev/pty0>.
 
 =back
 
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
 =head1 LICENSE
 
 This program is available under the Artistic License 2.0.
