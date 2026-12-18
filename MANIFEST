@@ -172,7 +172,9 @@ t/kill/kill_signals.pl
 t/kill/tables.t
 t/kill/windows.t
 t/lib/common.pl
+t/lib/Local/whois_server.pm
 t/lib/utils.pm
+t/lib/whois_server.pl
 t/ls/ls.t
 t/mimedecode/000.basic.t
 t/mimedecode/files.t
