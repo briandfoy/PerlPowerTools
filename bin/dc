@@ -4,8 +4,8 @@
 
 Name: dc
 Description: an arbitrary precision calculator
-Author: Greg Ubben, gsu@romulus.ncsc.mil
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
