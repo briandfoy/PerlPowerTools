@@ -1202,10 +1202,7 @@ read from standard input.
 
 Upon  startup, patch will attempt to determine the type of
 the diff listing, unless over-ruled by a B<-c>, B<-e>, B<-n>, or
-B<-u> switch.  Context diffs [see L<"note 2">], unified diffs,
-and normal diffs are applied by the I<patch> program  itself,
-while ed diffs are simply fed to the I<ed> editor via a pipe
-[see L<"note 3">].
+B<-u> switch.
 
 I<Patch> will try to skip  any  leading  garbage,  apply  the
 diff,  and then skip any trailing garbage.  Thus you could
@@ -1219,7 +1216,7 @@ the patch are incorrect, and  will  attempt  to  find  the
 correct place to apply each hunk of the patch.  A linear search
 is made  for  a place  where  all  lines of the context match.
 The hunk is applied at the place nearest the line number
-mentioned in the diff [see L<"note 4">].
+mentioned in the diff [see L<"note 3">].
 If no such
 place is found, and it's a context diff, and  the  maximum
 fuzz  factor  is set to 1 or more, then another scan takes
@@ -1253,8 +1250,6 @@ will try to use the filename from that line.  The  context
 diff  header  takes  precedence over an Index line.  If no
 filename can be intuited from  the  leading  garbage,  you
 will be asked for the name of the file to patch.
-
-No attempt is made to look up SCCS or RCS files [see L<"note 6">].
 
 Additionally, if the leading garbage contains a "Prereq: "
 line,  I<patch>  will  take   the   first   word   from   the
@@ -1597,25 +1592,15 @@ What does old-style context diff look like?
 
 =head2 note 3
 
-If the pipe to ed fails, B<patch> will attempt to apply the ed script on its
-own.
-
-=head2 note 4
-
 This algorithm differs from the one described in the documentation for GNU
 patch, which scans forwards and backwards from the line number mentioned in the
 diff (plus any offset used in applying the previous hunk).
 
-=head2 note 5
+=head2 note 4
 
 Rejected hunks in GNU patch all come out as context diffs regardless of the
 input diff, and the lines numbers reflect the approximate location GNU patch
 thinks the failed hunks belong in the new file rather than the old one.
-
-=head2 note 6
-
-If the original file cannot be found or is read-only, but a suitable SCCS or RCS
-file is handy, GNU patch will attempt to get or check out the file.
 
 =head1 BUGS
 
