@@ -18,9 +18,9 @@ subtest 'refuse_connection' => sub {
 	my $server = Local::whois_server->start( refuse_connection => 1 );
 	isa_ok $server, 'Local::whois_server';
 
-	my $client = connect_to( $server->port );
-	my $error  = $! + 0;
-	ok ! defined $client, 'the connection fails';
+	my $open  = is_open( $server->port );
+	my $error = $! + 0;
+	ok ! $open, 'the connection fails';
 	is $error, ECONNREFUSED, 'the connection is refused';
 	};
 
@@ -96,7 +96,9 @@ sub connect_to {
 		);
 	}
 
-# True if something takes a connection on this port
+# True if something takes a connection on this port. This doesn't use a
+# Timeout, since IO::Socket then connects differently, and on macOS 26
+# a refused connection looks like a good one.
 sub is_open {
 	my( $port ) = @_;
 	return defined IO::Socket::INET->new(
