@@ -1,0 +1,77 @@
+% IANA WHOIS server
+% for more information on IANA, visit http://www.iana.org
+% This query returned 1 object
+
+refer:        whois.denic.de
+
+domain:       DE
+
+organisation: DENIC eG
+address:      Theodor-Stern-Kai 1
+address:      Frankfurt am Main 60596
+address:      Germany
+
+contact:      administrative
+name:         Vorstand DENIC eG
+organisation: DENIC eG
+address:      Theodor-Stern-Kai 1
+address:      Frankfurt am Main 60596
+address:      Germany
+phone:        +49 69 27235 0
+fax-no:       +49 69 27235 235
+e-mail:       ianacontact@denic.de
+
+contact:      technical
+name:         Business Services
+organisation: DENIC eG
+address:      Theodor-Stern-Kai 1
+address:      Frankfurt am Main 60596
+address:      Germany
+phone:        +49 69 27235 272
+fax-no:       +49 69 27235 234
+e-mail:       dbs@denic.de
+
+nserver:      A.NIC.DE 194.0.0.53 2001:678:2:0:0:0:0:53
+nserver:      F.NIC.DE 2a02:568:0:2:0:0:0:53 81.91.164.5
+nserver:      L.DE.NET 2001:668:1f:11:0:0:0:105 77.67.63.105
+nserver:      N.DE.NET 194.146.107.6 2001:67c:1011:1:0:0:0:53
+nserver:      S.DE.NET 195.243.137.26 2003:8:14:0:0:0:0:53
+nserver:      Z.NIC.DE 194.246.96.1 2a02:568:fe02:0:0:0:0:de
+ds-rdata:     26755 8 2 f341357809a5954311ccb82ade114c6c1d724a75c0395137aa3978035425e78d
+
+whois:        whois.denic.de
+
+status:       ACTIVE
+remarks:      Registration information: http://www.denic.de/
+
+created:      1986-11-05
+changed:      2026-08-04
+source:       IANA
+
+# whois.denic.de
+
+% Restricted rights.
+% 
+% Terms and Conditions of Use
+% 
+% The above data may only be used within the scope of technical or
+% administrative necessities of Internet operation or to remedy legal
+% problems.
+% The use for other purposes, in particular for advertising, is not permitted.
+% 
+% The DENIC whois service on port 43 doesn't disclose any information concerning
+% the domain holder, general request and abuse contact.
+% This information can be obtained through use of our web-based whois service
+% available at the DENIC website:
+% https://webwhois.denic.de/?lang=en
+% 
+% 
+
+Domain: denic.de
+Nserver: ns1.denic.de 77.67.63.106 2001:668:1f:11:0:0:0:106
+Nserver: ns2.denic.de 81.91.164.6 2a02:568:0:2:0:0:0:54
+Nserver: ns3.denic.de 195.243.137.27 2003:8:14:0:0:0:0:106
+Nserver: ns4.denic.net
+Dnskey: 257 3 8 AwEAAb/xrM2MD+xm84YNYby6TxkMaC6PtzF2bB9WBB7ux7iqzhViob4GKvQ6L7CkXjyAxfKbTzrdvXoAPpsAPW4pkThReDAVp3QxvUKrkBM8/uWRF3wpaUoPsAHm1dbcL9aiW3lqlLMZjDEwDfU6lxLcPg9d14fq4dc44FvPx6aYcymkgJoYvR6P1wECpxqlEAR2K1cvMtqCqvVESBQV/EUtWiALNuwR2PbhwtBWJd+e8BdFI7OLkit4uYYux6Yu35uyGQ==
+Status: connect
+Changed: 2024-12-19T13:33:43+01:00

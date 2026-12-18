@@ -1,0 +1,46 @@
+
+Domain:
+	ox.ac.uk
+
+Registered For:
+	University of Oxford
+
+Domain Owner:
+	University of Oxford
+
+Registered By:
+	University of Oxford
+
+Servers:
+	dns0.ox.ac.uk	129.67.1.190
+	dns1.ox.ac.uk	129.67.1.191
+	dns2.ox.ac.uk	163.1.2.190
+	auth4.dns.ox.ac.uk	45.33.127.156
+	auth4.dns.ox.ac.uk	2600:3c00:e000:19::1
+	auth6.dns.ox.ac.uk	2a02:2770:11::21a:4aff:febe:759b
+	auth5.dns.ox.ac.uk	93.93.128.67
+	auth5.dns.ox.ac.uk	2a00:1098:0:80:1000::10
+	auth6.dns.ox.ac.uk	185.24.221.32
+
+Registrant Contact:
+	Domain Registration
+
+Registrant Address:
+	IT Services, University of Oxford
+	7-19 Banbury Road
+	Oxford
+	Oxfordshire
+	OX2 6NN
+	United Kingdom
+	+44 1865 273619 (Phone)
+	domain-registration@it.ox.ac.uk
+
+Renewal date:
+	Wednesday 26th Jul 2028
+
+Entry updated:
+	Sunday 26th April 2026
+
+Entry created:
+	Wednesday 17th September 2003
+
