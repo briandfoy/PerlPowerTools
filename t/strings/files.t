@@ -48,6 +48,28 @@ skip_without_test_data();
 #   elf_no_sections.bin  an ELF64 executable with no sections, then
 #                a string
 #
+#   macho64le.bin  a 64-bit little-endian Mach-O file with a string
+#                before its sections, then __TEXT,__text,
+#                __TEXT,__cstring, __DATA,__data, __DATA,__text, and
+#                __DATA,__bss (S_ZEROFILL, but with bytes in the file).
+#                A string runs off the end of __cstring into __data.
+#   macho32le.bin, macho32be.bin  the same sections in 32-bit files
+#   macho_universal.bin  x86_64 and arm64 files like macho64le.bin in
+#                a universal file
+#   macho_universal64.bin  the same, with 64-bit offsets and sizes
+#   macho_only_text.bin  only a __TEXT,__text section
+#   macho_core.bin  a Mach-O core file with no sections, then a string
+#   macho_truncated.bin  a Mach-O file cut off in its load commands,
+#                then a string
+#   java_class.bin  the start of a Java class file, which has the magic
+#                number of a universal file, then a string
+#
+# The Mach-O fixtures were made with pack too. FreeBSD's strings
+# doesn't know Mach-O, so their expected output came from macOS 15.7's
+# /usr/bin/strings: with -arch all for the universal files, and with -
+# for the files that are scanned whole. The offsets have FreeBSD's
+# padding, and are from the start of the file in a universal file.
+#
 # The ELF fixtures were made with pack, and their expected output
 # with a model of the scanner that is separate from bin/strings. The
 # rules for which files are ELF and which sections to scan come from

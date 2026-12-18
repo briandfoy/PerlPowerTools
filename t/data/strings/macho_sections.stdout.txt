@@ -1,0 +1,4 @@
+x86_64 in cstring
+x86_64 runs to the end
+in data of x86_64
+x86_64 in data text

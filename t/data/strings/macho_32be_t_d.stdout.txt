@@ -1,0 +1,4 @@
+    515 ppc in cstring
+    530 ppc runs to the end
+    549 in data of ppc
+    567 ppc in data text

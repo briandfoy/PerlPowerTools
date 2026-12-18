@@ -1,0 +1,8 @@
+    662 x86_64 in cstring
+    680 x86_64 runs to the end
+    702 in data of x86_64
+    723 x86_64 in data text
+   1381 arm64 in cstring
+   1398 arm64 runs to the end
+   1419 in data of arm64
+   1439 arm64 in data text
