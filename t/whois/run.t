@@ -103,4 +103,43 @@ subtest 'a domain that does not exist' => sub {
 	$server->stop;
 	};
 
+subtest 'an empty answer' => sub {
+	my $result = run_whois( { response => '' }, 'example.com' );
+	is $result->{exit},   0,  'whois exits with success';
+	is $result->{stderr}, '', 'whois reports no errors';
+	is $result->{stdout}, '', 'whois prints nothing';
+	};
+
+subtest 'an answer with no newline at the end' => sub {
+	my $response = "Domain Name: EXAMPLE.COM\nDNSSEC: unsigned";
+	my $result = run_whois( { response => $response }, 'example.com' );
+	is $result->{exit},   0,         'whois exits with success';
+	is $result->{stderr}, '',        'whois reports no errors';
+	is $result->{stdout}, $response, 'whois prints the last line as it is';
+	};
+
 done_testing();
+
+# Start a test server with these options, run whois against it with
+# these names, and stop the server. Return the result of run_command.
+sub run_whois {
+	my( $options, @names ) = @_;
+
+	my $server = Local::whois_server->start( %$options );
+	isa_ok $server, 'Local::whois_server';
+
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	if( $pid == 0 ) {
+		$server->accept;
+		exit;
+		}
+
+	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, @names ] );
+
+	kill 'KILL', $pid;
+	waitpid $pid, 0;
+	$server->stop;
+
+	return $result;
+	}
