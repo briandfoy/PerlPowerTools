@@ -128,7 +128,34 @@ subtest 'a server name that does not resolve' => sub {
 	is $result->{stdout}, '', 'whois prints nothing to standard output';
 	};
 
+subtest 'several names' => sub {
+	my $result = run_whois( { host => 'whois.cloudflare.com' },
+		'theperlreview.com', 'perlpowertools.com' );
+	is $result->{exit},   0,  'whois exits with success';
+	is $result->{stderr}, '', 'whois reports no errors';
+	is_deeply [ domains_in( $result->{stdout} ) ],
+		[ 'THEPERLREVIEW.COM', 'PERLPOWERTOOLS.COM' ],
+		'whois prints the answers in order';
+	};
+
+subtest 'an error stops the rest of the names' => sub {
+	# the server refuses every connection after the first one
+	my $result = run_whois( { host => 'whois.cloudflare.com', clients => 1 },
+		'theperlreview.com', 'perlpowertools.com', 'enhydraservices.com' );
+	is $result->{exit},   71, 'whois exits with EX_OSERR';
+	is $result->{stderr}, 'whois: connect(): ' . strerror(ETIMEDOUT) . "\n",
+		'whois reports only the first error';
+	is_deeply [ domains_in( $result->{stdout} ) ], [ 'THEPERLREVIEW.COM' ],
+		'whois prints the answer from before the error';
+	};
+
 done_testing();
+
+# The domains that whois printed answers for
+sub domains_in {
+	my( $output ) = @_;
+	return $output =~ m/^Domain Name: (\S+)/mg;
+	}
 
 # Start a test server with these options, run whois against it with
 # these names, and stop the server. Return the result of run_command.
@@ -145,11 +172,14 @@ sub run_whois {
 		exit;
 		}
 
+	# the child has its own copy of the socket, and the port stays open
+	# until both are closed
+	$server->stop;
+
 	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, @names ] );
 
 	kill 'KILL', $pid;
 	waitpid $pid, 0;
-	$server->stop;
 
 	return $result;
 	}

@@ -35,7 +35,11 @@ sub start {
 
 sub accept {
 	my( $self ) = @_;
-	while( my $client = $self->{socket}->accept ) {
+	while( $self->{socket} and my $client = $self->{socket}->accept ) {
+		# stop listening before answering the last client, so the next
+		# connection is refused
+		$self->stop if defined $self->{clients} and --$self->{clients} == 0;
+
 		print {$client} $self->{banner} if defined $self->{banner};
 		sleep $self->{read_delay};
 		my $query = <$client>;
