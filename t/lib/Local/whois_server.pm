@@ -55,7 +55,7 @@ sub accept {
 sub response_to {
 	my( $self, $query ) = @_;
 	return $self->{response} unless defined $self->{host} and defined $query;
-	$query =~ s/\r?\n\z//;
+	$query =~ s/\r\n\z//;
 
 	my $dir = 't/data/whois';
 	open my $captures, '<', "$dir/captures.txt" or do {
