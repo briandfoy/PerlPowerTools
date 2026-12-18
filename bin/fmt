@@ -6,7 +6,7 @@
 
 Name: fmt
 Description: reformat paragraphs
-Author: Dmitri Tikhonov dmitri@cpan.org
+Author: Dmitri Tikhonov, dmitri@cpan.org
 License: perl
 
 =end metadata

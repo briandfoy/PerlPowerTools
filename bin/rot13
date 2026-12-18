@@ -7,7 +7,7 @@ use strict;
 =begin metadata
 
 Name: rot13
-Description: Rotate the Latin letters by 13 positions
+Description: rotate the Latin letters by 13 positions
 Author: Mark Rosetta (@marked on GitHub)
 Contributor: brian d foy, briandfoy@pobox.com
 License: artistic2
