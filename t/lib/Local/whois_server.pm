@@ -51,20 +51,25 @@ sub accept {
 		}
 	}
 
-# Answer connections in a child process until stop. The parent closes
-# its copy of the socket, so the port closes when the child does.
+# Answer connections in another process until stop, on a new port. That
+# process runs this file, which prints its port. This isn't a fork
+# because on Windows that's a thread in this process, and the port
+# would stay open after stop.
 sub serve {
 	my( $self ) = @_;
+	$self->stop;
 
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		eval { $self->accept; 1 } or warn $@;
-		exit;
-		}
+	# hex gets through any command line as it is
+	my @options = map { "$_=" . unpack 'H*', $self->{$_} }
+		grep { defined $self->{$_} } sort keys %$self;
 
-	close( delete $self->{socket} );
-	$self->{pid} = $pid;
+	$self->{pid} = open( $self->{output}, '-|', $^X, __FILE__, @options )
+		or die "Could not start the test server: $!\n";
+	my $port = readline $self->{output};
+	die "The test server did not start\n" unless defined $port;
+	chomp $port;
+	$self->{port} = $port;
+
 	return $self;
 	}
 
@@ -108,11 +113,11 @@ sub stop {
 	close $socket if $socket;
 
 	if( my $pid = delete $self->{pid} ) {
-		# waitpid sets $?, which is the exit status when this runs
-		# from DESTROY at the end of a test
+		# closing the pipe waits for the process and sets $?, which is
+		# the exit status when this runs from DESTROY at the end of a test
 		local $?;
 		kill 'KILL', $pid;
-		waitpid $pid, 0;
+		close( delete $self->{output} );
 		}
 
 	return $self;
@@ -121,6 +126,15 @@ sub stop {
 sub DESTROY {
 	my( $self ) = @_;
 	$self->stop;
+	}
+
+# The process that serve starts
+unless( caller ) {
+	my %args = map { my( $name, $hex ) = split /=/, $_, 2; $name => pack 'H*', $hex } @ARGV;
+	my $server = __PACKAGE__->start( %args ) or exit 1;
+	$| = 1;
+	print $server->port, "\n";
+	$server->accept;
 	}
 
 1;

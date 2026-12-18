@@ -96,14 +96,11 @@ subtest 'several names' => sub {
 	};
 
 subtest 'an error stops the rest of the names' => sub {
-	# The server takes one connection and refuses the rest. On
-	# Windows, whois inherits the server's socket, which keeps the
-	# port open, so there the second connection times out instead.
-	my $message = strerror(ETIMEDOUT);
+	# the server refuses every connection after the first one
 	my $result = run_whois( { host => 'whois.cloudflare.com', clients => 1 },
 		'theperlreview.com', 'perlpowertools.com', 'enhydraservices.com' );
 	is $result->{exit},   71, 'whois exits with EX_OSERR';
-	like $result->{stderr}, qr/\Awhois: (?:connect|read)\(\): \Q$message\E\n\z/,
+	is $result->{stderr}, 'whois: connect(): ' . strerror(ETIMEDOUT) . "\n",
 		'whois reports only the first error';
 	is_deeply [ domains_in( $result->{stdout} ) ], [ 'THEPERLREVIEW.COM' ],
 		'whois prints the answer from before the error';

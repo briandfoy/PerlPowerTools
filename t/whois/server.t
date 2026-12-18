@@ -68,8 +68,7 @@ subtest 'stop' => sub {
 	ok defined $client, 'the client connects';
 
 	$server->stop;
-	is waitpid( $pid, WNOHANG ), -1, 'the child process is gone';
-	ok ! is_open( $server->port ), 'the port is closed';
+	is_stopped( $pid, $server->port );
 	};
 
 subtest 'a test that dies' => sub {
@@ -82,8 +81,7 @@ subtest 'a test that dies' => sub {
 		};
 	is $@, "The test died\n", 'the error is still there after the server stops';
 
-	is waitpid( $pid, WNOHANG ), -1, 'the child process is gone';
-	ok ! is_open( $port ), 'the port is closed';
+	is_stopped( $pid, $port );
 	};
 
 done_testing();
@@ -108,7 +106,18 @@ sub is_open {
 		);
 	}
 
-# Start a server with these options in a child process, send it a
+# Check that a server's process is gone and its port is closed
+sub is_stopped {
+	my( $pid, $port ) = @_;
+
+	SKIP: {
+		skip 'waitpid can return the same process twice on Windows', 1 if $^O eq 'MSWin32';
+		is waitpid( $pid, WNOHANG ), -1, 'the process is gone';
+		}
+	ok ! is_open( $port ), 'the port is closed';
+	}
+
+# Start a server with these options in another process, send it a
 # query, and wait for a response. Return true if nothing came back
 # before the timeout.
 sub times_out {
@@ -128,7 +137,7 @@ sub times_out {
 	return $timed_out;
 	}
 
-# Start a server with these options that answers in a child process
+# Start a server with these options that answers in another process
 sub serve {
 	my( %args ) = @_;
 
