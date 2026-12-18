@@ -10,7 +10,7 @@ require './t/lib/common.pl';
 
 # Each line of captures.txt has a real whois server, the file with an
 # answer it gave, and the query it answered. This runs bin/whois with
-# each query, against a test server that plays the real one.
+# each query, against its own test server that plays the real one.
 
 my $program  = 'bin/whois';
 my $captures = 't/data/whois/captures.txt';
@@ -40,25 +40,21 @@ close $fh;
 
 foreach my $host ( sort keys %queries ) {
 	subtest $host => sub {
-		my $server = Local::whois_server->start( host => $host );
-		isa_ok $server, 'Local::whois_server';
-
-		my $pid = fork;
-		die "Could not fork: $!\n" unless defined $pid;
-		if( $pid == 0 ) {
-			$server->accept;
-			exit;
-			}
-
 		foreach my $query ( @{ $queries{$host} } ) {
-			my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, '--', $query ] );
-			is   $result->{exit},   0,                                "<$query> exits with success";
+			my $server = Local::whois_server->start( host => $host );
+			isa_ok $server, 'Local::whois_server';
+			$server->serve;
+
+			# if this dies, report it and go on to the next query
+			my $result = eval {
+				run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, '--', $query ] );
+				} || { exit => -1, stdout => '', stderr => $@ };
+			$server->stop;
+
+			is   $result->{exit},   0,                                "<$query> exits with success"
+				or diag $result->{stderr};
 			like $result->{stdout}, answer_pattern( $host, $query ), "<$query> gets its answer";
 			}
-
-		kill 'KILL', $pid;
-		waitpid $pid, 0;
-		$server->stop;
 		};
 	}
 

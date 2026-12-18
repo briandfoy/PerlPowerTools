@@ -3,6 +3,7 @@ use warnings;
 
 use Errno qw(ECONNREFUSED);
 use IO::Socket::INET;
+use POSIX qw(WNOHANG);
 use Test::More;
 
 use lib qw(t/lib);
@@ -33,7 +34,7 @@ subtest 'respond_delay' => sub {
 
 subtest 'response' => sub {
 	my $response = "Domain Name: EXAMPLE.COM\r\n";
-	my( $server, $pid ) = serve( response => $response );
+	my $server = serve( response => $response );
 
 	my $client = connect_to( $server->port );
 	if( ok defined $client, 'the client connects' ) {
@@ -42,12 +43,12 @@ subtest 'response' => sub {
 		is $got, $response, 'the client gets the response';
 		}
 
-	stop_serving( $pid );
+	$server->stop;
 	};
 
 subtest 'banner' => sub {
 	my $banner = "Welcome to the test whois server\r\n";
-	my( $server, $pid ) = serve( banner => $banner );
+	my $server = serve( banner => $banner );
 
 	my $client = connect_to( $server->port );
 	if( ok defined $client, 'the client connects' ) {
@@ -55,7 +56,34 @@ subtest 'banner' => sub {
 		is $got, $banner, 'the client gets the banner before it sends a query';
 		}
 
-	stop_serving( $pid );
+	$server->stop;
+	};
+
+subtest 'stop' => sub {
+	my $server = serve();
+	my $pid    = $server->{pid};
+
+	# the server is waiting for this client's query when it stops
+	my $client = connect_to( $server->port );
+	ok defined $client, 'the client connects';
+
+	$server->stop;
+	is waitpid( $pid, WNOHANG ), -1, 'the child process is gone';
+	ok ! is_open( $server->port ), 'the port is closed';
+	};
+
+subtest 'a test that dies' => sub {
+	my( $pid, $port );
+	eval {
+		my $server = serve();
+		( $pid, $port ) = ( $server->{pid}, $server->port );
+		ok is_open( $port ), 'the port is open';
+		die "The test died\n";
+		};
+	is $@, "The test died\n", 'the error is still there after the server stops';
+
+	is waitpid( $pid, WNOHANG ), -1, 'the child process is gone';
+	ok ! is_open( $port ), 'the port is closed';
 	};
 
 done_testing();
@@ -70,12 +98,22 @@ sub connect_to {
 		);
 	}
 
+# True if something takes a connection on this port
+sub is_open {
+	my( $port ) = @_;
+	return defined IO::Socket::INET->new(
+		PeerAddr => '127.0.0.1',
+		PeerPort => $port,
+		Proto    => 'tcp',
+		);
+	}
+
 # Start a server with these options in a child process, send it a
 # query, and wait for a response. Return true if nothing came back
 # before the timeout.
 sub times_out {
 	my( %args ) = @_;
-	my( $server, $pid ) = serve( %args );
+	my $server = serve( %args );
 
 	my $timed_out;
 	my $client = connect_to( $server->port );
@@ -86,30 +124,16 @@ sub times_out {
 		$timed_out = select( $rin, undef, undef, $timeout ) == 0;
 		}
 
-	stop_serving( $pid );
+	$server->stop;
 	return $timed_out;
 	}
 
-# Start a server with these options and run its accept loop in a
-# child process. Return the server and the child's process ID.
+# Start a server with these options that answers in a child process
 sub serve {
 	my( %args ) = @_;
 
 	my $server = Local::whois_server->start( %args );
 	isa_ok $server, 'Local::whois_server';
 
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		$server->accept;
-		exit;
-		}
-
-	return( $server, $pid );
-	}
-
-sub stop_serving {
-	my( $pid ) = @_;
-	kill 'KILL', $pid;
-	waitpid $pid, 0;
+	return $server->serve;
 	}

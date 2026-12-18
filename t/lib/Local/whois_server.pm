@@ -51,6 +51,23 @@ sub accept {
 		}
 	}
 
+# Answer connections in a child process until stop. The parent closes
+# its copy of the socket, so the port closes when the child does.
+sub serve {
+	my( $self ) = @_;
+
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	if( $pid == 0 ) {
+		eval { $self->accept; 1 } or warn $@;
+		exit;
+		}
+
+	close( delete $self->{socket} );
+	$self->{pid} = $pid;
+	return $self;
+	}
+
 # The answer that the real server named in the host option gave to
 # this query, or the response option if there isn't one. Each line of
 # captures.txt is a host, the file with its answer, and the query.
@@ -89,6 +106,15 @@ sub stop {
 	my( $self ) = @_;
 	my $socket = delete $self->{socket};
 	close $socket if $socket;
+
+	if( my $pid = delete $self->{pid} ) {
+		# waitpid sets $?, which is the exit status when this runs
+		# from DESTROY at the end of a test
+		local $?;
+		kill 'KILL', $pid;
+		waitpid $pid, 0;
+		}
+
 	return $self;
 	}
 

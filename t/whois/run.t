@@ -29,24 +29,9 @@ subtest 'connection refused' => sub {
 	};
 
 subtest 'timeout' => sub {
-	my $server = Local::whois_server->start( respond_delay => $timeout + 3 );
-	isa_ok $server, 'Local::whois_server';
-
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		$server->accept;
-		exit;
-		}
-
-	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, 'example.com' ] );
-
+	my $result = run_whois( { respond_delay => $timeout + 3 }, 'example.com' );
 	is $result->{exit},   71, 'whois exits with EX_OSERR';
 	is $result->{stderr}, 'whois: read(): ' . strerror(ETIMEDOUT) . "\n", 'whois reports a timeout';
-
-	kill 'KILL', $pid;
-	waitpid $pid, 0;
-	$server->stop;
 	};
 
 subtest 'theperlreview.com' => sub {
@@ -56,51 +41,23 @@ subtest 'theperlreview.com' => sub {
 	my $response = do { local $/; <$fh> };
 	close $fh;
 
-	my $server = Local::whois_server->start( response => $response );
-	isa_ok $server, 'Local::whois_server';
-
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		$server->accept;
-		exit;
-		}
-
-	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, 'theperlreview.com' ] );
+	my $result = run_whois( { response => $response }, 'theperlreview.com' );
 
 	# whois stops after the "Last update" line and adds a newline
 	my( $expected ) = $response =~ m/\A(.*?^>>> Last update [^\n]*\n)/ms;
 	is $result->{exit},   0,             'whois exits with success';
 	is $result->{stderr}, '',            'whois reports no errors';
 	is $result->{stdout}, "$expected\n", 'whois prints the answer without the legal text';
-
-	kill 'KILL', $pid;
-	waitpid $pid, 0;
-	$server->stop;
 	};
 
 subtest 'a domain that does not exist' => sub {
 	my $domain = 'no-such-domain-q7x2v9k4.com';
-	my $server = Local::whois_server->start( host => 'whois.verisign-grs.com' );
-	isa_ok $server, 'Local::whois_server';
-
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		$server->accept;
-		exit;
-		}
-
-	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, "domain $domain" ] );
+	my $result = run_whois( { host => 'whois.verisign-grs.com' }, "domain $domain" );
 
 	# the lookup worked, so this isn't an error
 	is   $result->{exit},   0,  'whois exits with success';
 	is   $result->{stderr}, '', 'whois reports no errors';
 	like $result->{stdout}, qr/\ANo match for domain "\Q$domain\E"/i, 'whois says there is no match';
-
-	kill 'KILL', $pid;
-	waitpid $pid, 0;
-	$server->stop;
 	};
 
 subtest 'an empty answer' => sub {
@@ -168,21 +125,13 @@ sub run_whois {
 	my $server = Local::whois_server->start( %$options );
 	isa_ok $server, 'Local::whois_server';
 
-	my $pid = fork;
-	die "Could not fork: $!\n" unless defined $pid;
-	if( $pid == 0 ) {
-		$server->accept;
-		exit;
-		}
+	$server->serve;
 
-	# the child has its own copy of the socket, and the port stays open
-	# until both are closed
+	# if this dies, the error fails the caller's tests, and the rest go on
+	my $result = eval {
+		run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, @names ] );
+		} || { exit => -1, stdout => '', stderr => $@ };
 	$server->stop;
-
-	my $result = run_command( $program, [ '-h', '127.0.0.1', '-p', $server->port, @names ] );
-
-	kill 'KILL', $pid;
-	waitpid $pid, 0;
 
 	return $result;
 	}
