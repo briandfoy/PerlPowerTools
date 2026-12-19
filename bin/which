@@ -24,7 +24,7 @@ use constant EX_PARTIAL => 1;
 use constant EX_FAILURE => 2;
 
 my $Program = basename($0);
-my ($VERSION) = '1.6';
+my ($VERSION) = '1.7';
 
 sub usage {
     warn "usage: $Program [-as] program ...\n";
@@ -92,6 +92,16 @@ my $rc = EX_SUCCESS;
 COMMAND:
 foreach my $command (@ARGV) {
     my $found = 0;
+
+    # Direct lookup if command contains '/'
+    unless (-1 == index($command, '/')) {
+        if (-x $command) {
+            print "$command\n" unless $opt{'s'};
+            $found = 1;
+            next COMMAND;
+        }
+    }
+
     if ($^O eq 'VMS') {
         my $symbol = `SHOW SYMBOL $command`; # line feed returned
         if (!$?) {
