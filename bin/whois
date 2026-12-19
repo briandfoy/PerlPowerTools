@@ -4,7 +4,7 @@
 
 Name: whois
 Description: internet domain name and network number directory service
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -812,7 +812,7 @@ whois stops at the first error.
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 =head1 ACKNOWLEDGEMENTS
 

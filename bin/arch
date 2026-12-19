@@ -4,7 +4,7 @@
 
 Name: arch
 Description: display system machine type
-Author: brian d foy <briandfoy@pobox.com>
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -323,7 +323,7 @@ this program.
 
 =head1 AUTHOR
 
-brian d foy, C<< <briandfoy@pobox.com> >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 =head1 LICENSE
 

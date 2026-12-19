@@ -433,7 +433,7 @@ line.
 
 =head1 AUTHOR
 
-Written by brian d foy, based on FreeBSD factor.
+Written by brian d foy C<< <briandfoy@pobox.com> >>, based on FreeBSD factor.
 
 =head1 COPYRIGHT
 

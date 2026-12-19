@@ -4,7 +4,7 @@
 
 Name: sum
 Description: display file checksums and block counts
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -538,7 +538,7 @@ FreeBSD's cksum(1), which this program follows.
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 I made heavy use of Claude Opus 5.5 to help with planning and with
 matching the behavior of FreeBSD's cksum.

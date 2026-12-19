@@ -4,7 +4,7 @@
 
 Name: id
 Description: show user information
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -739,7 +739,7 @@ FreeBSD's F<id(1)>, L<https://man.freebsd.org/cgi/man.cgi?query=id>
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 =head1 LICENSE
 

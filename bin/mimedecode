@@ -4,7 +4,7 @@
 
 Name: mimedecode
 Description: extract MIME attachments in uudecode-like manner
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -831,7 +831,7 @@ Continuations|https://www.rfc-editor.org/rfc/rfc2231>
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 This replaces Nick Ing-Simmons' program, which used MIME-tools.
 

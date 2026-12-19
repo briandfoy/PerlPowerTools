@@ -4,7 +4,7 @@
 
 Name: dc
 Description: an arbitrary precision calculator
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -1260,7 +1260,7 @@ C<--> or the first I<file> argument.
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 =head1 LICENSE
 

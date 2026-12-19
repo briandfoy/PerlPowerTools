@@ -4,7 +4,7 @@
 
 Name: tar
 Description: manipulate tape archives
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 Author: Nick Ing-Simmons, nick@ni-s.u-net.com
 License: artistic2
 
@@ -1775,7 +1775,7 @@ FreeBSD's bsdtar(1), from libarchive, L<https://www.libarchive.org>.
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 The earlier PerlPowerTools tar was by Nick Ing-Simmons.
 
