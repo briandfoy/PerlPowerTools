@@ -1,4 +1,5 @@
 #!/usr/bin/perl
+# Generated from bin-PL/chmod.PL. Edit that, then run: perl bin-PL/chmod.PL
 
 =encoding utf8
 
@@ -113,7 +114,7 @@ sub modify_file {
     }
     my $realmode = $mode;
     if ($symbolic) {
-        $realmode = mod($mode, $file) or do {
+        $realmode = PerlPowerTools::SymbolicMode::mod($mode, $file) or do {
             warn "$Program: invalid mode: '$mode'\n";
             exit EX_FAILURE;
         };
@@ -123,6 +124,9 @@ sub modify_file {
         $rc = EX_FAILURE;
     }
 }
+
+{
+package PerlPowerTools::SymbolicMode;
 
 #
 # $Id: SymbolicMode.pm,v 1.1 2004/07/23 20:10:01 cwest Exp $
@@ -136,12 +140,17 @@ sub modify_file {
 #
 #
 
+use strict;
+
 sub mod {
     my $symbolic     = shift;
     my $file         = shift;
+    my $mode         = shift; # starting mode if the file's isn't used
+       $mode         = '000' unless defined $mode;
 
     my @ugo          = qw/u g o/;
     my %bits         = ('s' => 8, 't' => 8, 'r' => 4, 'w' => 2, 'x' => 1);
+
 
     # For parsing.
     my $who_re       = '[augo]*';
@@ -149,7 +158,6 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    my $mode = '000';
     if ($symbolic =~ m/[\-\+]/) {
         my @st = stat $file;
         if (@st) {
@@ -326,6 +334,9 @@ sub mod {
     }
 
     join "" => $first, @perms {@ugo};
+}
+
+1;
 }
 
 __END__
