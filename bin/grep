@@ -115,6 +115,8 @@ my %Compress = (
 	'Z'   => 'zcat <',
 	'bz2' => 'bzcat <',
 	'zip' => 'unzip -c',
+	'lzma'=> 'xzcat',
+	'xz'  => 'xzcat',
 );
 
 my ($opt, $matcher) = parse_args();    # get command line options and patterns
