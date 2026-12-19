@@ -155,6 +155,7 @@ t/bc/run.t
 t/bc/standard.t
 t/bc/statements.t
 t/bc/strings.t
+t/build_program.t
 t/cat/cat.t
 t/chmod/symbolic_mode.t
 t/cp/gh-115-copy-into-dir.t
