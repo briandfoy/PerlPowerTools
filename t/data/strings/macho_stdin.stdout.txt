@@ -1,0 +1,18 @@
+__TEXT
+__text
+__TEXT
+__cstring
+__TEXT
+__DATA
+__data
+__DATA
+__text
+__DATA
+__bss
+__DATA
+outside any section
+x86_64 in text
+x86_64 in cstring
+x86_64 runs to the endin data of x86_64
+x86_64 in data text
+x86_64 in bss

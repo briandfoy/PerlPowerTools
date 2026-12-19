@@ -4,15 +4,751 @@
 
 Name: strings
 Description: extract strings
-Author: Nathan Scott Thompson, quimby at city-net dot com
-License:
+Author: brian d foy
+License: artistic2
 
 =end metadata
 
 =cut
 
+use strict;
+use warnings;
 
-# Copyright 1999 Nathan Scott Thompson <quimby at city-net dot com>
+STRINGS: {
+package PerlPowerTools::strings;
+
+our $VERSION = '0.001';
+
+use constant EX_SUCCESS => 0;
+use constant EX_FAILURE => 1;
+use constant EX_USAGE   => 64;
+
+use constant DEFAULT_MIN_LENGTH => 4;
+use constant BLOCK_SIZE         => 65536;
+
+exit( __PACKAGE__->run(@ARGV) ) unless caller();
+
+sub run {
+	my $class = shift;
+	my $run_options = ref $_[0] eq ref {} ? shift : {};
+
+	my $self = $class->new( %$run_options );
+
+	my $status = eval { $self->_run(@_) };
+	return $status if defined $status;
+
+	my $error = $@;
+	$error = 'unknown error' unless defined $error and length $error;
+	chomp $error;
+	$self->warnx( "internal error: $error" );
+	return EX_FAILURE;
+	}
+
+sub new {
+	my( $class, %args ) = @_;
+	my $self = bless {
+		min_length    => 0,
+		encoding      => 's',
+		unit_size     => 1,
+		radix         => undef,
+		scan_all      => 0,
+		show_filename => 0,
+		%args,
+		}, $class;
+	return $self;
+	}
+
+sub _run {
+	my( $self, @args ) = @_;
+
+	my( $status, @files ) = $self->process_arguments(@args);
+	return $status if defined $status;
+
+	$self->{min_length} = DEFAULT_MIN_LENGTH unless $self->{min_length};
+
+	binmode $self->output_fh;
+
+	unless( @files ) {
+		my $fh = $self->input_fh;
+		binmode $fh;
+		$self->find_strings( $fh, '{standard input}' );
+		return EX_SUCCESS;
+		}
+
+	my $status_so_far = EX_SUCCESS;
+	foreach my $file ( @files ) {
+		my $file_status = $self->handle_file($file);
+		$status_so_far = $file_status if $file_status;
+		}
+
+	return $status_so_far;
+	}
+
+# FreeBSD parses the options with getopt_long, which allows bundling
+# (-o8, -n5), takes an option's value from the next argument even if
+# it starts with a -, matches unambiguous prefixes of long options,
+# and permutes, so options can come after file names, unless
+# POSIXLY_CORRECT is set. Getopt::Long does all that with this
+# configuration. strings.c handles each option as it comes, so -h,
+# -v, and a bad value stop everything right there. The callbacks do
+# the same with Getopt::Long's !FINISH.
+#
+# Getopt::Long reports bad options with warn, so a __WARN__ handler,
+# only around the call to it, keeps the first one to turn into
+# getopt_long's message.
+sub process_arguments {
+	my( $self, @args ) = @_;
+
+	my $posixly_correct = exists $ENV{POSIXLY_CORRECT};
+
+	my( $status, $message );
+	my $callback = sub {
+		my( $char ) = @_;
+		return sub {
+			return if defined $message;
+			$status = $self->set_option( $char, $_[1] );
+			die "!FINISH" if defined $status;
+			};
+		};
+
+	my @spec = (
+		( map { $_ => $callback->($_) } 0 .. 9 ),
+		'all|a'             => $callback->('a'),
+		'encoding|e=s'      => $callback->('e'),
+		'print-file-name|f' => $callback->('f'),
+		'help|h'            => $callback->('h'),
+		'bytes|n=s'         => $callback->('n'),
+		'o'                 => $callback->('o'),
+		'radix|t=s'         => $callback->('t'),
+		'version|v|V'       => $callback->('v'),
+		);
+
+	require Getopt::Long;
+	my $saved = Getopt::Long::Configure(
+		qw(bundling no_ignore_case no_getopt_compat no_auto_version no_auto_help),
+		( $posixly_correct ? 'require_order' : 'permute' ),
+		);
+	{
+	local $SIG{__WARN__} = sub {
+		$message = $self->_getopt_long_message( $_[0], $posixly_correct )
+			unless defined $message;
+		};
+	Getopt::Long::GetOptionsFromArray( \@args, @spec );
+	}
+	Getopt::Long::Configure($saved);
+
+	if( defined $message ) {
+		$self->warnx($message);
+		return $self->usage;
+		}
+	return $status if defined $status;
+
+	return( undef, @args );
+	}
+
+# Turn a Getopt::Long warning into the message from FreeBSD's
+# getopt_long. Getopt::Long gives the option without its dashes, and
+# every short option is one character and every long one is more.
+sub _getopt_long_message {
+	my( $self, $warning, $posixly_correct ) = @_;
+	chomp $warning;
+
+	if( $warning =~ m/\AUnknown option: (.+)\z/ ) {
+		my $name = $1;
+		return "unrecognized option `--$name'" if length $name > 1;
+		return( ( $posixly_correct ? 'illegal' : 'invalid' ) . " option -- $name" );
+		}
+	elsif( $warning =~ m/\AOption (.+) requires an argument\z/ ) {
+		my $name = $1;
+		return "option `--$name' requires an argument" if length $name > 1;
+		return "option requires an argument -- $name";
+		}
+	elsif( $warning =~ m/\AOption (.+) does not take an argument\z/ ) {
+		return "option `--$1' doesn't allow an argument";
+		}
+
+	return $warning;
+	}
+
+# One case of the switch in strings.c's main.
+sub set_option {
+	my( $self, $char, $value ) = @_;
+
+	if( $char =~ m/\A[0-9]\z/ ) {
+		$self->{min_length} = $self->{min_length} * 10 + $char;
+		}
+	elsif( $char eq 'a' ) {
+		$self->{scan_all} = 1;
+		}
+	elsif( $char eq 'e' ) {
+		# Like strings.c, s and S leave the unit size from an earlier
+		# -e alone.
+		my $encoding = substr $value, 0, 1;
+		my %unit_size = ( s => undef, S => undef, b => 2, l => 2, B => 4, L => 4 );
+		return $self->usage unless length $encoding and exists $unit_size{$encoding};
+		$self->{encoding}  = $encoding;
+		$self->{unit_size} = $unit_size{$encoding} if defined $unit_size{$encoding};
+		}
+	elsif( $char eq 'f' ) {
+		$self->{show_filename} = 1;
+		}
+	elsif( $char eq 'h' ) {
+		return $self->usage;
+		}
+	elsif( $char eq 'n' ) {
+		$self->{min_length} = _strtoimax($value);
+		if( $self->{min_length} <= 0 ) {
+			$self->warnx( 'option -n should specify a positive decimal integer.' );
+			return EX_USAGE;
+			}
+		}
+	elsif( $char eq 'o' ) {
+		$self->{radix} = 'o';
+		}
+	elsif( $char eq 't' ) {
+		my $radix = substr $value, 0, 1;
+		return $self->usage unless $radix =~ m/\A[dox]\z/;
+		$self->{radix} = $radix;
+		}
+	elsif( $char eq 'v' ) {
+		return $self->version;
+		}
+
+	return;
+	}
+
+# What C's strtoimax returns for base 10: leading whitespace, a sign,
+# and as many digits as there are, ignoring the rest. No digits is 0.
+sub _strtoimax {
+	my( $value ) = @_;
+	return 0 unless $value =~ m/\A[ \t\n\r\f\x0b]*([+-]?[0-9]+)/;
+	return 0 + $1;
+	}
+
+sub usage {
+	my( $self ) = @_;
+	$self->error( <<'USAGE' );
+Usage: strings [options] [file...]
+  Print contiguous sequences of printable characters.
+
+  Options:
+  -a     | --all               Scan the entire file for strings.
+  -e ENC | --encoding=ENC      Select the character encoding to use.
+  -f     | --print-file-name   Print the file name before each string.
+  -h     | --help              Print a help message and exit.
+  -n N   | --bytes=N | -N      Print sequences with 'N' or more characters.
+  -o                           Print offsets in octal.
+  -t R   | --radix=R           Print offsets using the radix named by 'R'.
+  -v     | --version           Print a version identifier and exit.
+USAGE
+	return EX_FAILURE;
+	}
+
+sub version {
+	my( $self ) = @_;
+	$self->output( sprintf "strings %s (PerlPowerTools on Perl %vd)\n", $VERSION, $^V );
+	return EX_SUCCESS;
+	}
+
+sub warnx {
+	my( $self, $message ) = @_;
+	$self->error( "strings: $message\n" );
+	}
+
+sub input_fh  { $_[0]{input_fh}  || \*STDIN  }
+sub output_fh { $_[0]{output_fh} || \*STDOUT }
+sub error_fh  { $_[0]{error_fh}  || \*STDERR }
+
+sub output {
+	my $self = shift;
+	print { $self->output_fh } @_;
+	}
+
+# Flush standard output first, so that output that came before the
+# error shows up before it when both go to the same place.
+sub error {
+	my $self = shift;
+	require IO::Handle;
+	$self->output_fh->flush;
+	print { $self->error_fh } @_;
+	}
+
+# Like strings.c, report a file that won't open and go on to the next
+# one. FreeBSD opens a directory and its first read fails, so it
+# finds nothing in it. Perl can't open a directory on Windows, so skip
+# it everywhere.
+sub handle_file {
+	my( $self, $name ) = @_;
+
+	return EX_SUCCESS if -d $name;
+
+	my $fh;
+	unless( open $fh, '<', $name ) {
+		$self->warnx( "'$name': $!" );
+		return EX_FAILURE;
+		}
+	binmode $fh;
+
+	my $status = $self->handle_elf( $fh, $name );
+	close $fh;
+
+	return $status;
+	}
+
+# Like strings.c's handle_elf: without -a, scan only the sections of
+# an ELF file that take up memory at run time and have bytes in the
+# file. Scan anything else, including an ELF core file with no
+# sections, whole. strings.c scans a whole file up to its size, which
+# for a regular file is the same as scanning to the end.
+#
+# strings.c knows only ELF. This also does the same for a Mach-O file.
+sub handle_elf {
+	my( $self, $fh, $name ) = @_;
+
+	return $self->find_strings( $fh, $name, 0, 0 ) if $self->{scan_all};
+
+	my( $kind, @sections ) = $self->elf_sections($fh);
+
+	if( $kind eq 'binary' ) {
+		my $macho_sections = $self->macho_sections($fh);
+		return $self->find_strings( $fh, $name, 0, 0 ) unless defined $macho_sections;
+		@sections = @$macho_sections;
+		}
+	elsif( $kind eq 'error' ) {
+		$self->warnx( "$name: ELF file could not be processed" );
+		return EX_FAILURE;
+		}
+
+	foreach my $section ( @sections ) {
+		$self->find_strings( $fh, $name, @$section );
+		}
+
+	return EX_SUCCESS;
+	}
+
+use constant EI_NIDENT     => 16;
+use constant ELFCLASS32    => 1;
+use constant ELFCLASS64    => 2;
+use constant ELFDATA2LSB   => 1;
+use constant ELFDATA2MSB   => 2;
+use constant EV_CURRENT    => 1;
+use constant ET_CORE       => 4;
+use constant SHT_NULL      => 0;
+use constant SHT_NOBITS    => 8;
+use constant SHF_ALLOC     => 2;
+use constant SHN_LORESERVE => 0xff00;
+use constant SHN_XINDEX    => 0xffff;
+use constant PN_XNUM       => 0xffff;
+
+# Decide what strings.c would do with the file, with the checks that
+# elftoolchain's libelf makes in elf_begin, gelf_getehdr, and
+# elf_nextscn. Returns 'binary' to scan the whole file, 'error' if
+# it's an ELF file that libelf can't read the header of, or
+# 'sections' and the offset and size of each section to scan. If
+# libelf can't load the section headers, there are no sections, and
+# strings prints nothing for the file.
+sub elf_sections {
+	my( $self, $fh ) = @_;
+
+	# libelf reads the whole file. That's possible here only for a
+	# plain file, so anything else is scanned whole.
+	my $raw_size = -s $fh;
+	return 'binary' unless -f _ and $raw_size and $raw_size > EI_NIDENT;
+
+	my $ident = _read_at( $fh, 0, EI_NIDENT );
+	return 'binary' unless defined $ident and substr( $ident, 0, 4 ) eq "\x7fELF";
+
+	my( $class, $data, $version ) = unpack 'x4 C C C', $ident;
+	return 'binary' if $version > EV_CURRENT;
+	return 'binary' unless $class == ELFCLASS32 or $class == ELFCLASS64;
+	return 'binary' unless $data == ELFDATA2LSB or $data == ELFDATA2MSB;
+
+	return 'error' unless $version == EV_CURRENT;
+
+	my $is_64      = $class == ELFCLASS64;
+	my $big_endian = $data == ELFDATA2MSB;
+	my $word       = $is_64 ? 8 : 4;
+	my $ehdr_size  = $is_64 ? 64 : 52;
+	my $shdr_size  = $is_64 ? 64 : 40;
+
+	return 'error' if $raw_size < $ehdr_size;
+	my $ehdr = _read_at( $fh, EI_NIDENT, $ehdr_size - EI_NIDENT );
+	return 'error' unless defined $ehdr and length $ehdr == $ehdr_size - EI_NIDENT;
+
+	my( $type, $machine, $e_version, $entry, $phoff, $shoff, $flags,
+		$ehsize, $phentsize, $phnum, $shentsize, $shnum, $shstrndx )
+		= _unpack_fields( $big_endian, $ehdr, 2, 2, 4, $word, $word, $word, 4, 2, 2, 2, 2, 2, 2 );
+
+	return 'error' if $shnum >= SHN_LORESERVE;
+	return 'error' if $shoff == 0
+		and ( $shnum != 0 or $phnum == PN_XNUM or $shstrndx == SHN_XINDEX );
+
+	# Extended numbering puts the number of sections in section 0.
+	my $section_count = $shnum;
+	if( ( $shnum == 0 and $shoff != 0 ) or $phnum == PN_XNUM or $shstrndx == SHN_XINDEX ) {
+		return 'error' if $raw_size < $shoff + $shdr_size;
+		my( $sh_type, $sh_size ) = _section_header( $fh, $big_endian, $is_64, $shoff );
+		return 'error' unless defined $sh_type and $sh_type == SHT_NULL;
+		$section_count = $sh_size;
+		}
+
+	return 'binary' if $shnum == 0 and $type == ET_CORE;
+
+	return 'sections' if $shoff > $raw_size
+		or $shentsize != $shdr_size
+		or $shdr_size * $section_count > $raw_size - $shoff;
+
+	# Like elf_nextscn, start after section 0.
+	my @sections;
+	foreach my $index ( 1 .. $section_count - 1 ) {
+		my( $sh_type, $sh_size, $sh_offset, $sh_alloc )
+			= _section_header( $fh, $big_endian, $is_64, $shoff + $index * $shdr_size );
+		next unless defined $sh_type;
+		push @sections, [ $sh_offset, $sh_size ]
+			if $sh_type != SHT_NOBITS and $sh_alloc;
+		}
+
+	return( 'sections', @sections );
+	}
+
+use constant FAT_MAGIC                => 0xcafebabe;
+use constant FAT_MAGIC_64             => 0xcafebabf;
+use constant JAVA_FIRST_MAJOR         => 45;
+use constant MACHO_SEGMENT            => 0x1;
+use constant MACHO_SEGMENT_64         => 0x19;
+use constant S_ZEROFILL               => 0x1;
+use constant S_GB_ZEROFILL            => 0xc;
+use constant S_THREAD_LOCAL_ZEROFILL  => 0x12;
+
+# The offset and size of each section to scan in a Mach-O file, in an
+# array reference. A universal file has a Mach-O file for each of its
+# architectures, and this has the sections from all of them.
+#
+# Returns undef to scan the whole file, as FreeBSD does with any
+# Mach-O file: it isn't Mach-O, it has no sections (such as a core
+# file), or its headers don't make sense.
+sub macho_sections {
+	my( $self, $fh ) = @_;
+
+	my $raw_size = -s $fh;
+	return unless -f _ and $raw_size;
+
+	my $header = _read_at( $fh, 0, 8 );
+	return unless defined $header;
+	my( $magic, $count ) = unpack 'N N', $header;
+
+	return _macho_file_sections( $fh, 0, $raw_size )
+		unless $magic == FAT_MAGIC or $magic == FAT_MAGIC_64;
+
+	# A Java class file has the same magic number, and then its minor
+	# and major versions. The first major version was 45, and no
+	# universal file has that many architectures.
+	return if $count == 0 or $count >= JAVA_FIRST_MAJOR;
+
+	my @sizes = $magic == FAT_MAGIC_64 ? ( 4, 4, 8, 8, 4, 4 ) : ( 4, 4, 4, 4, 4 );
+	my $arch_size = $magic == FAT_MAGIC_64 ? 32 : 20;
+
+	my @sections;
+	foreach my $index ( 0 .. $count - 1 ) {
+		my $arch = _read_at( $fh, 8 + $index * $arch_size, $arch_size );
+		return unless defined $arch;
+		my( undef, undef, $offset, $size ) = _unpack_fields( 1, $arch, @sizes );
+		return if $offset + $size > $raw_size;
+
+		my $arch_sections = _macho_file_sections( $fh, $offset, $size );
+		return unless defined $arch_sections;
+		push @sections, @$arch_sections;
+		}
+
+	return \@sections;
+	}
+
+# The sections to scan in the Mach-O file that's SIZE bytes from START.
+# Like macOS strings, skip the machine code in __TEXT,__text. Also skip
+# a section with no bytes in the file: one filled with zeros at run
+# time, or one at offset 0, as in a dSYM file.
+sub _macho_file_sections {
+	my( $fh, $start, $size ) = @_;
+
+	my $magic = _read_at( $fh, $start, 4 );
+	return unless defined $magic;
+
+	my %kinds = (
+		"\xfe\xed\xfa\xce" => [ 1, 0 ],
+		"\xce\xfa\xed\xfe" => [ 0, 0 ],
+		"\xfe\xed\xfa\xcf" => [ 1, 1 ],
+		"\xcf\xfa\xed\xfe" => [ 0, 1 ],
+		);
+	return unless exists $kinds{$magic};
+	my( $big_endian, $is_64 ) = @{ $kinds{$magic} };
+
+	my $word         = $is_64 ? 8 : 4;
+	my $header_size  = $is_64 ? 32 : 28;
+	my $segment_size = $is_64 ? 72 : 56;
+	my $section_size = $is_64 ? 80 : 68;
+	my $segment_type = $is_64 ? MACHO_SEGMENT_64 : MACHO_SEGMENT;
+
+	return if $size < $header_size;
+	my $header = _read_at( $fh, $start + 16, 8 );
+	return unless defined $header;
+	my( $command_count, $commands_size ) = _unpack_fields( $big_endian, $header, 4, 4 );
+
+	return if $commands_size > $size - $header_size;
+	my $commands = _read_at( $fh, $start + $header_size, $commands_size );
+	return unless defined $commands;
+
+	my( $section_count, @sections ) = ( 0 );
+	while( $command_count-- > 0 ) {
+		return if length $commands < 8;
+		my( $type, $length ) = _unpack_fields( $big_endian, $commands, 4, 4 );
+		return if $length < 8 or $length > length $commands;
+		my $command = substr $commands, 0, $length, '';
+		next unless $type == $segment_type;
+
+		return if $length < $segment_size;
+		my( $count ) = _unpack_fields( $big_endian, substr( $command, $segment_size - 8 ), 4 );
+		return if $segment_size + $count * $section_size > $length;
+		$section_count += $count;
+
+		foreach my $index ( 0 .. $count - 1 ) {
+			my $section = substr $command, $segment_size + $index * $section_size, $section_size;
+			my( $section_name, $segment_name ) = unpack 'Z16 Z16', $section;
+			my( undef, $bytes, $offset, undef, undef, undef, $flags )
+				= _unpack_fields( $big_endian, substr( $section, 32 ), $word, $word, 4, 4, 4, 4, 4 );
+
+			my $section_type = $flags & 0xff;
+			next if $offset == 0
+				or $section_type == S_ZEROFILL
+				or $section_type == S_GB_ZEROFILL
+				or $section_type == S_THREAD_LOCAL_ZEROFILL;
+			return if $offset + $bytes > $size;
+
+			next if $segment_name eq '__TEXT' and $section_name eq '__text';
+			push @sections, [ $start + $offset, $bytes ];
+			}
+		}
+
+	return unless $section_count;
+	return \@sections;
+	}
+
+# Only the low word of a 64-bit sh_flags matters, so look at it
+# alone, even on a Perl without 64-bit integers.
+sub _section_header {
+	my( $fh, $big_endian, $is_64, $offset ) = @_;
+
+	my $bytes = _read_at( $fh, $offset, $is_64 ? 64 : 40 );
+	return unless defined $bytes;
+
+	my( $sh_type, $sh_flags, $sh_offset, $sh_size );
+	if( $is_64 ) {
+		my( $flags_first, $flags_second );
+		( undef, $sh_type, $flags_first, $flags_second, undef, $sh_offset, $sh_size )
+			= _unpack_fields( $big_endian, $bytes, 4, 4, 4, 4, 8, 8, 8 );
+		$sh_flags = $big_endian ? $flags_second : $flags_first;
+		}
+	else {
+		( undef, $sh_type, $sh_flags, undef, $sh_offset, $sh_size )
+			= _unpack_fields( $big_endian, $bytes, 4, 4, 4, 4, 4, 4 );
+		}
+
+	return( $sh_type, $sh_size, $sh_offset, ( $sh_flags & SHF_ALLOC ) ? 1 : 0 );
+	}
+
+# Perl v5.8 has no < and > modifiers for unpack, and might not have
+# 64-bit integers, so an 8-byte field is two 4-byte halves.
+sub _unpack_fields {
+	my( $big_endian, $bytes, @sizes ) = @_;
+
+	my %letter = $big_endian
+		? ( 2 => 'n', 4 => 'N', 8 => 'N N' )
+		: ( 2 => 'v', 4 => 'V', 8 => 'V V' );
+	my @raw = unpack join( ' ', map { $letter{$_} } @sizes ), $bytes;
+
+	my @values;
+	foreach my $size ( @sizes ) {
+		if( $size == 8 ) {
+			my( $first, $second ) = splice @raw, 0, 2;
+			my( $high, $low ) = $big_endian ? ( $first, $second ) : ( $second, $first );
+			push @values, $high * 4294967296 + $low;
+			}
+		else {
+			push @values, shift @raw;
+			}
+		}
+
+	return @values;
+	}
+
+sub _read_at {
+	my( $fh, $offset, $length ) = @_;
+	seek $fh, $offset, 0 or return;
+	my $read = read $fh, my( $bytes ), $length;
+	return unless defined $read and $read == $length;
+	return $bytes;
+	}
+
+# The scanner from elftoolchain's strings.c prints every unbroken run
+# of at least min_length printable units. Like strings.c, -e s and
+# -e S look only at the first byte of a wider unit.
+#
+# A SIZE that isn't 0 is a section from OFFSET. Like strings.c, a
+# string stops at the section's end, and that includes the unit that
+# crosses the end if the size isn't a whole number of units. A string
+# prints only if its first min_length units end inside the section,
+# so a run of exactly min_length that ends with that unit doesn't.
+sub find_strings {
+	my( $self, $fh, $name, $section_offset, $section_size ) = @_;
+	$section_offset = 0 unless defined $section_offset;
+	$section_size   = 0 unless defined $section_size;
+
+	# strings.c's loop stops as soon as the offset reaches OFFSET plus
+	# SIZE, unless that's 0.
+	my $end = $section_offset + $section_size;
+	return if $end and $section_offset >= $end;
+
+	# Standard input might not seek, and that's fine at offset 0.
+	seek $fh, $section_offset, 0;
+
+	my $size       = $self->{unit_size};
+	my $min        = $self->{min_length};
+	my $block_size = $self->{block_size} || BLOCK_SIZE;
+
+	my( $units_left, $crossing_end );
+	if( $end ) {
+		$units_left = int( $section_size / $size );
+		if( $section_size % $size ) {
+			$units_left++;
+			$crossing_end = $units_left;
+			}
+		}
+
+	my %templates = ( b => 'n*', l => 'v*', B => 'N*', L => 'V*' );
+	my $template = $templates{ $self->{encoding} }
+		|| ( $size == 1 ? undef : '(C x' . ( $size - 1 ) . ')*' );
+
+	my $class = $self->{encoding} eq 'S'
+		? qr/[\t\x20-\x7e\x80-\xff]/
+		: qr/[\t\x20-\x7e]/;
+	# Letting the regex skip short runs is much faster than looking at
+	# each one here. Older Perls allow at most 32766 in a quantifier,
+	# so a longer minimum still needs the length check.
+	my $quantity = $min < 32766 ? $min : 32766;
+	my $run = qr/(?:$class){$quantity,}/;
+
+	my $prefix = $self->{show_filename} ? "$name: " : '';
+	my $format = defined $self->{radix} ? "%7$self->{radix} " : undef;
+
+	my $raw       = '';
+	my $units     = '';
+	my $base      = 0;
+	my $in_string = 0;
+	my $eof       = 0;
+
+	until( $eof ) {
+		my $want = $block_size;
+		if( defined $units_left ) {
+			my $bytes_left = $units_left * $size - length $raw;
+			$want = $bytes_left if $bytes_left < $want;
+			}
+		my $read = read $fh, $raw, $want, length $raw;
+		$eof = 1 unless $read;
+
+		my $added;
+		if( defined $template ) {
+			my $whole = length( $raw ) - length( $raw ) % $size;
+			my $bytes = substr $raw, 0, $whole, '';
+			$added = $whole / $size;
+			$units .= pack 'C*', map { $_ > 0xff ? 0 : $_ } unpack $template, $bytes;
+			}
+		else {
+			$added = length $raw;
+			$units .= $raw;
+			$raw = '';
+			}
+		if( defined $units_left ) {
+			$units_left -= $added;
+			$eof = 1 unless $units_left > 0;
+			}
+
+		my $out = '';
+		my $cut = length $units;
+		my $carried = 0;
+
+		pos( $units ) = 0;
+		if( $in_string ) {
+			$units =~ m/\G$class*/gc;
+			my $e = pos( $units );
+			if( not $eof and $e == length $units ) {
+				$out .= $units;
+				$self->output($out);
+				$base += length $units;
+				$units = '';
+				next;
+				}
+			$out .= substr( $units, 0, $e ) . "\n";
+			$in_string = 0;
+			}
+
+		while( $units =~ m/$run/g ) {
+			my( $s, $e ) = ( $-[0], $+[0] );
+			my $length = $e - $s;
+
+			if( not $eof and $e == length $units ) {
+				if( $length < $min ) {
+					$cut = $s;
+					$carried = 1;
+					last;
+					}
+				$in_string = 1;
+				}
+			else {
+				next if $length < $min;
+				next if defined $crossing_end
+					and $base + $e == $crossing_end
+					and $length == $min;
+				}
+
+			$out .= $prefix;
+			$out .= sprintf $format, $section_offset + ( $base + $s ) * $size
+				if defined $format;
+			$out .= substr( $units, $s, $length );
+			$out .= "\n" unless $in_string;
+			}
+
+		unless( $eof or $in_string or $carried ) {
+			my $reversed = reverse substr( $units, -$quantity );
+			$reversed =~ m/\A$class*/;
+			$cut -= $+[0];
+			}
+
+		$self->output($out) if length $out;
+		$base += $cut;
+		substr( $units, 0, $cut, '' );
+		}
+
+	return;
+	}
+
+# What goes before each string: the name and a space with -f, and the
+# offset right-aligned in 7 columns and a space with -o or -t.
+sub format_prefix {
+	my( $self, $name, $offset ) = @_;
+
+	my $prefix = '';
+	$prefix .= "$name: " if $self->{show_filename};
+	$prefix .= sprintf "%7$self->{radix} ", $offset if defined $self->{radix};
+	return $prefix;
+	}
+}
+
+1;
+
+__END__
+
+=pod
+
+=encoding utf8
 
 =head1 NAME
 
@@ -20,121 +756,258 @@ strings - extract strings
 
 =head1 SYNOPSIS
 
-	strings [-afo] [-n length] [-t {d|o|x}] [file ...]
+	strings [-a] [-e encoding] [-f] [-h] [-n number | --bytes=number | -number]
+		[-o] [-t radix] [-v] [file ...]
 
 =head1 DESCRIPTION
 
-C<strings> prints strings gleaned from the given files
-(or from standard input.)  By default strings of less than 4 characters
-are ignored.  A string is considered to be any sequence of graphical ASCII
-characters (plus space and tab).
+This is a rewrite of PerlPowerTools' F<bin/strings>. It aims to act
+like FreeBSD's strings, which is elftoolchain's, down to its output,
+its error messages, and its exit status.
 
-Options:
+It prints each sequence of at least four printable characters in each
+file, or in standard input if there are no files. A printable
+character is a tab or a character from space to tilde. A string at
+the end of the input prints even with nothing after it.
 
-  -f            Print the file name with each string.
+Without C<-a>, it scans only the sections of an ELF file that are
+loaded into memory and have bytes in the file (C<SHF_ALLOC> and not
+C<SHT_NOBITS>). It scans anything else, an ELF core file with no
+sections, and standard input whole. It reports an ELF file whose
+header it can't read, and goes on to the next file.
 
-  -n length     Set the minimum length of strings to print; 4 by default.
+A Mach-O file, the kind that macOS uses, gets similar treatment on
+every platform. Without C<-a>, it scans all of the sections that have
+bytes in the file, except the machine code in C<__TEXT,__text>. In a
+universal file, it scans those sections for every architecture. It
+scans a Mach-O file whole if it has no sections or its headers are
+damaged.
 
-  -o            Print each string with the octal offset in the file.
-                (Same as -to).
+A Windows program (a PE file, such as an F<.exe> or F<.dll>) is
+scanned whole. Much of its text can be UTF-16, which the default
+encoding doesn't find, so scan it again with C<-e l>.
 
-  -t {d|o|x}    Print each string with the offset in the file;
-                specify decimal, octal or hexadecimal respectively.
+=head1 OPTIONS
 
-The -a option is included for compatibility with older versions but does
-nothing.
+=over 4
 
-=head1 BUGS
+=item * -a, --all
 
-  Things are seldom what they seem,
-  Skim milk masquerades as cream;
-  Highlows pass as patent leathers;
-  Jackdaws strut in peacock's feathers.
+Scan whole files, even ELF and Mach-O files.
+
+=item * -e ENCODING, --encoding=ENCODING
+
+The character encoding, from the first character of ENCODING: C<s>
+for 7-bit bytes (the default), C<S> for 8-bit bytes, where bytes over
+127 are printable too, C<b> or C<l> for big-endian or little-endian
+16-bit units, and C<B> or C<L> for big-endian or little-endian 32-bit
+units. A wide unit is printable only if it's an ASCII character, and
+units start at the beginning of the scan. Like FreeBSD, C<s> and C<S>
+keep the unit size from an earlier C<-e>, and look at only the first
+byte of each unit.
+
+=item * -f, --print-file-name
+
+Print the file name and a colon and space before each string.
+Standard input is C<{standard input}>.
+
+=item * -h, --help
+
+Print the usage text on standard error and exit 1.
+
+=item * -n NUMBER, --bytes=NUMBER
+
+The minimum length of a string. Like C's C<strtoimax>, only the
+leading digits count. A NUMBER that isn't positive is an error.
+
+=item * -0 through -9
+
+Add a digit to the minimum length, so C<-12> and C<-1 -2> are both 12.
+After C<-n>, digits add to its number, so C<-n 1 -2> is 12 too. A
+minimum length of 0, as from C<-0>, means the default of 4.
+
+=item * -o
+
+Print the octal offset of each string, the same as C<-t o>.
+
+=item * -t RADIX, --radix=RADIX
+
+Print the offset of each string in bytes from the start of the file,
+in decimal (C<d>), octal (C<o>), or hexadecimal (C<x>), from the first
+character of RADIX. The last of C<-o> and C<-t> wins.
+
+=item * -v, -V, --version
+
+Print the version and exit.
+
+=back
+
+Options can be bundled, can come after file names, and long options
+can be abbreviated. C<--> ends the options, and a lone C<-> is a file
+name, not standard input.
+
+=head1 DIFFERENCES FROM FREEBSD
+
+=over 4
+
+=item * The version is this program's, as
+C<strings VERSION (PerlPowerTools on Perl PERL_VERSION)>.
+
+=item * A message about an abbreviated long option names the whole
+option, so C<--byt> without a value is C<option `--bytes' requires an
+argument>. FreeBSD names C<--byt>.
+
+=item * C<--bytes=> with an empty value is a missing argument. FreeBSD
+reads the empty value as 0 and exits 64.
+
+=item * An unknown one-letter long option, such as C<--z>, is reported
+as if it were C<-z>.
+
+=item * Without C<-a>, only some sections of a Mach-O file are scanned.
+FreeBSD scans a Mach-O file whole, which C<-a> does here.
+
+=item * Only a plain file can be an ELF file. FreeBSD also reads pipes
+and devices to look for ELF.
+
+=item * A directory is skipped quietly on every platform, as FreeBSD
+does where it can open one.
+
+=back
+
+=head1 DIFFERENCES FROM MACOS
+
+Where macOS's strings (from Apple's cctools) and FreeBSD's conflict,
+this program does what FreeBSD's does, even on macOS:
+
+=over 4
+
+=item * C<-a> scans the whole file. On macOS, it scans every section,
+C<__TEXT,__text> included, but not the bytes outside the sections.
+
+=item * C<-> is a file name. On macOS, it's an option to scan the whole
+file. Use C<-a> for that.
+
+=item * C<-o> prints octal offsets. On macOS, they are decimal. Use
+C<-t d> for that.
+
+=item * Offsets from C<-t> are padded to 7 columns. On macOS, they have
+no padding.
+
+=item * Offsets in a universal file are from the start of the file. On
+macOS, they are from the start of each architecture's part of it.
+
+=item * Every architecture in a universal file is scanned. macOS scans
+only the one for the machine it's on, if the file has it. There is no
+C<-arch>.
+
+=item * A damaged Mach-O file, or one with no sections, is scanned
+whole. macOS reports an error for the first and prints nothing for the
+second.
+
+=item * Every type of section that has bytes in the file is scanned.
+macOS leaves out some types, such as DTrace's (C<S_DTRACE_DOF>), though
+its manual page doesn't say so. In a dSYM file, it also takes a section
+with no bytes in the file to be at the start of the file.
+
+=item * A tab is printable, and a form feed isn't. On macOS, a tab
+isn't, and a form feed is, except on standard input.
+
+=item * A string of exactly the minimum length prints even at the end
+of the input or of a section. macOS drops it.
+
+=item * The value for C<-n> must be positive, and anything after its
+digits is ignored. macOS allows 0, and rejects trailing characters.
+
+=item * Long options, C<-e>, C<-f>, C<-h>, and C<-v> work. macOS has
+none of them.
+
+=item * The error messages are FreeBSD's, and a directory isn't an
+error.
+
+=back
+
+It also doesn't look inside libraries: an archive (F<libx.a>) is
+scanned whole, and F<libx.a(foo.o)> is only a file name. macOS scans
+the sections of each object file in one.
+
+=head1 DIFFERENCES FROM GNU
+
+Linux has GNU's strings, from binutils. The two agree on C<-e>, C<-f>,
+C<-o>, C<-t>, and how offsets look. These are the main differences:
+
+=over 4
+
+=item * Without C<-a>, only some sections of an ELF or Mach-O file are
+scanned. GNU normally scans every file whole, as if it had C<-a>, and
+has C<-d> for only the loaded sections. Use C<-a> here to get what GNU
+does.
+
+=item * There is no C<-d>, C<-s>, C<-T>, C<-U>, or C<-w>, nor their
+long forms.
+
+=item * Wide units start at the beginning of the scan. GNU also finds
+wide strings at other offsets, such as UTF-16 at an odd one.
+
+=item * C<-> is a file name. In GNU, it's an option that cancels C<-d>
+for the files after it.
+
+=item * Digit options add up, so C<-1 -2> is 12. In GNU, the last one
+wins, so it's 2, and it also beats any C<-n>.
+
+=item * Anything after the digits in the value for C<-n> is ignored.
+GNU rejects it, but allows octal and hexadecimal numbers, such as
+C<0x10>.
+
+=item * C<-h> prints on standard error and exits 1. GNU prints on
+standard output and exits 0.
+
+=item * A directory is skipped quietly. GNU warns about it and exits 1.
+
+=item * The error messages are FreeBSD's.
+
+=back
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item * POSIXLY_CORRECT
+
+If it's set, options stop at the first file name, and an unknown
+short option is C<illegal> instead of C<invalid>.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item * 0 - no error
+
+=item * 1 - a file couldn't be opened or processed, a bad option, or C<-h>
+
+=item * 64 - a bad C<-n> value
+
+=back
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * FreeBSD's strings, F<contrib/elftoolchain/strings/strings.c>
+in L<https://github.com/freebsd/freebsd-src>
+
+=back
+
+=head1 AUTHOR
+
+brian d foy, C<< briandfoy@pobox.com >>
+
+I made heavy use of Claude Opus 5.5 to help with planning and with
+translating the behavior of elftoolchain's strings into Perl.
+
+=head1 LICENSE
+
+This program is available under the Artistic License 2.0.
 
 =cut
-
-use strict;
-
-use File::Basename qw(basename);
-use Getopt::Std qw(getopts);
-
-use vars qw($opt_a $opt_f $opt_o $opt_n $opt_t);
-
-use constant EX_SUCCESS => 0;
-use constant EX_FAILURE => 1;
-
-my $Program = basename($0);
-
-sub usage {
-	warn "usage: $Program [-afo] [-n length] [-t {d|o|x}] [file ...]\n";
-	exit EX_FAILURE;
-	}
-
-getopts( 'afon:t:' ) or usage();
-if (defined $opt_n) {
-    if ($opt_n !~ m/\A[0-9]+\Z/ || $opt_n == 0) {
-        warn "$Program: invalid minimum string length '$opt_n'\n";
-        exit EX_FAILURE;
-    }
-} else {
-    $opt_n = 4;
-}
-
-if ($opt_o) {
-    $opt_t = 'o';
-} elsif (defined $opt_t) {
-    my %EXPECT = (
-        'd' => 1,
-        'o' => 1,
-        'x' => 1,
-    );
-    usage() unless $EXPECT{$opt_t};
-}
-my $offset_format = "\%07$opt_t ";
-
-# Consider all graphic characters plus space and tab to be printable.
-# Escape all punctuation characters out of paranoia.
-
-my $punctuation = join '\\', split //, q/`~!@#$%^&*()-+={}|[]\:";'<>?,.\//;
-my $printable = '\w \t' . $punctuation;
-my $chunksize = 4096; # whatever
-
-for my $filename ( @ARGV )
-{
-    next if -d $filename;
-    my $in;
-    unless (open $in, '<', $filename) {
-        warn "$Program: Can't open '$filename': $!\n";
-        exit EX_FAILURE;
-    }
-    binmode $in;
-    scanfile($in, $filename);
-    close $in;
-}
-unless (@ARGV) {
-    scanfile(*STDIN, '<stdin>');
-}
-exit EX_SUCCESS;
-
-sub scanfile {
-    my ($fh, $filename) = @_;
-    my $offset = 0;
-
-    while ($_ or read($fh, $_, $chunksize))
-    {
-        $offset += length($1) if s/^([^$printable]+)//o;
-        my $string = '';
-
-	do {
-            $string .= $1 if s/^([$printable]+)//o;
-        } until ($_ or !read($fh, $_, $chunksize));
-
-        if ( length($string) >= $opt_n )
-        {
-            print $filename, ':' if $opt_f;
-            printf $offset_format, $offset if $opt_t;
-            print $string, "\n";
-        }
-        $offset += length($string);
-    }
-}

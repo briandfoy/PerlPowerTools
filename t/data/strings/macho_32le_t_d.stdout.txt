@@ -1,0 +1,4 @@
+    516 i386 in cstring
+    532 i386 runs to the end
+    552 in data of i386
+    571 i386 in data text

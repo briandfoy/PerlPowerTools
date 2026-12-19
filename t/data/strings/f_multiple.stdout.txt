@@ -1,0 +1,11 @@
+t/data/strings/input/mixed.bin: abcd
+t/data/strings/input/mixed.bin: hello world
+t/data/strings/input/mixed.bin: yz12345
+t/data/strings/input/mixed.bin: next line
+t/data/strings/input/mixed.bin: high
+t/data/strings/input/mixed.bin: bytes
+t/data/strings/input/mixed.bin:    spaces 
+t/data/strings/input/mixed.bin: C:\path\to\file.txt
+t/data/strings/input/mixed.bin: !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+t/data/strings/input/second.bin: second file
+t/data/strings/input/second.bin: more
