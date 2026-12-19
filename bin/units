@@ -12,7 +12,7 @@ use open qw(:std :utf8);
 Name: units
 Description: conversion program
 Author: Mark-Jason Dominus, mjd-perl-units@plover.com
-License: gpl
+License: perl
 
 =end metadata
 
@@ -939,6 +939,13 @@ version, or under Perl's 'Artistic License'.
 This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+
+These terms have not changed since this program first appeared in the
+PerlPowerTools repository, in the 2004 import of ppt 0.13 from CPAN.
+From 2014 to 2026, the metadata in this file mentioned only the GPL. It
+now says C<perl>, the closest label for a choice of the GPL or the
+Artistic License, although this program requires version 2 or later of
+the GPL.
 
 =cut
 
