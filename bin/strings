@@ -4,7 +4,7 @@
 
 Name: strings
 Description: extract strings
-Author: brian d foy
+Author: brian d foy, briandfoy@pobox.com
 License: artistic2
 
 =end metadata
@@ -1001,7 +1001,7 @@ in L<https://github.com/freebsd/freebsd-src>
 
 =head1 AUTHOR
 
-brian d foy, C<< briandfoy@pobox.com >>
+brian d foy C<< <briandfoy@pobox.com> >>
 
 I made heavy use of Claude Opus 5.5 to help with planning and with
 translating the behavior of elftoolchain's strings into Perl.
