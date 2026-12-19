@@ -1,4 +1,5 @@
 #!/usr/bin/perl
+# Generated from bin-PL/install.PL. Edit that, then run: perl bin-PL/install.PL
 
 =encoding utf8
 
@@ -182,7 +183,7 @@ sub install_dirs {
 
         my $bits;
         if ($symbolic) {
-            unless ( $bits = mod($mode, $dir) ) {
+            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, $dir) ) {
                 die "$Program: invalid mode: $mode\n";
             }
             $bits = oct $bits;
@@ -264,7 +265,7 @@ sub install_files {
         next unless $Unix;
         my $bits;
         if ($symbolic) {
-            unless ( $bits = mod($mode, $file) ) {
+            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, $file) ) {
                 die "$Program: invalid mode: $mode\n";
             }
             $bits = oct $bits;
@@ -275,6 +276,9 @@ sub install_files {
         modify_file($targ, $bits, \@st);
     }
 }
+
+{
+package PerlPowerTools::SymbolicMode;
 
 #
 # $Id: SymbolicMode.pm,v 1.1 2004/07/23 20:10:01 cwest Exp $
@@ -288,12 +292,17 @@ sub install_files {
 #
 #
 
+use strict;
+
 sub mod {
     my $symbolic     = shift;
     my $file         = shift;
+    my $mode         = shift; # starting mode if the file's isn't used
+       $mode         = '000' unless defined $mode;
 
     my @ugo          = qw/u g o/;
     my %bits         = ('s' => 8, 't' => 8, 'r' => 4, 'w' => 2, 'x' => 1);
+
 
     # For parsing.
     my $who_re       = '[augo]*';
@@ -301,7 +310,6 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    my $mode = '000';
     if ($symbolic =~ m/[\-\+]/) {
         my @st = stat $file;
         if (@st) {
@@ -454,7 +462,7 @@ sub mod {
 
                 # Apply.
                 foreach my $s (@set) {
-                    do {$perms {$s} |=  $bit; next} if ($operator eq '+' || $operator eq '=') ;
+                    do {$perms {$s} |=  $bit; next} if ($operator eq '+' || $operator eq '=');
                     do {$perms {$s} &= ~$bit; next} if $operator eq '-';
                     die "Weird operator `$operator' found\n";
                                                             # Should not happen.
@@ -478,6 +486,9 @@ sub mod {
     }
 
     join "" => $first, @perms {@ugo};
+}
+
+1;
 }
 
 __END__

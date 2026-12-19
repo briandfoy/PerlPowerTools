@@ -1,4 +1,5 @@
 #!/usr/bin/perl
+# Generated from bin-PL/mkfifo.PL. Edit that, then run: perl bin-PL/mkfifo.PL
 
 =encoding utf8
 
@@ -37,6 +38,9 @@ sub usage {
 	exit EX_FAILURE;
 }
 
+{
+package PerlPowerTools::SymbolicMode;
+
 #
 # $Id: SymbolicMode.pm,v 1.1 2004/07/23 20:10:01 cwest Exp $
 #
@@ -49,12 +53,17 @@ sub usage {
 #
 #
 
+use strict;
+
 sub mod {
     my $symbolic     = shift;
     my $file         = shift;
+    my $mode         = shift; # starting mode if the file's isn't used
+       $mode         = '000' unless defined $mode;
 
     my @ugo          = qw/u g o/;
     my %bits         = ('s' => 8, 't' => 8, 'r' => 4, 'w' => 2, 'x' => 1);
+
 
     # For parsing.
     my $who_re       = '[augo]*';
@@ -62,7 +71,6 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    my $mode = DEFAULT_MODE;
     if ($symbolic =~ m/[\-\+]/) {
         my @st = stat $file;
         if (@st) {
@@ -241,6 +249,9 @@ sub mod {
     join "" => $first, @perms {@ugo};
 }
 
+1;
+}
+
 sub get_mode {
 	my $mode = shift;
 	my $real_mode;
@@ -248,7 +259,7 @@ sub get_mode {
 	if ($mode =~ /^0?[0-7]{1,3}$/) {
 		$real_mode = oct $mode;
 	} else {
-		$real_mode = oct mod($mode);
+		$real_mode = oct PerlPowerTools::SymbolicMode::mod($mode, undef, DEFAULT_MODE);
 	}
 	if ($real_mode < 0) {
 		warn "$Program: bad file mode: '$mode'\n";
