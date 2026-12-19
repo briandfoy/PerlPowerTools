@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 
+use File::Temp qw(tempdir);
 use Test::More 1;
 
 require './t/lib/common.pl';
@@ -134,9 +135,15 @@ subtest 'encode non-ASCII input' => sub {
 	};
 
 subtest 'inputs are binary' => sub {
-	my $fh = $Class->open_input( 't/data/ppt/a.txt' );
+	my $bytes = "A\r\nB\r\n";
+	my $file  = tempdir( CLEANUP => 1 ) . '/crlf.txt';
+	open my $out, '>:raw', $file or die "$file: $!";
+	print {$out} $bytes;
+	close $out;
+
+	my $fh = $Class->open_input( $file );
 	ok( $fh, 'opened the file' );
-	ok( ! grep( { $_ eq 'crlf' } PerlIO::get_layers( $fh ) ), 'no crlf layer on a file' );
+	is( join( '', <$fh> ), $bytes, 'CRLF bytes are unchanged' );
 	};
 
 subtest 'encode files' => sub {
