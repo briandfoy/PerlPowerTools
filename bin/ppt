@@ -216,6 +216,26 @@ the first C<|> are allowed, and so are CRLF line endings. Lines of
 dashes or underscores are skipped as the edges of the tape. Anything
 else is invalid.
 
+=head2 Other versions of ppt
+
+The first B<ppt> was in Seventh Edition Unix in 1979. It encoded
+standard input, and had no option to decode. These versions read
+standard input too if they have no arguments, but differ otherwise:
+
+    Version           Arguments  Eighth bit  Decoding
+    ----------------  ---------  ----------  -------------------------
+    NetBSD, bsdgames  text       always      -d
+    OpenBSD           text       always      -d, with -b for raw bytes
+    Perl Power Tools  files      with -b     -d
+
+The BSD versions punch the text of their arguments instead of reading
+files. When decoding, NetBSD and bsdgames add a newline if the output
+doesn't end in one, and OpenBSD shows unprintable characters in a
+visible form unless you use its B<-b>.
+
+The rows of tape are the same in all three. The BSD versions print
+underscores at the edges instead of dashes, and B<-d> accepts either.
+
 =head1 OPTIONS
 
 =over 4
