@@ -156,6 +156,7 @@ t/bc/standard.t
 t/bc/statements.t
 t/bc/strings.t
 t/cat/cat.t
+t/chmod/symbolic_mode.t
 t/cp/gh-115-copy-into-dir.t
 t/cut/cut.t
 t/date/date.t
@@ -171,6 +172,7 @@ t/id/modulino.t
 t/id/process.t
 t/id/usage.t
 t/id/user.t
+t/install/symbolic_mode.t
 t/kill/files.t
 t/kill/kill_signals.pl
 t/kill/tables.t
@@ -183,6 +185,8 @@ t/ls/ls.t
 t/mimedecode/000.basic.t
 t/mimedecode/files.t
 t/mimedecode/run.t
+t/mkdir/symbolic_mode.t
+t/mkfifo/symbolic_mode.t
 t/nl/nl.t
 t/od/od.t
 t/pom/pom.t
