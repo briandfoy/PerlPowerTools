@@ -49,7 +49,7 @@ sub run {
 			}
 
 		foreach my $option ( split //, $1 ) {
-			if( $option eq 'd' ) {
+			if( $option eq 'd' or $option eq 'b' ) {
 				$opts{$option} = 1;
 				next;
 				}
@@ -62,7 +62,7 @@ sub run {
 	binmode $class->output_fh;
 
 	my $method = $opts{'d'} ? 'decode' : 'encode';
-	$class->exit( $class->$method(@args) );
+	$class->exit( $class->$method( \%opts, @args ) );
 	}
 
 sub error  { print {shift->error_fh}  $_[0] }
@@ -99,7 +99,7 @@ sub input_name {
 	}
 
 sub encode {
-	my( $class, @files ) = @_;
+	my( $class, $opts, @files ) = @_;
 
 	my $status = EX_SUCCESS;
 	my $warned = 0;
@@ -112,12 +112,12 @@ sub encode {
 			};
 		local $/ = \8192;
 		while( defined( my $chunk = <$fh> ) ) {
-			if( ! $warned and $chunk =~ m/[\x80-\xff]/ ) {
+			if( ! $opts->{'b'} and ! $warned and $chunk =~ m/[\x80-\xff]/ ) {
 				$class->error( sprintf "ppt: warning: %s has non-ASCII bytes; only the low 7 bits are punched\n",
 					$class->input_name($file) );
 				$warned = 1;
 				}
-			$class->output( join '', map { $class->encode_byte($_) } split //, $chunk );
+			$class->output( join '', map { $class->encode_byte( $_, $opts->{'b'} ) } split //, $chunk );
 			}
 		}
 	$class->output( BORDER );
@@ -126,15 +126,16 @@ sub encode {
 	}
 
 sub encode_byte {
-	my( $class, $byte ) = @_;
+	my( $class, $byte, $binary ) = @_;
 	my $bits = unpack 'B8', $byte;
-	$bits =~ s/.(....)(...)/$1.$2/;
+	$bits =~ s/\A./0/ unless $binary;
+	$bits =~ s/(.....)(...)/$1.$2/;
 	$bits =~ tr/01/ o/;
-	"| $bits|\n";
+	"|$bits|\n";
 	}
 
 sub decode {
-	my( $class, @files ) = @_;
+	my( $class, $opts, @files ) = @_;
 
 	my $status = EX_SUCCESS;
 
@@ -173,7 +174,7 @@ sub decode_line {
 
 sub usage { $_[0]->error( $_[0]->usage_message ) }
 
-sub usage_message   { "usage: ppt [-d] [file ...]\n" }
+sub usage_message   { "usage: ppt [-bd] [file ...]\n" }
 sub version_message { "ppt version $VERSION (PerlPowerTools using Perl $^V)\n" }
 
 sub exit { CORE::exit($_[1]) }
@@ -184,7 +185,7 @@ ppt - reformat input as paper tape
 
 =head1 SYNOPSIS
 
-    ppt [-d] [file ...]
+    ppt [-bd] [file ...]
     ppt --help
     ppt --version
 
@@ -197,13 +198,16 @@ first row and after the last. A FILE of C<-> is standard input.
 
 Only the low seven bits of each byte are punched, so B<ppt> warns once
 if the input has any non-ASCII bytes. The tape is the same either way.
+With B<-b>, B<ppt> punches all eight bits and doesn't warn, so B<-d>
+can recover any input.
 
 Real one-inch paper tape had eight tracks, five on one side of the
 sprocket holes and three on the other, which is the layout B<ppt>
 draws. ASCII needs only seven of them. Teletypes such as the Model 33
 used the eighth track for parity, or always punched it. Program tapes
 used it too: PDP-8 tapes marked their leader and trailer with it, and
-PDP-11 loader tapes held whole 8-bit bytes. B<ppt> leaves it blank.
+PDP-11 loader tapes held whole 8-bit bytes. B<ppt> leaves it blank
+unless you use B<-b>.
 
 With B<-d>, B<ppt> reads paper tape in that format and writes the bytes
 it encodes. Each row is a C<|>, five holes, the C<.>, three holes, and
@@ -215,6 +219,11 @@ else is invalid.
 =head1 OPTIONS
 
 =over 4
+
+=item * -b
+
+Punch all eight bits of each byte, for binary input. This does nothing
+with B<-d>, which always reads all eight.
 
 =item * -d
 

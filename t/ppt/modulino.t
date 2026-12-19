@@ -71,6 +71,8 @@ subtest encode_byte => sub {
 		my( $byte, $expected, $label ) = @$row;
 		is( $Class->encode_byte( $byte ), $expected, $label );
 		}
+
+	is( $Class->encode_byte( "\xc1", 1 ), "|oo   .  o|\n", 'the high bit is punched for binary' );
 	};
 
 subtest decode_line => sub {
@@ -132,6 +134,21 @@ subtest 'encode non-ASCII input' => sub {
 		my $result = run_ppt( join '', map { chr } 0 .. 0x7f );
 		is( $result->{stderr}, '', 'no warning' );
 		};
+	};
+
+subtest 'encode with -b' => sub {
+	my $bytes  = join '', map { chr } 0 .. 0xff;
+	my $result = run_ppt( $bytes, '-b' );
+	is( $result->{stderr}, '', 'no warning for non-ASCII bytes' );
+	is( $result->{exit}, 0, 'exit status is 0' );
+
+	foreach my $options ( [ '-d' ], [ '-d', '-b' ], [ '-db' ] ) {
+		my $decoded = run_ppt( $result->{stdout}, @$options );
+		ok( $decoded->{stdout} eq $bytes, "every byte comes back with @$options" );
+		is( $decoded->{exit}, 0, 'exit status is 0' );
+		}
+
+	is( run_ppt( 'AB', '-b' )->{stdout}, run_ppt( 'AB' )->{stdout}, 'the tape for ASCII is the same' );
 	};
 
 subtest 'inputs are binary' => sub {
@@ -211,7 +228,7 @@ subtest 'options' => sub {
 
 	subtest '--help' => sub {
 		my $result = run_ppt( '', '--help' );
-		like( $result->{stdout}, qr/\Ausage: ppt \[-d\] \[file \.\.\.\]\n/, 'usage on standard output' );
+		like( $result->{stdout}, qr/\Ausage: ppt \[-bd\] \[file \.\.\.\]\n/, 'usage on standard output' );
 		is( $result->{stderr}, '', 'no error output' );
 		is( $result->{exit}, 0, 'exit status is 0' );
 		};
