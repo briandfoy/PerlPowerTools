@@ -198,6 +198,13 @@ first row and after the last. A FILE of C<-> is standard input.
 Only the low seven bits of each byte are punched, so B<ppt> warns once
 if the input has any non-ASCII bytes. The tape is the same either way.
 
+Real one-inch paper tape had eight tracks, five on one side of the
+sprocket holes and three on the other, which is the layout B<ppt>
+draws. ASCII needs only seven of them. Teletypes such as the Model 33
+used the eighth track for parity, or always punched it. Program tapes
+used it too: PDP-8 tapes marked their leader and trailer with it, and
+PDP-11 loader tapes held whole 8-bit bytes. B<ppt> leaves it blank.
+
 With B<-d>, B<ppt> reads paper tape in that format and writes the bytes
 it encodes. Each row is a C<|>, five holes, the C<.>, three holes, and
 a C<|>, where each hole is an C<o> or a space. Spaces and tabs before
