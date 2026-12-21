@@ -100,7 +100,6 @@ sub TIEHANDLE {
         'scrap'   => '',  # Incomplete line.
         'EOF'     => 0,   # Finished reading current file.
         'count'   => 0,   # Current line number.
-        'ends'    => [],  # Array of ORS for 'autoline'.
         'error'   => 0,
     };
 
@@ -141,9 +140,6 @@ sub TIEHANDLE {
     # Keep track of current file.
     $ARGV = *$self->{files}[0][0];
 
-    # Save $\ in case 'autoline' changes it.
-    *$self->{ORS} = $\;
-
     # Process record separator.
     my ($RS) = map {
         ! defined $_                      ? '\n'     : # Default to newline.
@@ -169,18 +165,6 @@ sub TIEHANDLE {
             line    => qr/((?s:.*?)$RS|(?s:.+))/,   # Match whole line.
         };
     }
-
-    # autoline      => boolean to indicate if option was set
-    # autoline_ors  => output record separator
-    # chomp         => separate from rest of autoline
-    @{*$self}{qw/autoline_ors autoline/} = (*$self->{autoline}, 1)
-        if exists *$self->{autoline};
-    *$self->{chomp} = *$self->{autoline} && defined $_ && ! length $_
-        for *$self->{autoline_ors};
-    *$self->{chomp} and undef *$self->{autoline};
-    *$self->{autoline_ors} = "\n\n"
-        if *$self->{paragraph} && ! defined *$self->{autoline};
-
     bless $self, $class;
 }
 
@@ -190,7 +174,6 @@ sub READLINE {
     @{*$self->{lines}} or *$self->{lines} = $self->get_lines or return;
 
     $. = ++*$self->{count}       if *$self->{autocount};
-    $\ = pop @{*$self->{ends}}   if *$self->{autoline};
 
     pop @{*$self->{lines}};
 }
@@ -207,8 +190,6 @@ sub get_lines {
     if (*$self->{EOF}) {
         shift @{*$self->{files}};
         unless (@{*$self->{files}}) {
-            $\ = *$self->{ORS} if *$self->{autoline};
-            *$self->{autoline} = 0;
             return;
         }
         $ARGV = *$self->{files}[0][0];
@@ -262,36 +243,7 @@ sub get_lines {
     #   Full chunk:     a1b2c3
     #   Half chunk:     a1b2c
 
-    if (*$self->{chomp}) {
-        @lines = split /$re{RS}/, $_, -1;
-            # Full:  a b c ''
-            # Half:  a b c
-        *$self->{scrap} = *$self->{EOF} ? '' : shift @lines;
-        length $lines[-1] or pop @lines;
-            # Full:  b c
-            # Half:  b c
-    } elsif (*$self->{autoline}) {
-        if (defined *$self->{autoline_ors}) {
-            @lines = split /$re{RS}/, $_, -1;
-                # Full:  a b c ''
-                # Half:  a b c
-            *$self->{scrap} = *$self->{EOF} ? '' : shift @lines;
-            my $last = pop @lines;
-            @ends = (*$self->{autoline_ors}) x @lines;
-            push @lines, $last and push @ends, '' if length $last;
-                # Full:  [a] b c + ors ors
-                # Half:  [a] b c + ors ''
-        } else {
-            my @array = split /$re{capture}/, $_, -1;
-                # Full:  a 1 b 2 c 3 ''
-                # Half:  a 1 b 2 c
-            *$self->{scrap} = *$self->{EOF} ? '' : join '', splice @array, 0, 2;
-            length $array[-1] ? push @array, '' : pop @array;
-            push @lines, shift @array and push @ends, shift @array while @array;
-                # Full:  [a1] b c + 2 3
-                # Half:  [a1] b c + 2 ''
-        }
-    } elsif (*$self->{before}) {
+    if (*$self->{before}) {
         if (*$self->{paragraph}) {
             @lines = split /$re{RS}/, $_, -1;
                 # Full:  a b c ''
@@ -341,17 +293,12 @@ sub get_lines {
                 # Half:  [a1] b2 c
         }
     }
-
-    # For autoline mode.
-    *$self->{ends} = \@ends;
-
     \@lines;
 }
 
 sub CLOSE {
     my $self = shift;
     $. = *$self->{count} = 0;
-    $\ = *$self->{ORS} if *$self->{autoline};
 }
 
 sub DESTROY {
