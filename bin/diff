@@ -382,7 +382,6 @@ sub output_old_diff {
 
 sub output_unified_diff {
     my ($hunk, $fileref1, $fileref2) = @_;
-    my @blocklist;
 
     # Calculate item number range.
     my $range1 = $hunk->unified_range(1);
