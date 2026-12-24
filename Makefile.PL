@@ -181,7 +181,7 @@ my %WriteMakefile = (
 	'INSTALLSITEMAN1DIR' =>  '$(INSTALL_BASE)/man/man1',
 	'INSTALLSITEMAN3DIR' =>  '$(INSTALL_BASE)/man/man3',
 
-	clean => { FILES => "$dist-*" },
+	clean => { FILES => "$dist-[0-9]* $dist-v[0-9]*" },
 	test => {TESTS => 't/*.t t/*/*.t'}
 	);
 
