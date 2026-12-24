@@ -571,7 +571,7 @@ sub execute {
 			$self->print_text( _unescape( $value->text ) . "\n" );
 			return;
 			}
-		$self->_print_value( $value, newline => 1 );
+		$self->print_number( $value, newline => 1 );
 		$self->{last} = $value;
 		}
 	elsif( $type eq 'string' ) {
@@ -588,7 +588,7 @@ sub execute {
 				$self->print_text( _unescape( $value->text ) );
 				next;
 				}
-			$self->_print_value($value);
+			$self->print_number( $value );
 			$self->{last} = $value;
 			}
 		}
@@ -921,11 +921,6 @@ sub _invoke {
 	die $error if $error;
 	return VOID if $function->{void};
 	return( ( ref $signal eq ref {} ) ? $signal->{return} : PerlPowerTools::bc::Number->new(0) );
-	}
-
-sub _print_value {
-	my( $self, $value, %args ) = @_;
-	$self->print_number( $value, %args );
 	}
 
 # The backslash escapes in a print statement's strings. bc prints any
@@ -2530,7 +2525,7 @@ sub _print {
 			$bc->print_text( PerlPowerTools::bc::_unescape( $item->text ) );
 			}
 		else {
-			$bc->_print_value($item);
+			$bc->print_number( $item );
 			$bc->{last} = $item;
 			}
 		}
@@ -2543,7 +2538,7 @@ sub _show {
 		$bc->print_text( PerlPowerTools::bc::_unescape( $value->text ) . "\n" );
 		return;
 		}
-	$bc->_print_value( $value, newline => 1 );
+	$bc->print_number( $value, newline => 1 );
 	$bc->{last} = $value;
 	}
 
