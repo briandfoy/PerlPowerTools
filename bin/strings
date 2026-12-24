@@ -729,17 +729,6 @@ sub find_strings {
 
 	return;
 	}
-
-# What goes before each string: the name and a space with -f, and the
-# offset right-aligned in 7 columns and a space with -o or -t.
-sub format_prefix {
-	my( $self, $name, $offset ) = @_;
-
-	my $prefix = '';
-	$prefix .= "$name: " if $self->{show_filename};
-	$prefix .= sprintf "%7$self->{radix} ", $offset if defined $self->{radix};
-	return $prefix;
-	}
 }
 
 1;
