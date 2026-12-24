@@ -200,7 +200,7 @@ sub get_lines {
     my %re   = %{*$self->{RE}};
     my $size = *$self->{size};
     my $fh   = *$self->{files}[0][1];
-    my (@lines, @ends);
+    my @lines;
 
     if (*$self->{files}[0][0] eq '-') {
         # Next chunk of data comes from STDIN.
