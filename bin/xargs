@@ -272,7 +272,6 @@ sub setup_command {
 		while( @utility ) {
 			my $word = shift @utility;
 			if( $self->{Jflag} and $word eq $self->{replstr} ) {
-				$self->{jfound} = 1;
 				@jargs = @utility;
 				$cnt += length($_) + 1 foreach @jargs;
 				last;
@@ -508,7 +507,7 @@ sub _command {
 	return (
 		@{ $self->{av} },
 		@{ $self->{xp} },
-		( $self->{jfound} ? @{ $self->{jargs} } : () ),
+		@{ $self->{jargs} },
 		);
 	}
 
