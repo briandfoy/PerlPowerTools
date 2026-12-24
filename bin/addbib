@@ -143,7 +143,6 @@ sub get_record {
 	my @Prompts = @_;
 	my @lines = ();
 
-	print STDERR "get_record: start\n";
 	PROMPT: for (my $i=0; $i < @Prompts; $i++)  {
 		next PROMPT if( $opt_a and $Prompts[$i][0] eq ABSTRACT );
 
@@ -169,8 +168,6 @@ sub get_record {
 			push @lines, "$Prompts[$i][1]\t$_\n";
 			}
 		}
-	print STDERR "get_record: end\n";
-
 
 	return \@lines;
 	}
