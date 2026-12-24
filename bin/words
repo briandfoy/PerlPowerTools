@@ -155,9 +155,9 @@ the specified length.
 
 The list of words, found with the executable.
 
-For a comprehensive word list, the author recommends the ENABLE word
-list, with more than 172,000 words, which can be found at
-http://personal.riverusers.com/~thegrendel/software.html.
+For some starter word lists, see the English Speller Database (ESDB)
+(L<https://wordlist.aspell.net>).
+
 
 =back
 
