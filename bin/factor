@@ -437,6 +437,6 @@ Written by brian d foy C<< <briandfoy@pobox.com> >>, based on FreeBSD factor.
 
 =head1 COPYRIGHT
 
-Copyright (c) 2026 brian d foy.
+Copyright (c) 2026-2027 brian d foy.
 
 This code is licensed under the Artistic License 2.
