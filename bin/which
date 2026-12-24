@@ -24,7 +24,7 @@ use constant EX_PARTIAL => 1;
 use constant EX_FAILURE => 2;
 
 my $Program = basename($0);
-my ($VERSION) = '1.7';
+my ($VERSION) = '1.8';
 
 sub usage {
     warn "usage: $Program [-as] program ...\n";
@@ -45,47 +45,18 @@ my $PATHVAR = 'PATH';
 my $path_sep = ':';
 my @PATHEXT = ();
 
-my $Is_DOSish = ($^O eq 'MSWin32') ||
-                ($^O eq 'dos') ||
-                ($^O eq 'os2') ;
-
-if ($Is_DOSish) {
+if ($^O eq 'MSWin32' || $^O eq 'dos' || $^O eq 'os2') {
     $path_sep = ';';
-}
-if ($^O eq 'MacOS') {
-    $path_sep = '\,';
-    $PATHVAR = 'Commands';
-    # since $ENV{Commands} contains a trailing ':'
-    # we don't need it here:
 }
 
 # Split the path.
 if (defined($ENV{$PATHVAR})) {
     @PATH = split /$path_sep/ => $ENV{$PATHVAR};
 }
-# Add OS dependent elements.
-if ($^O eq 'VMS') {
-    my $i = 0;
-    my $path_element = undef;
-    while (defined($path_element = $ENV{"DCL\$PATH;$i"})) {
-        push(@PATH, $path_element);
-        $i++;
-    }
-    # PATH may be a search list too
-    $i = 0;
-    $path_element = undef;
-    while (defined($path_element = $ENV{"PATH;$i"})) {
-        push(@PATH, $path_element);
-        $i++;
-    }
-    # PATH and DCL$PATH are likely to use native dirspecs.
-}
-
 # trailing file types (NT/VMS)
 if (defined($ENV{PATHEXT})) {
     @PATHEXT = split /$path_sep/ => $ENV{PATHEXT};
 }
-if ($^O eq 'VMS') { @PATHEXT = qw(.exe .com); }
 
 my $rc = EX_SUCCESS;
 
@@ -102,52 +73,18 @@ foreach my $command (@ARGV) {
         }
     }
 
-    if ($^O eq 'VMS') {
-        my $symbol = `SHOW SYMBOL $command`; # line feed returned
-        if (!$?) {
-            print "$symbol" unless $opt{'s'};
-            $found = 1;
-            next COMMAND unless $opt{'a'};
-        }
-    }
-    elsif ($^O eq 'MacOS') {
-        my @aliases = split /$path_sep/ => $ENV{Aliases};
-        foreach my $alias (@aliases) {
-            if (lc($alias) eq lc($command)) {
-                # MPW-Perl cannot resolve using `Alias $alias`
-                print "Alias $alias\n" unless $opt{'s'};
-                $found = 1;
-                next COMMAND unless $opt{'a'};
-            }
-        }
-    }
-    next COMMAND if $found;
-
     foreach my $dir (@PATH) {
         my $path = File::Spec->catfile($dir, $command);
 
-        if (-d $path) {
-            next;
-        }
-        if ($^O eq 'MacOS') {
-            if (-e $path) {
-                print "$path\n" unless $opt{'s'};
-                $found = 1;
-                next COMMAND unless $opt{'a'};
-            }
-        }
-        else {
-            if (-x $path) {
-                print "$path\n" unless $opt{'s'};
-                $found = 1;
-                next COMMAND unless $opt{'a'};
-            }
+        next if -d $path;
+        if (-x $path) {
+            print "$path\n" unless $opt{'s'};
+            $found = 1;
+            next COMMAND unless $opt{'a'};
         }
         foreach my $ext (@PATHEXT) {
             my $pathext = $path . $ext;
-            if (-d $pathext) {
-                next;
-            }
+            next if -d $pathext;
             if (-x $pathext) {
                 print "$pathext\n" unless $opt{'s'};
                 $found = 1;
@@ -203,8 +140,7 @@ Use I<which -- --> to find the path to I<-->.
 
 =head1 ENVIRONMENT
 
-The environment variable I<$PATH> (also I<DCL$PATH> under DCL; or
-I<$Commands> under MPW) is used to find the list of directories
+The environment variable I<$PATH> is used to find the list of directories
 to check for commands.  The variable I<%PATHEXT%> is examined for
 command extensions if it exists.
 
@@ -213,9 +149,6 @@ command extensions if it exists.
 Traditionally, I<which> also parses ones F<~/.cshrc> file to look for
 aliases, and reporting the alias when applicable. This version of
 I<which> does not do that, because there are more shells than I<csh>.
-
-I<which> will examine aliases under MPW (Mac) and symbols under DCL
-(VMS).
 
 =head1 AUTHOR
 
