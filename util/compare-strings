@@ -1,0 +1,748 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+=encoding utf8
+
+=head1 NAME
+
+compare-strings - find where bin/strings and the system's strings don't match
+
+=head1 SYNOPSIS
+
+	% util/compare-strings                    # a few files of each type
+	% util/compare-strings --count 50 /bin    # more of them, from /bin
+	% util/compare-strings --list             # the files it would use, then exit
+	% util/compare-strings --seed 2           # use other files and options
+	% util/compare-strings --strings FILE     # use another copy of bin/strings
+
+=head1 DESCRIPTION
+
+This looks through directories for files, sorts them into types by
+their first bytes and their extensions, and takes a few of each type.
+It looks at no more than 500 files with the same extension.
+It gives each file to F<bin/strings> and to F</usr/bin/strings>, which
+can be the one from macOS or from GNU, in several ways:
+
+=over 4
+
+=item * C<whole>: every byte of the file, which is C<-a> for
+F<bin/strings> and GNU, and C<-> for macOS
+
+=item * C<default>: only some of the sections of an ELF or Mach-O file,
+which takes C<-d> for GNU
+
+=item * C<stdin>: on standard input
+
+=item * C<wide>: every byte of the file, with C<-e> and one of the
+16-bit or 32-bit encodings (only for GNU)
+
+=back
+
+The minimum length and the radix for the offsets change from one file
+to the next. The same seed always picks the same files and options, as
+long as the files are the same.
+
+The Pod in F<bin/strings> lists where it's different from the others on
+purpose, and this takes those into account.
+
+=head2 GNU
+
+The output has to be the same, byte for byte, and some of the files use
+C<-f> or C<-e S>. There are some exceptions:
+
+=over 4
+
+=item * GNU finds wide strings at any offset. F<bin/strings> finds them
+only at a multiple of the size of a character. The report counts the
+extra ones as explained.
+
+=item * With C<-d>, GNU scans all of an ELF file that has nothing to
+load. F<bin/strings> finds nothing in it, as FreeBSD does. The report
+counts this as explained if L<readelf(1)> agrees that there's nothing.
+
+=item * GNU might read the sections in another order, such as when
+F<.dynstr> comes before F<.dynsym>. The report counts this as explained
+if L<objdump(1)> has them in another order too.
+
+=item * With C<-d>, GNU also looks inside other formats that it knows,
+such as Intel HEX and some Windows files, and might not know about
+Mach-O. There's no C<default> comparison for those.
+
+=back
+
+=head2 macOS
+
+=over 4
+
+=item * A tab is printable only in F<bin/strings>, and a form feed only
+in macOS. This breaks up the strings from both of them at tabs and form
+feeds, then ignores the pieces that are shorter than the minimum.
+
+=item * In a universal file, macOS's offsets are from the start of the
+architecture, so this asks for each architecture and adjusts them.
+
+=item * Some strings should be in only one of the outputs, such as one
+of exactly the minimum length at the end of a section. The report
+counts these as explained. The sections come from L<otool(1)>, not from
+F<bin/strings>.
+
+=item * The programs scan different parts of ELF files and archives by
+default, so there's no C<default> comparison for those.
+
+=back
+
+macOS doesn't have C<-e> or C<-f>, so this doesn't check them there.
+
+=head2 Exit status
+
+This exits with 1 if there is a difference that isn't explained.
+
+=cut
+
+use Cwd            qw(abs_path);
+use File::Basename qw(dirname);
+use File::Temp     qw(tempdir);
+use Getopt::Long   qw(GetOptions);
+use List::Util     qw(shuffle);
+use Storable       qw(nstore retrieve);
+
+use constant THEIRS  => '/usr/bin/strings';
+use constant TIMEOUT => 120;    # seconds before giving up on a program
+use constant LONGEST => 1022;   # macOS cuts strings to this for - and standard input
+use constant OPEN    => 500;    # files with the same extension to look at
+use constant SHOW    => 5;      # strings to show from each side of a difference
+
+my %options = (
+	count      => 2,
+	jobs       => 8,
+	'max-size' => 50_000_000,
+	seed       => 1,
+	strings    => dirname( dirname( abs_path(__FILE__) ) ) . '/bin/strings',
+	);
+GetOptions( \%options, qw(count=i jobs=i list max-size=i seed=i strings=s) ) or exit 2;
+die "There is no $options{strings}\n" unless -f $options{strings};
+
+my $is_gnu = ( output_of( THEIRS, '--version' ) || '' ) =~ m/\bGNU\b/;
+
+my @dirs = @ARGV ? @ARGV : $is_gnu ? '/usr' : grep { -d } qw(
+	/usr/local /bin /sbin /usr/bin /usr/lib /usr/libexec /usr/sbin /usr/share
+	);
+
+my $temp = tempdir( CLEANUP => 1 );
+srand $options{seed};
+my @cases = cases( files_by_type(@dirs) );
+die "There are no files to compare in @dirs\n" unless @cases;
+
+if( $options{list} ) {
+	print map { "$_->{type}\t$_->{file}\n" } @cases;
+	exit;
+	}
+
+my @results = run_cases(@cases);
+print report(@results);
+exit( ( grep { $_->{verdict} eq 'different' } @results ) ? 1 : 0 );
+
+# The files in DIRS, as TYPE => [ FILES ]. Opening every file takes a
+# long time, so this opens only some of those with the same extension.
+sub files_by_type {
+	my $found = output_of( '/usr/bin/find', @_, '-type', 'f', '-size', '-' . ( 1 + $options{'max-size'} ) . 'c', '-print0' );
+
+	my %by_extension;
+	foreach my $file ( split /\0/, $found ) {
+		push @{ $by_extension{ extension($file) } }, $file;
+		}
+
+	my %files;
+	foreach my $extension ( sort keys %by_extension ) {
+		my @some = shuffle sort @{ $by_extension{$extension} };
+		splice @some, OPEN if length $extension and @some > OPEN;
+		foreach my $file ( @some ) {
+			my $kind = kind_of_file($file);
+			push @{ $files{"$kind$extension"} }, $file if defined $kind;
+			}
+		}
+	return \%files;
+	}
+
+# Pick the files and the options to use with them
+sub cases {
+	my( $files ) = @_;
+	my @cases;
+	foreach my $type ( sort keys %$files ) {
+		my @picked = shuffle sort @{ $files->{$type} };
+		splice @picked, $options{count} if @picked > $options{count};
+		foreach my $file ( @picked ) {
+			my $min = rand() < 0.5 ? 4 : ( 1, 2, 3, 5, 6, 8, 13, 40 )[ rand 8 ];
+			push @cases, {
+				type  => $type,
+				file  => $file,
+				min   => $min,
+				radix => (qw(d o x))[ rand 3 ],
+				args  => [ rand() < 0.5 ? "-$min" : ( '-n', $min ) ],
+				};
+			next unless $is_gnu;
+			push @{ $cases[-1]{args} }, '-f' if rand() < 0.3;
+			$cases[-1]{narrow} = [ rand() < 0.3 ? qw(-e S) : () ];
+			$cases[-1]{wide}   = (qw(b l B L))[ rand 4 ];
+			}
+		}
+	return @cases;
+	}
+
+# The extension with a space before it, or nothing
+sub extension {
+	my( $file ) = @_;
+	return $file =~ m{[^/]\.([A-Za-z][A-Za-z0-9_+-]{0,9})\z} ? ' .' . lc $1 : '';
+	}
+
+sub kind_of_file {
+	my( $file ) = @_;
+	open my $fh, '<:raw', $file or return;
+	my $head = '';
+	defined read $fh, $head, 4096 or return;
+	return kind($head);
+	}
+
+# The kind of file by its first bytes
+sub kind {
+	my( $head ) = @_;
+	return 'empty' unless length $head;
+
+	my @macho_types = qw(unknown object executable fvmlib core preload dylib
+		dylinker bundle dylib-stub dsym kext fileset);
+	if( $head =~ m/\A(?:\xfe\xed\xfa[\xce\xcf]|([\xce\xcf]\xfa\xed\xfe))/ ) {
+		my $number = unpack defined $1 ? 'x12 V' : 'x12 N', $head . "\0" x 16;
+		return 'Mach-O ' . ( $macho_types[$number] || 'unknown' );
+		}
+	if( $head =~ m/\A\xca\xfe\xba[\xbe\xbf]/ ) {
+		return unpack( 'x4 N', $head . "\0" x 8 ) < 45 ? 'Mach-O universal' : 'Java class';
+		}
+
+	if( $head =~ m/\A\x7fELF/ ) {
+		my( $class, $data, $little, $big ) = unpack 'x4 C C x10 v X2 n', $head . "\0" x 18;
+		my $number = $data == 2 ? $big : $little;
+		return join ' ', 'ELF', $class == 2 ? '64-bit' : '32-bit', $data == 2 ? 'big' : 'little',
+			(qw(none object executable shared core))[$number] || 'unknown';
+		}
+
+	my @kinds = (
+		[ 'archive'     => qr/\A!<(?:arch|thin)>\n/ ],
+		[ 'Windows'     => qr/\AMZ/ ],
+		[ 'LLVM bitcode' => qr/\ABC\xc0\xde/ ],
+		[ 'WebAssembly' => qr/\A\0asm/ ],
+		[ 'SQLite'      => qr/\ASQLite format 3\0/ ],
+		[ 'bplist'      => qr/\Abplist/ ],
+		[ 'PDF'         => qr/\A%PDF/ ],
+		[ 'PostScript'  => qr/\A(?:%!|\x80\x01)/ ],
+		[ 'font'        => qr/\A(?:OTTO|ttcf|true|wOF[F2]|\0\x01\0\0)/ ],
+		[ 'PNG'         => qr/\A\x89PNG/ ],
+		[ 'JPEG'        => qr/\A\xff\xd8\xff/ ],
+		[ 'GIF'         => qr/\AGIF8/ ],
+		[ 'zip'         => qr/\APK\x03\x04/ ],
+		[ 'gzip'        => qr/\A\x1f\x8b/ ],
+		[ 'bzip2'       => qr/\ABZh/ ],
+		[ 'xz'          => qr/\A\xfd7zXZ/ ],
+		[ 'zstd'        => qr/\A\x28\xb5\x2f\xfd/ ],
+		[ 'UTF-16'      => qr/\A(?:\xff\xfe|\xfe\xff)/ ],
+		[ 'script'      => qr/\A#!/ ],
+		[ 'text'        => qr/\A[\t\n\f\r\x20-\x7e]*\z/ ],
+		[ 'text, not ASCII' => qr/\A[\t\n\f\r\x1b\x20-\x7e\x80-\xff]*\z/ ],
+		);
+	foreach my $pair ( @kinds ) {
+		return $pair->[0] if $head =~ $pair->[1];
+		}
+	return 'data';
+	}
+
+# Compare several files at the same time, the biggest ones first. Each
+# one has its own process, which leaves its results in a file.
+sub run_cases {
+	my( @cases ) = @_;
+	my @waiting = sort { -s $cases[$b]{file} <=> -s $cases[$a]{file} or $a <=> $b } 0 .. $#cases;
+
+	my( %running, $failed );
+	while( @waiting or %running ) {
+		while( @waiting and keys %running < $options{jobs} ) {
+			my $index = shift @waiting;
+			my $pid = fork;
+			die "Could not fork: $!\n" unless defined $pid;
+			$running{$pid} = 1, next if $pid;
+
+			# leave the temporary directory for the parent to clean up
+			my $ok = eval { nstore( [ compare( $cases[$index], "$temp/$index" ) ], "$temp/$index.results" ) };
+			warn $@ unless $ok;
+			unlink "$temp/$index.out", "$temp/$index.err";
+			require POSIX;
+			POSIX::_exit( $ok ? 0 : 1 );
+			}
+		my $pid = wait;
+		$failed++ if delete $running{$pid} and $?;
+		}
+	die "$failed of the processes failed\n" if $failed;
+
+	return map { @{ retrieve("$temp/$_.results") } } 0 .. $#cases;
+	}
+
+# Compare the programs in each of the ways. SCRATCH is the start of the
+# names for temporary files.
+sub compare {
+	my( $case, $scratch ) = @_;
+	my( $file, $min, $radix ) = @$case{qw(file min radix)};
+	my @args = ( '-t', $radix, @{ $case->{args} } );
+	my @ours = ( $^X, $options{strings} );
+	$case = { %$case, args => \@args };
+	my $size = -s $file;
+
+	my $run = sub {
+		my( $stdin, @command ) = @_;
+		return run_program( $scratch, $stdin, @command );
+		};
+
+	return compare_with_gnu( $case, $run, \@ours, \@args ) if $is_gnu;
+
+	my @results;
+	push @results, compare_outputs( $case, 'whole',
+		$run->( undef, @ours, '-a', @args, $file ),
+		[ 0, $run->( undef, THEIRS, '-', @args, $file ) ],
+		);
+	push @results, compare_outputs( $case, 'stdin',
+		$run->( $file, @ours, @args ),
+		[ 0, $run->( $file, THEIRS, @args ) ],
+		);
+
+	if( $case->{type} =~ m/\A(?:ELF|archive)\b/ ) {
+		push @results, { %$case, way => 'default', verdict => 'not compared' };
+		return @results;
+		}
+
+	# Each part is the architecture and where it starts
+	my @parts = [ undef, 0 ];
+	if( $case->{type} =~ m/\AMach-O universal\b/ ) {
+		@parts = architectures($file);
+		if( ! @parts or grep { head_at( $file, $_->[1] ) =~ m/\A!<arch>/ } @parts ) {
+			push @results, { %$case, way => 'default', verdict => 'not compared' };
+			return @results;
+			}
+		}
+
+	my $macho    = $case->{type} =~ m/\AMach-O\b/;
+	my @sections = $macho ? map { sections( $file, @$_ ) } @parts : { start => 0, size => $size, name => 'the file' };
+
+	push @results, compare_outputs( { %$case, macho => $macho, sections => \@sections }, 'default',
+		$run->( undef, @ours, @args, $file ),
+		map {
+			my( $arch, $start ) = @$_;
+			[ $start, $run->( undef, THEIRS, ( defined $arch ? ( '-arch', $arch ) : () ), @args, $file ) ];
+			} @parts
+		);
+
+	return @results;
+	}
+
+sub compare_with_gnu {
+	my( $case, $run, $ours, $args ) = @_;
+	my $file   = $case->{file};
+	my @narrow = ( @$args, @{ $case->{narrow} } );
+	my @wide   = ( @$args, '-e', $case->{wide} );
+
+	my $both = sub {
+		my( $way, $stdin, $our_args, $their_args ) = @_;
+		return compare_outputs( { %$case, args => $our_args }, $way,
+			$run->( $stdin, @$ours, @$our_args, defined $stdin ? () : $file ),
+			[ 0, $run->( $stdin, THEIRS, @$their_args, defined $stdin ? () : $file ) ],
+			);
+		};
+
+	return(
+		$both->( 'whole', undef, [ '-a', @narrow ], [ '-a', @narrow ] ),
+		$both->( 'stdin', $file, \@narrow, \@narrow ),
+		$both->( 'wide',  undef, [ '-a', @wide ], [ '-a', @wide ] ),
+		( $case->{type} =~ m/\AMach-O\b/ || gnu_format($file) !~ m/\A(?:elf.*|)\z/
+			? { %$case, way => 'default', verdict => 'not compared' }
+			: $both->( 'default', undef, \@narrow, [ '-d', @narrow ] ) ),
+		);
+	}
+
+# The name and offset of each architecture in a universal file
+sub architectures {
+	my( $file ) = @_;
+	my $text = output_of( '/usr/bin/lipo', '-detailed_info', $file );
+	return unless defined $text;
+	my @parts;
+	while( $text =~ m/^architecture (\S+)\n(.*?)(?=^architecture |\z)/gms ) {
+		my( $name, $details ) = ( $1, $2 );
+		push @parts, [ $name, $1 ] if $details =~ m/^\s+offset (\d+)$/m;
+		}
+	return @parts;
+	}
+
+# The sections of a Mach-O file, or of one architecture in it, with
+# START added to their offsets
+sub sections {
+	my( $file, $arch, $start ) = @_;
+	my $text = output_of( '/usr/bin/otool', ( defined $arch ? ( '-arch', $arch ) : () ), '-l', $file );
+	return unless defined $text;
+
+	my @sections;
+	foreach my $chunk ( split /^Section\n/m, $text ) {
+		my( $section, $segment, $size, $offset, $flags ) = $chunk =~ m/
+			\A \s* sectname [ ] (.*?) \n
+			   \s* segname  [ ] (.*?) \n
+			   \s* addr .*? \n
+			   \s* size     [ ] 0x([0-9a-f]+) .*? \n
+			   \s* offset   [ ] (\d+) .*? \n
+			   .*?
+			   ^ \s* flags  [ ] 0x([0-9a-f]+)
+			/xms or next;
+		push @sections, {
+			name   => "$segment,$section",
+			offset => $offset,
+			start  => $start + $offset,
+			size   => hex $size,
+			type   => hex($flags) & 0xff,
+			};
+		}
+	return @sections;
+	}
+
+# What GNU calls the format of the file, or nothing if it doesn't know
+sub gnu_format {
+	my( $file ) = @_;
+	my $text = output_of( '/usr/bin/objdump', '-f', $file );
+	return defined $text && $text =~ m/:\s+file format (\S+)$/m ? $1 : '';
+	}
+
+# Whether GNU has the sections in a different order from the file's
+sub gnu_changes_order {
+	my( $file ) = @_;
+	my $gnus  = output_of( '/usr/bin/objdump', '-h', '-w', $file );
+	my $files = output_of( '/usr/bin/readelf', '-S', '-W', $file );
+	return 0 unless defined $gnus and defined $files;
+
+	my @gnus  = $gnus  =~ m/^\s*[0-9]+ (\S+)/mg;
+	my %known = map { $_ => 1 } @gnus;
+	my @files = grep { $known{$_} } $files =~ m/^\s*\[\s*[0-9]+\] (\S+)/mg;
+	return "@gnus" ne "@files";
+	}
+
+# Whether an ELF file has a section that's loaded and has bytes in the
+# file
+sub has_loaded_bytes {
+	my( $file ) = @_;
+	my $text = output_of( '/usr/bin/readelf', '-S', '-W', $file );
+	return 1 unless defined $text;
+	foreach my $line ( split /\n/, $text ) {
+		my( $type, $size, $flags ) = $line =~ m/
+			\A \s* \[ \s* [0-9]+ \] \s+ (?: \S+ \s+ )?  # number and name
+			( \S+ ) \s+ [0-9a-f]{8,16} \s+ [0-9a-f]+ \s+ ( [0-9a-f]+ ) \s+ [0-9a-f]+ \s+ ( [A-Za-z]* ) \s
+			/x or next;
+		return 1 if $type ne 'NOBITS' and hex $size and $flags =~ m/A/;
+		}
+	return 0;
+	}
+
+sub head_at {
+	my( $file, $offset ) = @_;
+	open my $fh, '<:raw', $file or return '';
+	seek $fh, $offset, 0;
+	my $head = '';
+	read $fh, $head, 8;
+	return $head;
+	}
+
+sub output_of {
+	my( @command ) = @_;
+	my $pid = open my $fh, '-|';
+	die "Could not fork: $!\n" unless defined $pid;
+	unless( $pid ) {
+		open STDERR, '>', '/dev/null';
+		exec { $command[0] } @command or do { require POSIX; POSIX::_exit(127) };
+		}
+	local $/;
+	my $text = <$fh>;
+	close $fh;
+	return $text;
+	}
+
+# Run COMMAND with the STDIN file, if there is one
+sub run_program {
+	my( $scratch, $stdin, @command ) = @_;
+
+	my $pid = fork;
+	die "Could not fork: $!\n" unless defined $pid;
+	unless( $pid ) {
+		require POSIX;
+		open STDIN,  '<', defined $stdin ? $stdin : '/dev/null' or POSIX::_exit(126);
+		open STDOUT, '>', "$scratch.out"                        or POSIX::_exit(126);
+		open STDERR, '>', "$scratch.err"                        or POSIX::_exit(126);
+		alarm TIMEOUT;
+		exec { $command[0] } @command or POSIX::_exit(127);
+		}
+	waitpid $pid, 0;
+
+	return {
+		command => \@command,
+		status  => $?,
+		stdout  => slurp("$scratch.out"),
+		stderr  => slurp("$scratch.err"),
+		};
+	}
+
+sub slurp {
+	my( $file ) = @_;
+	open my $fh, '<:raw', $file or die "Could not open $file: $!\n";
+	local $/;
+	my $text = <$fh>;
+	return defined $text ? $text : '';
+	}
+
+# Turn the output into a list of "OFFSET STRING", broken up at tabs and
+# form feeds for macOS. START is the offset that the program calls 0.
+# Any line that doesn't look right goes on the BAD list.
+sub pieces {
+	my( $output, $case, $start, $bad ) = @_;
+	my %digits = ( d => qr/[0-9]+/, o => qr/[0-7]+/, x => qr/[0-9a-f]+/ );
+	my( $digits, $radix, $min ) = ( $digits{ $case->{radix} }, $case->{radix}, $case->{min} );
+	my( $printable, $piece ) = $is_gnu
+		? ( qr/[\t\x20-\x7e\x80-\xff]+/, qr/[\t\x20-\x7e\x80-\xff]+/ )
+		: ( qr/[\t\f\x20-\x7e]+/,        qr/[\x20-\x7e]+/ );
+	my $name = qr/(?:\Q$case->{file}\E|\{standard input\}): /;
+
+	my @pieces;
+	foreach my $line ( split /\n/, $output ) {
+		$line =~ s/\A$name// if $is_gnu;
+		unless( $line =~ m/\A *($digits) ($printable)\z/ ) {
+			push @$bad, $line;
+			next;
+			}
+		my( $offset, $string ) = ( $1, $2 );
+		$offset = $start + ( $radix eq 'd' ? $offset : $radix eq 'x' ? hex $offset : oct $offset );
+		while( $string =~ m/($piece)/g ) {
+			push @pieces, ( $offset + $-[0] ) . " $1" if length $1 >= $min;
+			}
+		}
+	return @pieces;
+	}
+
+# When a string ends one byte before the end of a section, macOS also
+# prints that byte. Take it out, and say how many times.
+sub fix_last_bytes {
+	my( $output, $case, $start ) = @_;
+	my %ends = map { $_->{start} + $_->{size} => 1 } @{ $case->{sections} };
+
+	my $count = 0;
+	my @lines = split /\n/, $output;
+	foreach my $line ( @lines ) {
+		next unless $line =~ m/\A *([0-9a-f]+) ([\t\f\x20-\x7e]+)[^\t\f\x20-\x7e]\z/;
+		my( $offset, $string ) = ( $1, $2 );
+		$offset = $case->{radix} eq 'd' ? $offset : $case->{radix} eq 'x' ? hex $offset : oct $offset;
+		next unless $ends{ $start + $offset + length($string) + 1 };
+		chop $line;
+		$count++;
+		}
+	return( join( "\n", @lines ), $count );
+	}
+
+# Compare our result with theirs, which is a list because there's one
+# for each architecture
+sub compare_outputs {
+	my( $case, $way, $ours, @theirs ) = @_;
+
+	my( %explained, @our_bad, @their_bad, @their_pieces );
+	my @our_pieces = pieces( $ours->{stdout}, $case, 0, \@our_bad );
+	foreach my $pair ( @theirs ) {
+		my( $start, $run ) = @$pair;
+		my( $output, $count ) = ( $run->{stdout}, 0 );
+		( $output, $count ) = fix_last_bytes( $output, $case, $start ) if $way eq 'default' and ! $is_gnu;
+		$explained{'a string that macOS prints with the byte after it at the end of a section or file'} += $count if $count;
+		push @their_pieces, pieces( $output, $case, $start, \@their_bad );
+		}
+
+	if( $way ne 'default' and ! $is_gnu ) {
+		foreach my $piece ( @our_pieces ) {
+			my $most = 1 + LONGEST + index $piece, ' ';
+			next unless length $piece > $most;
+			$piece = substr $piece, 0, $most;
+			$explained{ 'a string that macOS cuts to ' . LONGEST . ' characters' }++;
+			}
+		}
+	my( $their_error ) = grep { $_->{status} } map { $_->[1] } @theirs;
+
+	my %result = (
+		( map { $_ => $case->{$_} } qw(type file min radix args) ),
+		way       => $way,
+		ours      => scalar @our_pieces,
+		theirs    => scalar @their_pieces,
+		explained => \%explained,
+		problems  => [],
+		);
+
+	# The Pod says what we do with these, and macOS does something else
+	if( $case->{macho} and ! $ours->{status} ) {
+		my $why;
+		if( $their_error ) {
+			$why = 'a Mach-O file that macOS reports as damaged'
+				if $their_error->{stderr} =~ m/malformed|truncated/;
+			}
+		elsif( ! @their_pieces and ! @{ $case->{sections} } ) {
+			$why = 'a Mach-O file with no sections';
+			}
+		return { %result, verdict => 'explained', explained => { $why => 1 } } if defined $why;
+		}
+
+	if( $is_gnu and $way eq 'default' and $case->{type} =~ m/\AELF\b/ and ! $ours->{status}
+		and ! length $ours->{stdout} and @their_pieces and ! has_loaded_bytes( $case->{file} ) ) {
+		my $why = 'an ELF file with nothing to load, which GNU scans whole';
+		return { %result, verdict => 'explained', explained => { $why => 1 } };
+		}
+
+	my $problem = sub { push @{ $result{problems} }, [@_] };
+	my $their_status = $their_error ? $their_error->{status} : 0;
+	$problem->( sprintf 'the exit statuses are 0x%x for ours and 0x%x for theirs', $ours->{status}, $their_status )
+		if !! $ours->{status} != !! $their_status;
+	foreach my $pair ( [ ours => $ours ], map { [ theirs => $_->[1] ] } @theirs ) {
+		my( $name, $run ) = @$pair;
+		$problem->( "$name has error output", split /\n/, $run->{stderr} ) if length $run->{stderr};
+		}
+	$problem->( 'ours has lines that do not look right', @our_bad )     if @our_bad;
+	$problem->( 'theirs has lines that do not look right', @their_bad ) if @their_bad;
+
+	# What's left after taking out everything that's in both
+	my( @our_common, @their_common, @only_ours, @only_theirs );
+	if( join( "\n", @our_pieces ) ne join( "\n", @their_pieces ) ) {
+		my( %in_ours, %in_theirs );
+		$in_ours{$_}++   foreach @our_pieces;
+		$in_theirs{$_}++ foreach @their_pieces;
+		my( %our_seen, %their_seen );
+		push @{ $our_seen{$_}++   < ( $in_theirs{$_} || 0 ) ? \@our_common   : \@only_ours },   $_ foreach @our_pieces;
+		push @{ $their_seen{$_}++ < ( $in_ours{$_} || 0 )   ? \@their_common : \@only_theirs }, $_ foreach @their_pieces;
+		}
+
+	foreach my $side ( [ ours => \@only_ours ], [ theirs => \@only_theirs ] ) {
+		my( $name, $pieces ) = @$side;
+		my @left;
+		foreach my $piece ( @$pieces ) {
+			my $why = $is_gnu ? explain_gnu( $way, $name, $piece, $case )
+				: $way eq 'default' ? explain( $case, $name, $piece ) : undef;
+			if( defined $why ) { $result{explained}{$why}++ }
+			else               { push @left, $piece }
+			}
+		next unless @left;
+		$problem->( scalar(@left) . " only in $name", map { show_piece( $case, $_ ) } @left );
+		}
+
+	if( join( "\n", @our_common ) ne join( "\n", @their_common ) ) {
+		if( $is_gnu and $way eq 'default' and $case->{type} =~ m/\AELF\b/ and gnu_changes_order( $case->{file} ) ) {
+			$explained{'an ELF file whose sections GNU reads in another order'}++;
+			}
+		else {
+			$problem->('the same strings are in a different order');
+			}
+		}
+
+	$problem->('the strings and offsets are the same, but something else in the output is not')
+		if $is_gnu and ! @{ $result{problems} } and ! %explained and $ours->{stdout} ne $theirs[0][1]{stdout};
+
+	$result{verdict} = @{ $result{problems} } ? 'different' : %{ $result{explained} } ? 'explained' : 'same';
+	return \%result;
+	}
+
+sub explain_gnu {
+	my( $way, $name, $piece, $case ) = @_;
+	my( $offset ) = split / /, $piece, 2;
+	my $size = $case->{wide} =~ m/[BL]/ ? 4 : 2;
+	return 'a wide string that only GNU finds, at an offset that is not a multiple of its character size'
+		if $way eq 'wide' and $name eq 'theirs' and $offset % $size;
+	return;
+	}
+
+# Say why a string is in only one of macOS's output and ours, if it
+# should be
+sub explain {
+	my( $case, $name, $piece ) = @_;
+	my( $offset, $string ) = split / /, $piece, 2;
+	my @sections = @{ $case->{sections} };
+
+	if( $name eq 'ours' ) {
+		return 'a string of the minimum length at the end of a section or file'
+			if length $string == $case->{min}
+			and grep { $offset + length $string == $_->{start} + $_->{size} } @sections;
+		return 'a string in a section that macOS skips because of its type'
+			if grep { macos_skips( $_->{type} || 0 ) and inside( $offset, $_ ) } @sections;
+		}
+	else {
+		return 'a string that macOS finds for a section with no bytes in the file'
+			if grep { defined $_->{offset} and $_->{offset} == 0 and inside( $offset, $_ ) } @sections;
+		}
+	return;
+	}
+
+# The manual page says that only __TEXT,__text is skipped. Changing the
+# type of a section in a small file shows that the types with these
+# bits are skipped too. They're the bits of S_ZEROFILL (0x1) and
+# S_THREAD_LOCAL_ZEROFILL (0x12), which have no bytes in the file, but
+# S_COALESCED (0xb), S_DTRACE_DOF (0xf), and others have them as well.
+sub macos_skips {
+	my( $type ) = @_;
+	return( ( $type & 0x1 ) || ( $type & 0x12 ) == 0x12 );
+	}
+
+sub inside {
+	my( $offset, $section ) = @_;
+	return( $offset >= $section->{start} and $offset < $section->{start} + $section->{size} );
+	}
+
+sub show_piece {
+	my( $case, $piece ) = @_;
+	my( $offset, $string ) = split / /, $piece, 2;
+	my $length = length $string;
+	$string = substr( $string, 0, 60 ) . '...' if $length > 60;
+	my( $section ) = grep { inside( $offset, $_ ) } @{ $case->{sections} || [] };
+	return "at $offset, length $length" . ( $section ? ", in $section->{name}" : '' ) . ": $string";
+	}
+
+sub report {
+	my( @results ) = @_;
+
+	my( %tally, %explained, %example, %types, %files );
+	foreach my $result ( @results ) {
+		$types{ $result->{type} }++;
+		$files{ $result->{file} }++;
+		$tally{ $result->{way} }{ $result->{verdict} }++;
+		foreach my $why ( keys %{ $result->{explained} || {} } ) {
+			$explained{$why} += $result->{explained}{$why};
+			$example{$why} = $result->{file} unless defined $example{$why};
+			}
+		}
+
+	my @verdicts = ( 'same', 'explained', 'different', 'not compared' );
+	my $text = sprintf "seed %d: %d files of %d types\n\n", $options{seed}, scalar keys %files, scalar keys %types;
+	$text .= sprintf "%-8s" . ' %12s' x @verdicts . "\n", '', @verdicts;
+	foreach my $way ( grep { $tally{$_} } qw(whole default stdin wide) ) {
+		$text .= sprintf "%-8s" . ' %12d' x @verdicts . "\n", $way, map { $tally{$way}{$_} || 0 } @verdicts;
+		}
+
+	$text .= "\nExplained:\n" if %explained;
+	foreach my $why ( sort { $explained{$b} <=> $explained{$a} or $a cmp $b } keys %explained ) {
+		$text .= sprintf "%8d %s\n%8s such as in %s\n", $explained{$why}, $why, '', $example{$why};
+		}
+
+	foreach my $result ( grep { $_->{verdict} eq 'different' } @results ) {
+		$text .= "\n=== $result->{way} @{ $result->{args} } $result->{file}\n";
+		$text .= "$result->{type}: $result->{ours} strings in ours, $result->{theirs} in theirs\n";
+		foreach my $problem ( @{ $result->{problems} } ) {
+			my( $what, @lines ) = @$problem;
+			my $more = @lines - SHOW;
+			splice @lines, SHOW if $more > 0;
+			$text .= "$what\n";
+			foreach my $line ( @lines ) {
+				$line =~ s/([^\x20-\x7e])/sprintf '\\x%02x', ord $1/ge;
+				$text .= "    $line\n";
+				}
+			$text .= "    ... $more more\n" if $more > 0;
+			}
+		}
+
+	return $text;
+	}
