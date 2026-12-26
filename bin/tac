@@ -99,7 +99,6 @@ sub TIEHANDLE {
         'lines'   => [],  # Lines in memory.
         'scrap'   => '',  # Incomplete line.
         'EOF'     => 0,   # Finished reading current file.
-        'count'   => 0,   # Current line number.
         'error'   => 0,
     };
 
@@ -172,9 +171,6 @@ sub READLINE {
     my $self = shift;
 
     @{*$self->{lines}} or *$self->{lines} = $self->get_lines or return;
-
-    $. = ++*$self->{count}       if *$self->{autocount};
-
     pop @{*$self->{lines}};
 }
 
@@ -294,11 +290,6 @@ sub get_lines {
         }
     }
     \@lines;
-}
-
-sub CLOSE {
-    my $self = shift;
-    $. = *$self->{count} = 0;
 }
 
 sub DESTROY {
