@@ -44,13 +44,11 @@ sub usage {
 
 my %opts;
 getopts('s:STBqvz', \%opts) or usage();
-@ARGV or usage();
-
-# Print version.
 if ($opts{'v'}) {
     print "$0 $VERSION\n";
     exit;
 }
+@ARGV or usage();
 
 # Want shar output.
 $0 = 'shar' if $opts{'z'};
