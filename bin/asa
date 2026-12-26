@@ -113,21 +113,13 @@ B<asa> interprets these characters.
 
 =over 2
 
-0 normal exit
+0 Program completed successfully
 
-1 inability to write on stdout or to read an input file
-
-2 bad argument
-
-Exit status values chosen from MKS toolkit.
+>0 An error occurred
 
 =back
 
 =head1 BUGS
-
-Currently, B<asa> just looks at the readability of its input files
-at startup time.  It should really do it a file at a time,
-but that makes the code look gross.
 
 The carriage-control '-' is an IBM extension.
 Perhaps the default should ignore it
