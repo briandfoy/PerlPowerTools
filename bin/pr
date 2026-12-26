@@ -84,13 +84,12 @@ while (@ARGV && $ARGV[0] =~ /^-(.+)/ && (shift, ($_ = $1), 1)) {
 
 
     # Simple flags
-    if (s/^m//) { warn "-m flag already set" if $multimerge++; redo OPTION; }
-    if (s/^a//) { warn "-a flag already set" if $roundrobin++; redo OPTION; }
-    if (s/^d//) { warn "-d flag already set" if $doublespace++; redo OPTION; }
-    if (s/(^F)//i) { warn "-$1 flag already set" if $formfeed++; redo OPTION; }
-    if (s/^r//) { warn "-r flag already set" if $quietskip++; redo OPTION; }
+    if (s/^m//) { $multimerge++; redo OPTION; }
+    if (s/^a//) { $roundrobin++; redo OPTION; }
+    if (s/^d//) { $doublespace++; redo OPTION; }
+    if (s/(^F)//i) { $formfeed++; redo OPTION; }
+    if (s/^r//) { $quietskip++; redo OPTION; }
     if (s/^t//) {
-	warn "-t flag already set" unless ( $trailer);
 	$trailer=0;
 	redo OPTION;
     }
@@ -102,7 +101,6 @@ while (@ARGV && $ARGV[0] =~ /^-(.+)/ && (shift, ($_ = $1), 1)) {
     }
 
     if (s/^o//) {
-	warn "-o option already used" if $offsetspaces;
 	$offsetspaces = checknum(shift);
 	redo OPTION;
     }
@@ -113,7 +111,6 @@ while (@ARGV && $ARGV[0] =~ /^-(.+)/ && (shift, ($_ = $1), 1)) {
     }
 
     if (s/^h//) {
-	warn "-h option already used" if defined $header;
 	$header=shift;
 	redo OPTION;
     }
