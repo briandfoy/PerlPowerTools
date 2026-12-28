@@ -22,9 +22,10 @@ use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 
 my $Program = basename($0);
-my $VERSION = '0.1';
+my $VERSION = '0.2';
 
-my (%opt, @chars, @cesc, $adr, $dump, $fmt, $nread, $curf, $skip, $prev, $dupl);
+my (%opt, @chars, @cesc, $adr, $dump, $fmt, $nread, $curf,
+    $skip, $prev, $dupl, $limit);
 
 sub VERSION_MESSAGE {
     print "$Program version $VERSION\n";
@@ -46,12 +47,11 @@ sub getchar {
 sub doskip {
     if (seek $curf, $skip, 0) {
         $adr = $skip;
-        undef $skip;
-        return;
+        $skip = 0;
     }
     while ($skip) {
         my $c = getchar();
-        return unless (defined $c);
+        last unless defined $c;
         $adr++;
         $nread--;
         $skip--;
@@ -154,9 +154,7 @@ sub dofile {
             }
             &$dump;
         }
-        if ($opt{'n'} && $opt{'n'} == $nread) {
-            return 1;
-        }
+        return 1 if defined $limit && $limit == $nread;
     }
     return 0;
 }
@@ -236,20 +234,24 @@ sub xd {
     printf "$fmt\n", $adr;
 }
 
+sub parse_num {
+    my $n = shift;
+    $n =~ s/\A\s+//;
+    return hex($n) if ($n =~ m/\A0[Xx][0-9A-Fa-f]+\z/);
+    return oct($n) if ($n =~ m/\A0o?[0-7]+\z/);
+    return int($n) if ($n =~ m/\A[1-9][0-9]*\z/);
+    warn "$Program: invalid number '$n'\n";
+    exit EX_FAILURE;
+}
+
 getopts('bCcdn:ors:vx', \%opt)
     or do {
     	warn "usage: $Program [-bCcdorvx] [-n length] [-s skip] [file ...]\n";
     	exit EX_FAILURE;
     	};
 
-$| = 1;
-foreach (qw(n s)) {
-    if ($opt{$_} && $opt{$_} =~ m/\D/) {
-        warn "$Program: bad -$_ argument\n";
-        exit EX_FAILURE;
-    }
-}
-$skip = $opt{'s'};
+$skip  = parse_num($opt{s}) if defined $opt{s};
+$limit = parse_num($opt{n}) if defined $opt{n};
 $opt{'r'} ? revert() : xd();
 
 __END__
