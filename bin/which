@@ -74,6 +74,7 @@ foreach my $command (@ARGV) {
     }
 
     foreach my $dir (@PATH) {
+        next unless length($dir) > 0 && -d $dir;
         my $path = File::Spec->catfile($dir, $command);
 
         next if -d $path;
