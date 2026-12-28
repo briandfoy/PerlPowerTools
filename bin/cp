@@ -113,7 +113,6 @@ sub process_arguments {
 		\@args,
 		'f' => \$opts{'f'},
 		'i' => \$opts{'i'},
-		'n' => \$opts{'n'},
 		'p' => \$opts{'p'},
 		'v' => \$opts{'v'},
 	) or do {
