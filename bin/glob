@@ -70,7 +70,6 @@ sub run {
 			else {
 				my( $message, $code ) = do {
 					my $pattern = "@args";
-					my $unknown = () = keys %Unknown_users;
 
 					if( ! IS_WINDOWS && $pattern =~ /(?:\A|\s)~([\w-]+?)\b/ ) {
 						getpwnam($1) ? undef : "Unknown user $1.";
@@ -92,8 +91,10 @@ sub run {
 
 sub exit {
 	my( $class, $code, $message ) = @_;
-	chomp $message;
-	print { *STDERR } "$message\n" if defined $message;
+	if (defined $message) {
+		chomp $message;
+		print { *STDERR } "$message\n";
+	}
 	exit( defined $code ? $code : 0 );
 	}
 
