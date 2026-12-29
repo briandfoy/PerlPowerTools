@@ -1,12 +1,4 @@
 #!/usr/bin/perl
-use strict;
-use warnings;
-
-require './util/build_program.pl';
-build_program( __FILE__, \*DATA, @ARGV );
-
-__DATA__
-#!/usr/bin/perl
 
 =encoding utf8
 

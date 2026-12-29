@@ -4,7 +4,7 @@ use warnings;
 use Cwd qw(getcwd);
 use File::Basename qw(basename);
 use File::Path qw(mkpath);
-use File::Spec::Functions qw(catfile);
+use File::Spec::Functions qw(catdir catfile rel2abs);
 use File::Temp qw(tempdir);
 use Test::More;
 
@@ -13,96 +13,108 @@ require './t/lib/common.pl';
 plan skip_all => 'bin-PL is not in the distribution; run this test from a git clone of the repo'
 	unless -d 'bin-PL';
 
-require './util/build_program.pl';
+my $script = rel2abs( catfile( 'util', 'insert_modules.pl' ) );
+my $class  = 'PerlPowerTools::insert_modules';
 
-my $dir = tempdir( CLEANUP => 1 );
+subtest 'load the modulino' => sub {
+	require_ok( $script );
+	can_ok( $class, qw(run insert_modules slurp spew) );
+	};
 
 # The programs are in the repo, so someone has to generate them again
-# after a change to a .PL file or a module.
+# after a change to a file in bin-PL or a module.
 subtest 'programs in bin are up to date' => sub {
-	foreach my $source ( sort glob( 'bin-PL/*.PL' ) ) {
-		my $name   = basename( $source, '.PL' );
-		my $target = catfile( $dir, $name );
-		my $result = run_command( $source, [ $target ], '' );
-		is $result->{'stderr'}, '', "$source has no error output";
-		is $result->{'exit'},   0,  "$source exit status is 0" or next;
-
-		# git might change the line endings on Windows
-		( my $in_repo = slurp( "bin/$name" ) ) =~ s/\r\n/\n/g;
-		ok $in_repo eq slurp( $target ), "bin/$name matches $source"
-			or diag "To update bin/$name, run: perl $source";
+	foreach my $source ( glob( catfile( 'bin-PL', '*.PL' ) ) ) {
+		my $name = basename( $source, '.PL' );
+		my $expected = $class->insert_modules( $class->slurp( $source ) );
+		ok $class->slurp( catfile( 'bin', $name ) ) eq $expected, "bin/$name matches $source"
+			or diag "To update bin/$name, run: perl util/insert_modules.pl";
 		}
 	};
 
+# work somewhere else so the rest does not change the programs in the repo
+my $dir = tempdir( CLEANUP => 1 );
 my $start_dir = getcwd();
 chdir $dir or die "Could not change to <$dir>: $!";
+mkpath( [ 'bin', 'bin-PL', catdir( 'lib', 'PerlPowerTools' ) ] );
 
-mkpath( 'lib/PerlPowerTools/Test' );
-spew( 'lib/PerlPowerTools/Test/Greet.pm', <<'EOF' );
-package PerlPowerTools::Test::Greet;
+spew( catfile( 'lib', 'PerlPowerTools', 'Greet.pm' ), <<'EOT' );
+BEGIN {
+package PerlPowerTools::Greet;
 use strict;
-use PerlPowerTools::Test::Name;
 
-=head1 NAME
+sub greet { "Hello $_[0]" }
+}
 
-Pod from the module
-
-=cut
-
-sub greet { 'Hello ' . PerlPowerTools::Test::Name::name() }
+## do not insert into programs
 
 1;
+EOT
 
-__END__
-text after the end of the module
-EOF
+spew( catfile( 'lib', 'PerlPowerTools', 'Name.pm' ), <<'EOT' );
+BEGIN {
+package PerlPowerTools::Name;
 
-spew( 'lib/PerlPowerTools/Test/Name.pm', <<'EOF' );
-package PerlPowerTools::Test::Name;
 sub name { 'Camelia' }
-1;
-EOF
+}
 
-my $source = <<'EOF';
+## do not insert into programs
+
+1;
+EOT
+
+my $source = <<"EOT";
 #!/usr/bin/perl
 use strict;
-use PerlPowerTools::Test::Greet;
-use PerlPowerTools::Test::Name;
+use PerlPowerTools::Greet;
+use PerlPowerTools::Name;
 
-print __PACKAGE__, ': ', PerlPowerTools::Test::Greet::greet(), "\n";
+# \x{263A}
+print __PACKAGE__, ': ', PerlPowerTools::Greet::greet( PerlPowerTools::Name::name() ), "\\n";
+EOT
 
-__END__
+my $expected = <<"EOT";
+#!/usr/bin/perl
+use strict;
+BEGIN {
+package PerlPowerTools::Greet;
+use strict;
 
-=head1 NAME
+sub greet { "Hello \$_[0]" }
+}
 
-Pod from the program
 
-use PerlPowerTools::Test::Greet;
+BEGIN {
+package PerlPowerTools::Name;
 
-=cut
-EOF
+sub name { 'Camelia' }
+}
 
-subtest 'build a program' => sub {
-	ok build( 'greet', $source ), 'built the program' or diag $@;
-	my $built = slurp( 'greet' );
 
-	like $built, qr/\A#!\/usr\/bin\/perl\n# Generated from bin-PL\/greet\.PL\./,
-		'the generated note is after the shebang line';
-	unlike $built, qr/Pod from the module/, "the module's Pod is gone";
-	unlike $built, qr/text after the end/, 'the text after __END__ in the module is gone';
-	like   $built, qr/Pod from the program/, "the program's Pod is still there";
-	like   $built, qr/^__END__\n.*^use PerlPowerTools::Test::Greet;$/ms,
-		"the program's text after __END__ did not change";
 
-	my @packages = $built =~ m/^package (\S+);$/mg;
-	is_deeply [ sort @packages ],
-		[ qw(PerlPowerTools::Test::Greet PerlPowerTools::Test::Name) ],
-		'each module is there once';
+# \x{263A}
+print __PACKAGE__, ': ', PerlPowerTools::Greet::greet( PerlPowerTools::Name::name() ), "\\n";
+EOT
+
+my $greet = catfile( 'bin', 'greet' );
+
+subtest 'insert the modules' => sub {
+	ok $class->insert_modules( $source ) eq $expected, 'the text of each module replaces its use line';
+	is $class->insert_modules( "print 1;\n" ), "print 1;\n", 'text without modules does not change';
+	};
+
+subtest 'create the programs' => sub {
+	spew( catfile( 'bin-PL', 'greet.PL' ), $source );
+
+	my $result = run_command( $script, [], '' );
+	is $result->{'stderr'}, '', 'no error output';
+	is $result->{'exit'},   0,  'exit status is 0';
+	ok $class->slurp( $greet ) eq $expected, 'the program has the modules';
 	};
 
 subtest 'run the program without the modules' => sub {
 	rename 'lib', 'not-lib' or die "Could not rename <lib>: $!";
-	my $result = run_command( 'greet', [], '' );
+	my $result = run_command( $greet, [], '' );
 	rename 'not-lib', 'lib' or die "Could not rename <not-lib>: $!";
 
 	is $result->{'stderr'}, '', 'no error output';
@@ -110,51 +122,27 @@ subtest 'run the program without the modules' => sub {
 	like $result->{'stdout'}, qr/\Amain: Hello Camelia\r?\n\z/, 'output is right';
 	};
 
-subtest 'line endings' => sub {
-	( my $crlf = $source ) =~ s/\n/\r\n/g;
-	ok build( 'crlf', $crlf ), 'built the program' or diag $@;
-	( my $expected = slurp( 'greet' ) ) =~ s/greet\.PL/crlf.PL/g;
-	is slurp( 'crlf' ), $expected, 'CRLF source makes the same program';
-	};
-
-subtest 'default target' => sub {
-	mkdir 'bin' or die "Could not make <bin>: $!";
-	open my $fh, '<', \$source or die "Could not open string: $!";
-	ok eval { build_program( 'bin-PL/greet.PL', $fh ); 1 }, 'built the program' or diag $@;
-	is slurp( 'bin/greet' ), slurp( 'greet' ), 'the program is in bin';
-	};
-
 subtest 'problems' => sub {
-	ok ! build( 'missing', "use PerlPowerTools::Test::Missing;\n" ), 'missing module fails';
-	like $@, qr/Missing\.pm/, 'error names the file';
-	ok ! -e 'missing', 'did not write the program';
+	my $directory = catfile( 'bin', 'directory' );
+	my $missing   = catfile( 'lib', 'PerlPowerTools', 'Missing.pm' );
 
-	ok ! build( 'import', "use PerlPowerTools::Test::Name qw(name);\n" ), 'import list fails';
-	like $@, qr/\Aimport: cannot inline <use PerlPowerTools::Test::Name qw\(name\);>/,
-		'error shows the line';
-	ok ! -e 'import', 'did not write the program';
+	mkpath( $directory );
+	spew( catfile( 'bin-PL', 'directory.PL' ), $source );
+	spew( catfile( 'bin-PL', 'missing.PL' ),   "use PerlPowerTools::Missing;\n" );
+	unlink $greet;
+
+	my $result = run_command( $script, [], '' );
+	like $result->{'stderr'}, qr/^Could not open <\Q$directory\E>/m, 'warns about a program it cannot write';
+	like $result->{'stderr'}, qr/^Did not find \Q$missing\E$/m, 'warns about a missing module';
+	ok -e $greet, 'still creates the other programs';
 	};
 
 chdir $start_dir or die "Could not change to <$start_dir>: $!";
 
 done_testing();
 
-sub build {
-	my( $target, $text ) = @_;
-	open my $fh, '<', \$text or die "Could not open string: $!";
-	eval { build_program( "bin-PL/$target.PL", $fh, $target ); 1 };
-	}
-
-sub slurp {
-	my( $file ) = @_;
-	open my $fh, '<:raw', $file or die "Could not open <$file>: $!";
-	local $/;
-	<$fh>;
-	}
-
 sub spew {
 	my( $file, $text ) = @_;
-	open my $fh, '>:raw', $file or die "Could not open <$file>: $!";
+	open my $fh, '>:encoding(UTF-8)', $file or die "Could not open <$file>: $!";
 	print {$fh} $text;
-	close $fh or die "Could not write <$file>: $!";
 	}

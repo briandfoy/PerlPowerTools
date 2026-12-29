@@ -39,16 +39,16 @@ stand. Each program should have its own directory under *t/*.
 ## Programs that share code
 
 Each program has to work as a single file, so programs can't load modules
-from this project. The ones that share code have a *.PL* file in *bin-PL/*
-that creates the program in *bin/* with the modules copied in. Edit the
-*.PL* file or the module in *lib/*, not the program in *bin/*. Then create
-the program again and commit both files:
+from this project. The ones that share code have a *.PL* file in *bin-PL/*,
+and *util/insert_modules.pl* creates the program in *bin/* with the module
+copied in. Edit the *.PL* file or the module in *lib/*, not the program in
+*bin/*. Then create the program again and commit both files:
 
 ```bash
-perl bin-PL/chmod.PL
+perl util/insert_modules.pl
 ```
 
-If you change a module, do that for each program that uses it.
+That creates every program that has a *.PL* file.
 *t/build_program.t* fails for each program that is out of date.
 
 <a name="pull-requests"></a>

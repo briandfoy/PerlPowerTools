@@ -1,5 +1,4 @@
 #!/usr/bin/perl
-# Generated from bin-PL/chmod.PL. Edit that, then run: perl bin-PL/chmod.PL
 
 =encoding utf8
 
@@ -125,7 +124,7 @@ sub modify_file {
     }
 }
 
-{
+BEGIN {
 package PerlPowerTools::SymbolicMode;
 
 #
@@ -151,7 +150,6 @@ sub mod {
     my @ugo          = qw/u g o/;
     my %bits         = ('s' => 8, 't' => 8, 'r' => 4, 'w' => 2, 'x' => 1);
 
-
     # For parsing.
     my $who_re       = '[augo]*';
     my $action_re    = '[-+=][rstwxXugo]*';
@@ -162,8 +160,8 @@ sub mod {
         my @st = stat $file;
         if (@st) {
             $mode = sprintf '%04o', $st[2];
+            }
         }
-    }
     my $current      = substr $mode => -3;  # rwx permissions for ugo.
 
     my %perms;
@@ -182,7 +180,7 @@ sub mod {
     foreach my $c (reverse @ugo) {
         $perms {$c} |= 8 if $special & $bit;
         $bit <<= 1;
-    }
+        }
 
     # Keep track of the original permissions.
     my %orig         = %perms;
@@ -209,7 +207,7 @@ sub mod {
         if ($who) {
             $who =~ s/a/ugo/;  # Ignore multiple 'a's.
             @who {split // => $who} = undef;
-        }
+            }
 
         # @who will contain who these settings applies to.
         # if who isn't set, it might be masked with the umask,
@@ -246,10 +244,10 @@ sub mod {
                            # '=' is special. Sets permissions to the umask.
                 else      {%perms             = %umask;}
                 next;
-            }
+                }
             if ($operator eq '=') {
                 $perms{$who} = 0;
-            }
+                }
 
             # If we arrive here, $perms is a string.
             # We can iterate over the characters.
@@ -267,7 +265,7 @@ sub mod {
                     next unless -d $file || grep {$orig {$_} & 1} @ugo;
                     # Now, do as if it's an x.
                     $_ = 'x';
-                }
+                    }
 
                 if (/[st]/) {
                     # BSD man page says operations on 's' and 't' are to
@@ -281,7 +279,7 @@ sub mod {
                     # We don't, as that doesn't make any sense, and doesn't
                     # confirm to the documentation.
                     next if $who =~ /^o+$/;
-                }
+                    }
 
                 # Determine the $bit for the mask.
                 my $bit = /[ugo]/ ? $orig {$_} & ~8 : $bits {$_};
@@ -299,7 +297,7 @@ sub mod {
                 if (/s/) {
                     if ($operator eq '=') {$equal_s = 1;}
                     else                  {@set     = grep {!/o/} @set or next;}
-                }
+                    }
                 # If the permission is 't', only  operate on the other group;
                 # regardless what the 'who' settings are.
                 # Note that for a directory with permissions 1777, and a
@@ -314,13 +312,13 @@ sub mod {
                     do {$perms {$s} &= ~$bit; next} if $operator eq '-';
                     die "Weird operator `$operator' found\n";
                                                             # Should not happen.
-                }
+                    }
 
                 # Special case '=s'.
                 $perms {o} &= ~$bit if $equal_s;
+                }
             }
         }
-    }
 
     # Now, translate @perms to an *octal* number.
 
@@ -331,13 +329,13 @@ sub mod {
     for my $c (reverse @ugo) {
         if ($perms {$c} & 8) {$first |= $bit; $perms {$c} &= ~8;}
         $bit <<= 1;
-    }
+        }
 
     join "" => $first, @perms {@ugo};
-}
+    }
+} # end of SymbolicMode.pm
 
-1;
-}
+
 
 __END__
 
