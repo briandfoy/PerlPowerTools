@@ -319,7 +319,7 @@ sub _check_last {
 
 sub _write_temp {
     my($recs, $opts) = @_;
-    my $temp = _get_temp() or die "Can't get temp file: $!";
+    my $temp = _get_temp();
 
     _check_last($recs);
 
@@ -577,7 +577,8 @@ sub _make_sort_sub {
 
 sub _get_temp { # nice and simple
     require IO::File;
-    IO::File->new_tmpfile;
+    my $io = IO::File->new_tmpfile or die "$0: failed to open temp file: $!\n";
+    return $io;
 }
 
 sub _are_uniq {
