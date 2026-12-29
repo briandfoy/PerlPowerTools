@@ -125,6 +125,7 @@ sub modify_file {
 }
 
 BEGIN {
+# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 078c30c8) on 2026-12-29
 package PerlPowerTools::SymbolicMode;
 
 #
