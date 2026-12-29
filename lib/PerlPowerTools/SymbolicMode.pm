@@ -1,4 +1,5 @@
 BEGIN {
+## generator
 package PerlPowerTools::SymbolicMode;
 
 #

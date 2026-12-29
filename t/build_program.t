@@ -18,7 +18,7 @@ my $class  = 'PerlPowerTools::insert_modules';
 
 subtest 'load the modulino' => sub {
 	require_ok( $script );
-	can_ok( $class, qw(run insert_modules slurp spew) );
+	can_ok( $class, qw(run insert_modules last_commit slurp spew) );
 	};
 
 # The programs are in the repo, so someone has to generate them again
@@ -26,10 +26,21 @@ subtest 'load the modulino' => sub {
 subtest 'programs in bin are up to date' => sub {
 	foreach my $source ( glob( catfile( 'bin-PL', '*.PL' ) ) ) {
 		my $name = basename( $source, '.PL' );
-		my $expected = $class->insert_modules( $class->slurp( $source ) );
-		ok $class->slurp( catfile( 'bin', $name ) ) eq $expected, "bin/$name matches $source"
+		my $expected = hide_date( $class->insert_modules( $class->slurp( $source ) ) );
+		ok hide_date( $class->slurp( catfile( 'bin', $name ) ) ) eq $expected, "bin/$name matches $source"
 			or diag "To update bin/$name, run: perl util/insert_modules.pl";
 		}
+	};
+
+subtest 'last commit' => sub {
+	my $module = catfile( 'lib', 'PerlPowerTools', 'SymbolicMode.pm' );
+	my $sha = $class->last_commit( $module );
+	plan skip_all => 'git does not know the last commit' unless defined $sha;
+
+	like $sha, qr/\A[0-9a-f]+\z/, 'the SHA is only hex digits';
+	like $class->insert_modules( "use PerlPowerTools::SymbolicMode;\n" ),
+		qr/^# Inserted from \S+ \(commit $sha\) on \d{4}-\d\d-\d\d$/m, 'the comment has the SHA and the date';
+	is $class->last_commit( catfile( 'lib', 'not-there.pm' ) ), undef, 'no SHA for a file that is not in git';
 	};
 
 # work somewhere else so the rest does not change the programs in the repo
@@ -40,6 +51,7 @@ mkpath( [ 'bin', 'bin-PL', catdir( 'lib', 'PerlPowerTools' ) ] );
 
 spew( catfile( 'lib', 'PerlPowerTools', 'Greet.pm' ), <<'EOT' );
 BEGIN {
+## generator
 package PerlPowerTools::Greet;
 use strict;
 
@@ -77,6 +89,7 @@ my $expected = <<"EOT";
 #!/usr/bin/perl
 use strict;
 BEGIN {
+# Inserted from lib/PerlPowerTools/Greet.pm on YYYY-MM-DD
 package PerlPowerTools::Greet;
 use strict;
 
@@ -99,7 +112,7 @@ EOT
 my $greet = catfile( 'bin', 'greet' );
 
 subtest 'insert the modules' => sub {
-	ok $class->insert_modules( $source ) eq $expected, 'the text of each module replaces its use line';
+	ok hide_date( $class->insert_modules( $source ) ) eq $expected, 'the text of each module replaces its use line';
 	is $class->insert_modules( "print 1;\n" ), "print 1;\n", 'text without modules does not change';
 	};
 
@@ -109,7 +122,7 @@ subtest 'create the programs' => sub {
 	my $result = run_command( $script, [], '' );
 	is $result->{'stderr'}, '', 'no error output';
 	is $result->{'exit'},   0,  'exit status is 0';
-	ok $class->slurp( $greet ) eq $expected, 'the program has the modules';
+	ok hide_date( $class->slurp( $greet ) ) eq $expected, 'the program has the modules';
 	};
 
 subtest 'run the program without the modules' => sub {
@@ -140,6 +153,15 @@ subtest 'problems' => sub {
 chdir $start_dir or die "Could not change to <$start_dir>: $!";
 
 done_testing();
+
+# The date changes each time someone creates the programs. The SHA
+# changes when someone commits the module, and it's wrong or missing if
+# git does not have all of the history.
+sub hide_date {
+	my( $text ) = @_;
+	$text =~ s/^(# Inserted from \S+)(?: \(commit [0-9a-f]+\))? on \d{4}-\d\d-\d\d$/$1 on YYYY-MM-DD/mg;
+	return $text;
+	}
 
 sub spew {
 	my( $file, $text ) = @_;

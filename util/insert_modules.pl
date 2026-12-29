@@ -5,6 +5,7 @@ use warnings;
 
 use File::Basename qw(basename);
 use File::Spec::Functions qw(catfile);
+use POSIX qw(strftime);
 
 exit( __PACKAGE__->run(@ARGV) ) unless caller;
 
@@ -43,6 +44,7 @@ block so it doesn't affect the rest of the program, and put a comment
 after the block:
 
 	BEGIN {
+	## generator
 	package PerlPowerTools::SymbolicMode;
 	...
 	}
@@ -51,7 +53,16 @@ after the block:
 
 	1;
 
-The comment and everything after it stay out of the programs.
+The last comment and everything after it stay out of the programs. The
+C<## generator> comment turns into one that shows where the text came
+from, the last commit that changed that file, and the date that this
+created the program:
+
+	# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit bea6c698) on 2026-12-29
+
+Commit a change to a module before you run this. Otherwise, the comment
+has the commit before that change. If git can't find a commit, the
+comment doesn't have that part.
 
 =head2 Problems
 
@@ -110,10 +121,32 @@ sub insert_modules {
 
 		$module_text =~ s/^## do not insert.*//ms;
 
+		# always use / here so the programs are the same on every system
+		my $comment = "# Inserted from lib/PerlPowerTools/$module.pm";
+		my $sha = $class->last_commit( $module_file );
+		$comment .= " (commit $sha)" if defined $sha;
+		$comment .= ' on ' . strftime( '%Y-%m-%d', localtime );
+		$module_text =~ s/^## generator$/$comment/m;
+
 		$PL_text =~ s/^use PerlPowerTools::$module;$/$module_text/m;
 		}
 
 	return $PL_text;
+	}
+
+=item * last_commit( FILE )
+
+Return the short SHA of the last commit that changed FILE. If git can't
+find one, return undef.
+
+=cut
+
+sub last_commit {
+	my( $class, $file ) = @_;
+	my $output = `git log -1 --format=%h -- $file 2>&1`;
+	return unless defined $output;
+	my( $sha ) = $output =~ m/\A([0-9a-f]+)$/;
+	return $sha;
 	}
 
 =item * slurp( FILE )
