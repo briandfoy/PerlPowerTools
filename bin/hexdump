@@ -88,8 +88,8 @@ sub dump_hex1 {
 }
 
 sub dump_hex2 {
-    push @chars, "\0" if (@chars & 1);
     my $str = join '', @chars;
+    $str .= "\0" if (@chars & 1);
     my @words = unpack 'S*', $str;
     printf "$fmt ", $adr;
     foreach my $i (@words) {
@@ -101,8 +101,8 @@ sub dump_hex2 {
 }
 
 sub dump_dec2 {
-    push @chars, "\0" if (@chars & 1);
     my $str = join '', @chars;
+    $str .= "\0" if (@chars & 1);
     my @words = unpack 'S*', $str;
     printf "$fmt ", $adr;
     foreach my $i (@words) {
@@ -125,8 +125,8 @@ sub dump_oct1 {
 }
 
 sub dump_oct2 {
-    push @chars, "\0" if (@chars & 1);
     my $str = join '', @chars;
+    $str .= "\0" if (@chars & 1);
     my @words = unpack 'S*', $str;
     printf "$fmt ", $adr;
     foreach my $i (@words) {
