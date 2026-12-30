@@ -375,7 +375,8 @@ sub _parse_keydef {
 }
 
 sub _make_sort_sub {
-    my($topts, @sortsub, @mapsub, @sort1, @sort2) = shift;
+    my $topts = shift;
+    my @mapsub;
 
     # if no keydefs set
     if ($topts->{K}) {
@@ -431,7 +432,7 @@ sub _make_sort_sub {
             my($opts, @fil) = ($topts);
 
             # defaults for main sort sub components
-            my($cmp, $ab_, $fab_, $aa, $bb) = qw(cmp $_ $fh{$_} $a $b);
+            my($cmp, $aa, $bb) = qw(cmp $a $b);
 
             # skip stuff if special K
             $opts = $k eq 'K' ? $topts : _parse_keydef($k, $topts);
@@ -541,9 +542,9 @@ sub _make_sort_sub {
                 $topts->{r} ? qw($b cmp $a) : qw($a cmp $b);
         }
 
-        my(%maps, $sortsub, $mapsub) = (map1 => '$_', map2 => '$fh{$_}');
+        my %maps = (map1 => '$_', map2 => '$fh{$_}');
 
-        $sortsub = "sub {\n  " . join(" || \n  ", @sortsub) . "\n}\n";
+        my $sortsub = "sub {\n  " . join(" || \n  ", @sortsub) . "\n}\n";
 
         for my $m (keys %maps) {
             my $k = $maps{$m};
