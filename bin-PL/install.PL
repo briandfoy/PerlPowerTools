@@ -17,6 +17,9 @@ License: perl
 use strict;
 
 use File::Basename qw(basename dirname);
+# Load this before setting $SIG{__DIE__}. On Windows, it has a die inside
+# an eval, and that handler would exit.
+use File::Copy ();
 use Getopt::Std qw(getopts);
 
 our $VERSION = '1.7';
@@ -204,7 +207,6 @@ sub install_dirs {
 sub copy_one {
     my ($src, $dst) = @_;
 
-    require File::Copy;
     if (-e $dst && $opt{'b'}) {
         my $bak = $dst . '.old';
         warn "$Program: creating backup file '$bak'\n" if $Debug;
