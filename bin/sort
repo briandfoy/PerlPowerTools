@@ -19,7 +19,6 @@ License: perl
 
 use Getopt::Long qw(GetOptions);
 use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_TRUNC);
-use Symbol qw(gensym);
 use strict;
 use locale;
 use vars qw($VERSION *sortsub *sort1 *sort2 *map1 *map2 %fh);
@@ -145,7 +144,7 @@ sub _sort_file {
 
             # just open files and get array of handles
             die "$0: '$filein' is a directory\n" if -d $filein;
-            my $sym = gensym();
+            my $sym;
 
             sysopen($sym, $filein, O_RDONLY)
                 or die "Can't open `$filein' for reading: $!";
@@ -158,20 +157,20 @@ sub _sort_file {
 
         # once for each input file
         foreach my $filein (@{$opts->{I}}) {
-            local *F;
+            my $f;
             my $count = 0;
 
             _debug("Sorting file $filein ...\n") if $opts->{D};
 
             if ($filein eq '-') {
-                open F, '<-' or die "Could not open '-': $!/$^E";
+                open $f, '<-' or die "Could not open '-': $!/$^E";
             } else {
                 die "$0: '$filein' is a directory\n" if -d $filein;
-                sysopen(F, $filein, O_RDONLY)
+                sysopen($f, $filein, O_RDONLY)
                     or die "Can't open `$filein' for reading: $!";
             }
 
-            while (defined(my $rec = <F>)) {
+            while (defined(my $rec = <$f>)) {
                 push @recs, $rec;
                 $count++;  # keep track of number of records
 
@@ -195,11 +194,8 @@ sub _sort_file {
                         _debug("\nCreating temp files ...\n") if $opts->{D};
                     }
                 }
-            } continue {
-              close F if eof;
             }
-
-            close F;
+            close $f;
         }
 
         # records leftover, didn't reach record limit
@@ -243,16 +239,16 @@ sub _merge_files {
     # extra records, special X "handle"
     $fh{X} = shift @$recs if @$recs;
 
-    _debug("\nCreating sorted $file ...\n") if $opts->{D};
+    _debug("\nCreating sorted file ...\n") if $opts->{D};
 
     # output to STDOUT if no output file provided
-    if ($file eq '') {
+    if (!defined($file)) {
         $file = \*STDOUT;
 
     # if output file is a path, not a reference to a file, open
     # file and get a reference to it
     } elsif (!ref $file) {
-        my $tfh = gensym();
+        my $tfh;
         sysopen($tfh, $file, O_WRONLY|O_CREAT|O_TRUNC)
             or die "Can't open `$file' for writing: $!";
         $file = $tfh;
