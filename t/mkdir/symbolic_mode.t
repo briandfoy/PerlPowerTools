@@ -35,6 +35,11 @@ my @table = (
 	[ 'g-w,o-rwx',    0750,  'two clauses' ],
 	[ 'u=rwx,go=',    0700,  'set group and other to nothing' ],
 	[ 'u=rwx,g=rx,o=', 0750, 'set every class' ],
+	[ 'a=rx',         0555,  'set all' ],
+	[ 'go=rx',        0755,  'set two classes' ],
+	[ 'u=rx',         0577,  'set the user and leave the others alone' ],
+	[ '=rx',          0555,  'no who, so set all' ],
+	[ '=',            0000,  'no who and no permissions, so clear all' ],
 	[ '+t',           01777, 'sticky bit' ],
 	);
 
@@ -46,6 +51,7 @@ foreach my $row ( @table ) {
 		is $result->{'exit'},   0,  'exit status is 0';
 		is $result->{'stderr'}, '', 'no error output';
 		is mode_of( $target ), sprintf( '%04o', $after ), 'directory has the right mode';
+		chmod 0700, $target; # so File::Temp can remove it
 		};
 	}
 

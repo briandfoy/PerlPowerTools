@@ -58,8 +58,9 @@ elsif ($mode !~ /^[0-7]{1,4}$/) {
     exit EX_FAILURE;
 }
 
+# File::Find puts ./ in front of a name that doesn't have a directory.
 my %ARGV;
-%ARGV = map {$_ => 1} @ARGV if $options {H};
+%ARGV = map {$_ => 1, "./$_" => 1} @ARGV if $options {H};
 
 sub modify_file;
 
@@ -91,10 +92,13 @@ sub modify_file {
     # Now, if this is a symbolic link, it points somewhere,
     # *and* we are following symbolic links, we recurse.
     # This may never end as symlinks can form loops.
-    if (-l $file && -e $file &&
-                      ($options {L} || $options {H} && $ARGV {$file})) {
+    my $follow = $options {L} || $options {H} && $ARGV {$File::Find::name};
+    # chmod would change what the link points to, so leave it alone.
+    return if $options {R} && -l $file && !$follow;
+    if (-l $file && -e $file && $follow) {
         # We don't want to recurse symlinks that just happen to
-        # have the same name as one of the arguments, hence the local.
+        # have the same name as one of the arguments, hence the change.
+        # If this points to another symbolic link, follow that one too.
         # Remember that $file is relative to the current directory.
         my $src = readlink $file;
         unless (defined $src) {
@@ -102,8 +106,10 @@ sub modify_file {
             $rc = EX_FAILURE;
             return;
         }
-        local $ARGV{$src} = 0;
+        my %saved = %ARGV;
+        %ARGV = ($src => 1, "./$src" => 1);
         File::Find::find(\&modify_file, $src);
+        %ARGV = %saved;
         return;
     }
     unless (-e $file) {

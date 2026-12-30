@@ -57,13 +57,12 @@ my $rc = EX_SUCCESS;
 DIRS: foreach my $dir (@ARGV) {
     if ($options{'p'}) {
         my @subdir = split_dir($dir);
-	$dir = shift @subdir;
-	my $ok = create_dir($dir, 0);
-        next DIRS unless $ok;
+	$dir = pop @subdir;
 	foreach my $d (@subdir) {
-            $ok = create_dir($d, 1);
+            my $ok = create_dir($d, 1);
             next DIRS unless $ok;
 	}
+	create_dir($dir, 0);
     } else {
         create_dir($dir, 0);
     }
@@ -130,9 +129,10 @@ sub split_dir {
     my (@parts, @dirs);
     @parts = File::Spec->splitdir($dir);
     for (0 .. $#parts) {
-        push @dirs, File::Spec->catfile(@parts[0 .. $_]);
+        my $path = File::Spec->catdir(@parts[0 .. $_]);
+        # Extra slashes make empty parts, which don't change the path.
+        push @dirs, $path unless @dirs && $dirs[-1] eq $path;
     }
-    shift @dirs if (@dirs && $dirs[0] eq ''); # absolute path
     return @dirs;
 }
 

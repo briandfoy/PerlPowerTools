@@ -42,7 +42,7 @@ $SIG{__DIE__} = sub {
 };
 
 # still in Kansas, Toto?
-my $Unix = $^O !~ /Win|VMS|DOS|MacOS|OS2/i;
+my $Unix = $^O !~ /MSWin|VMS|DOS|MacOS|OS2/i;
 
 my $Debug = 0;
 my $Errors = 0;
@@ -135,6 +135,13 @@ sub modify_file {
     }
 }
 
+# A mode with + or - changes the mode of the file. One with only = starts
+# from nothing, so u=rw doesn't let anyone else read the installed file.
+sub start_from {
+    my($mode, $file) = @_;
+    return $mode =~ /[-+]/ ? $file : undef;
+}
+
 sub install_dirs {
     my $mode = defined $opt{'m'} ? $opt{'m'} : '755';
     my $symbolic = $mode =~ /^[0-7]{1,4}$/ ? 0 : 1;
@@ -167,9 +174,9 @@ sub install_dirs {
     }
 
     foreach my $directory (@ARGV) {
-        my($dir,$implied) = @$directory;
+        my $dir = $directory->[0];
 
-        next if $implied && -d $dir;
+        next if -d $dir;
 
         mkdir $dir, 0755 or die "$Program: mkdir $dir: $!\n";
     }
@@ -182,7 +189,7 @@ sub install_dirs {
 
         my $bits;
         if ($symbolic) {
-            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, $dir) ) {
+            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, start_from($mode, $dir)) ) {
                 die "$Program: invalid mode: $mode\n";
             }
             $bits = oct $bits;
@@ -264,7 +271,7 @@ sub install_files {
         next unless $Unix;
         my $bits;
         if ($symbolic) {
-            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, $file) ) {
+            unless ( $bits = PerlPowerTools::SymbolicMode::mod($mode, start_from($mode, $file)) ) {
                 die "$Program: invalid mode: $mode\n";
             }
             $bits = oct $bits;

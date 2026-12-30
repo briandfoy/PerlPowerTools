@@ -57,13 +57,12 @@ my $rc = EX_SUCCESS;
 DIRS: foreach my $dir (@ARGV) {
     if ($options{'p'}) {
         my @subdir = split_dir($dir);
-	$dir = shift @subdir;
-	my $ok = create_dir($dir, 0);
-        next DIRS unless $ok;
+	$dir = pop @subdir;
 	foreach my $d (@subdir) {
-            $ok = create_dir($d, 1);
+            my $ok = create_dir($d, 1);
             next DIRS unless $ok;
 	}
+	create_dir($dir, 0);
     } else {
         create_dir($dir, 0);
     }
@@ -130,14 +129,15 @@ sub split_dir {
     my (@parts, @dirs);
     @parts = File::Spec->splitdir($dir);
     for (0 .. $#parts) {
-        push @dirs, File::Spec->catfile(@parts[0 .. $_]);
+        my $path = File::Spec->catdir(@parts[0 .. $_]);
+        # Extra slashes make empty parts, which don't change the path.
+        push @dirs, $path unless @dirs && $dirs[-1] eq $path;
     }
-    shift @dirs if (@dirs && $dirs[0] eq ''); # absolute path
     return @dirs;
 }
 
 BEGIN {
-# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 078c30c8) on 2026-12-29
+# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 082a630f) on 2026-12-29
 package PerlPowerTools::SymbolicMode;
 
 #
@@ -169,11 +169,9 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    if ($symbolic =~ m/[\-\+]/) {
-        my @st = stat $file;
-        if (@st) {
-            $mode = sprintf '%04o', $st[2];
-            }
+    my @st = defined $file ? stat $file : ();
+    if (@st) {
+        $mode = sprintf '%04o', $st[2];
         }
     my $current      = substr $mode => -3;  # rwx permissions for ugo.
 
@@ -252,14 +250,12 @@ sub mod {
             unless ($perms) {
                 # Things like u+ and go- are ignored; only = makes sense.
                 next unless $operator eq '=';
-                           # Clear permissions on u= and go=.
-                if ($who) {@perms {keys %who} = (0) x 3;}
-                           # '=' is special. Sets permissions to the umask.
-                else      {%perms             = %umask;}
+                # Clear permissions on u=, go=, and =.
+                @perms {@who} = (0) x @who;
                 next;
                 }
             if ($operator eq '=') {
-                $perms{$who} = 0;
+                @perms {@who} = (0) x @who;
                 }
 
             # If we arrive here, $perms is a string.

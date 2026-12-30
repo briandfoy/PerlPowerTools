@@ -38,7 +38,7 @@ sub usage {
 }
 
 BEGIN {
-# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 078c30c8) on 2026-12-29
+# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 082a630f) on 2026-12-29
 package PerlPowerTools::SymbolicMode;
 
 #
@@ -70,11 +70,9 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    if ($symbolic =~ m/[\-\+]/) {
-        my @st = stat $file;
-        if (@st) {
-            $mode = sprintf '%04o', $st[2];
-            }
+    my @st = defined $file ? stat $file : ();
+    if (@st) {
+        $mode = sprintf '%04o', $st[2];
         }
     my $current      = substr $mode => -3;  # rwx permissions for ugo.
 
@@ -153,14 +151,12 @@ sub mod {
             unless ($perms) {
                 # Things like u+ and go- are ignored; only = makes sense.
                 next unless $operator eq '=';
-                           # Clear permissions on u= and go=.
-                if ($who) {@perms {keys %who} = (0) x 3;}
-                           # '=' is special. Sets permissions to the umask.
-                else      {%perms             = %umask;}
+                # Clear permissions on u=, go=, and =.
+                @perms {@who} = (0) x @who;
                 next;
                 }
             if ($operator eq '=') {
-                $perms{$who} = 0;
+                @perms {@who} = (0) x @who;
                 }
 
             # If we arrive here, $perms is a string.
@@ -258,11 +254,12 @@ sub get_mode {
 	if ($mode =~ /^0?[0-7]{1,3}$/) {
 		$real_mode = oct $mode;
 	} else {
-		$real_mode = oct PerlPowerTools::SymbolicMode::mod($mode, undef, DEFAULT_MODE);
-	}
-	if ($real_mode < 0) {
-		warn "$Program: bad file mode: '$mode'\n";
-		exit EX_FAILURE;
+		$real_mode = PerlPowerTools::SymbolicMode::mod($mode, undef, DEFAULT_MODE);
+		unless (defined $real_mode) {
+			warn "$Program: bad file mode: '$mode'\n";
+			exit EX_FAILURE;
+		}
+		$real_mode = oct $real_mode;
 	}
 	return $real_mode;
 }
@@ -270,7 +267,7 @@ sub get_mode {
 my $mode = defined $opt_m ? get_mode($opt_m) : (oct DEFAULT_MODE);
 
 my $rc = EX_SUCCESS;
-umask(0);
+umask(0) if defined $opt_m;
 foreach my $fifo (@ARGV) {
 	unless (mkfifo($fifo, $mode)) {
 		warn "$Program: '$fifo': $!\n";

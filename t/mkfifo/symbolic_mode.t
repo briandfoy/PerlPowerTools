@@ -27,6 +27,9 @@ my @table = (
 	[ 'g-w,o-rw',     0640, 'two clauses' ],
 	[ 'u=rw,go=',     0600, 'set group and other to nothing' ],
 	[ 'u=rw,g=r,o=',  0640, 'set every class' ],
+	[ 'a=r',          0444, 'set all' ],
+	[ 'go=r',         0644, 'set two classes' ],
+	[ 'u=r',          0466, 'set the user and leave the others alone' ],
 	[ 'u+x',          0766, 'add for the user' ],
 	);
 

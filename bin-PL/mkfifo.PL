@@ -46,11 +46,12 @@ sub get_mode {
 	if ($mode =~ /^0?[0-7]{1,3}$/) {
 		$real_mode = oct $mode;
 	} else {
-		$real_mode = oct PerlPowerTools::SymbolicMode::mod($mode, undef, DEFAULT_MODE);
-	}
-	if ($real_mode < 0) {
-		warn "$Program: bad file mode: '$mode'\n";
-		exit EX_FAILURE;
+		$real_mode = PerlPowerTools::SymbolicMode::mod($mode, undef, DEFAULT_MODE);
+		unless (defined $real_mode) {
+			warn "$Program: bad file mode: '$mode'\n";
+			exit EX_FAILURE;
+		}
+		$real_mode = oct $real_mode;
 	}
 	return $real_mode;
 }
@@ -58,7 +59,7 @@ sub get_mode {
 my $mode = defined $opt_m ? get_mode($opt_m) : (oct DEFAULT_MODE);
 
 my $rc = EX_SUCCESS;
-umask(0);
+umask(0) if defined $opt_m;
 foreach my $fifo (@ARGV) {
 	unless (mkfifo($fifo, $mode)) {
 		warn "$Program: '$fifo': $!\n";
