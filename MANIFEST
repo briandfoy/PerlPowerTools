@@ -136,6 +136,7 @@ MANIFEST.SKIP
 META.yml
 README.pod
 t/000.basic.t
+t/000.insert_modules.t
 t/910.meta.t
 t/990.pod.t
 t/addbib/addbib.t
@@ -155,7 +156,6 @@ t/bc/run.t
 t/bc/standard.t
 t/bc/statements.t
 t/bc/strings.t
-t/build_program.t
 t/cat/cat.t
 t/chmod/run.t
 t/chmod/symbolic_mode.t

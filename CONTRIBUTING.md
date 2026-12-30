@@ -49,7 +49,7 @@ perl util/insert_modules.pl
 ```
 
 That creates every program that has a *.PL* file.
-*t/build_program.t* fails for each program that is out of date.
+*t/000.insert_modules.t* fails for each program that is out of date.
 
 <a name="pull-requests"></a>
 ## Pull requests
