@@ -31,11 +31,9 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    if ($symbolic =~ m/[\-\+]/) {
-        my @st = stat $file;
-        if (@st) {
-            $mode = sprintf '%04o', $st[2];
-            }
+    my @st = defined $file ? stat $file : ();
+    if (@st) {
+        $mode = sprintf '%04o', $st[2];
         }
     my $current      = substr $mode => -3;  # rwx permissions for ugo.
 
@@ -114,14 +112,12 @@ sub mod {
             unless ($perms) {
                 # Things like u+ and go- are ignored; only = makes sense.
                 next unless $operator eq '=';
-                           # Clear permissions on u= and go=.
-                if ($who) {@perms {keys %who} = (0) x 3;}
-                           # '=' is special. Sets permissions to the umask.
-                else      {%perms             = %umask;}
+                # Clear permissions on u=, go=, and =.
+                @perms {@who} = (0) x @who;
                 next;
                 }
             if ($operator eq '=') {
-                $perms{$who} = 0;
+                @perms {@who} = (0) x @who;
                 }
 
             # If we arrive here, $perms is a string.
