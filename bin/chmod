@@ -58,8 +58,9 @@ elsif ($mode !~ /^[0-7]{1,4}$/) {
     exit EX_FAILURE;
 }
 
+# File::Find puts ./ in front of a name that doesn't have a directory.
 my %ARGV;
-%ARGV = map {$_ => 1} @ARGV if $options {H};
+%ARGV = map {$_ => 1, "./$_" => 1} @ARGV if $options {H};
 
 sub modify_file;
 
@@ -91,10 +92,13 @@ sub modify_file {
     # Now, if this is a symbolic link, it points somewhere,
     # *and* we are following symbolic links, we recurse.
     # This may never end as symlinks can form loops.
-    if (-l $file && -e $file &&
-                      ($options {L} || $options {H} && $ARGV {$file})) {
+    my $follow = $options {L} || $options {H} && $ARGV {$File::Find::name};
+    # chmod would change what the link points to, so leave it alone.
+    return if $options {R} && -l $file && !$follow;
+    if (-l $file && -e $file && $follow) {
         # We don't want to recurse symlinks that just happen to
-        # have the same name as one of the arguments, hence the local.
+        # have the same name as one of the arguments, hence the change.
+        # If this points to another symbolic link, follow that one too.
         # Remember that $file is relative to the current directory.
         my $src = readlink $file;
         unless (defined $src) {
@@ -102,8 +106,10 @@ sub modify_file {
             $rc = EX_FAILURE;
             return;
         }
-        local $ARGV{$src} = 0;
+        my %saved = %ARGV;
+        %ARGV = ($src => 1, "./$src" => 1);
         File::Find::find(\&modify_file, $src);
+        %ARGV = %saved;
         return;
     }
     unless (-e $file) {
@@ -113,7 +119,7 @@ sub modify_file {
     }
     my $realmode = $mode;
     if ($symbolic) {
-        $realmode = mod($mode, $file) or do {
+        $realmode = PerlPowerTools::SymbolicMode::mod($mode, $file) or do {
             warn "$Program: invalid mode: '$mode'\n";
             exit EX_FAILURE;
         };
@@ -123,6 +129,10 @@ sub modify_file {
         $rc = EX_FAILURE;
     }
 }
+
+BEGIN {
+# Inserted from lib/PerlPowerTools/SymbolicMode.pm (commit 082a630f) on 2026-12-29
+package PerlPowerTools::SymbolicMode;
 
 #
 # $Id: SymbolicMode.pm,v 1.1 2004/07/23 20:10:01 cwest Exp $
@@ -136,9 +146,13 @@ sub modify_file {
 #
 #
 
+use strict;
+
 sub mod {
     my $symbolic     = shift;
     my $file         = shift;
+    my $mode         = shift; # starting mode if the file's isn't used
+       $mode         = '000' unless defined $mode;
 
     my @ugo          = qw/u g o/;
     my %bits         = ('s' => 8, 't' => 8, 'r' => 4, 'w' => 2, 'x' => 1);
@@ -149,13 +163,10 @@ sub mod {
 
 
     # Find the current permissions. This is what we start with.
-    my $mode = '000';
-    if ($symbolic =~ m/[\-\+]/) {
-        my @st = stat $file;
-        if (@st) {
-            $mode = sprintf '%04o', $st[2];
+    my @st = defined $file ? stat $file : ();
+    if (@st) {
+        $mode = sprintf '%04o', $st[2];
         }
-    }
     my $current      = substr $mode => -3;  # rwx permissions for ugo.
 
     my %perms;
@@ -174,7 +185,7 @@ sub mod {
     foreach my $c (reverse @ugo) {
         $perms {$c} |= 8 if $special & $bit;
         $bit <<= 1;
-    }
+        }
 
     # Keep track of the original permissions.
     my %orig         = %perms;
@@ -201,7 +212,7 @@ sub mod {
         if ($who) {
             $who =~ s/a/ugo/;  # Ignore multiple 'a's.
             @who {split // => $who} = undef;
-        }
+            }
 
         # @who will contain who these settings applies to.
         # if who isn't set, it might be masked with the umask,
@@ -233,15 +244,13 @@ sub mod {
             unless ($perms) {
                 # Things like u+ and go- are ignored; only = makes sense.
                 next unless $operator eq '=';
-                           # Clear permissions on u= and go=.
-                if ($who) {@perms {keys %who} = (0) x 3;}
-                           # '=' is special. Sets permissions to the umask.
-                else      {%perms             = %umask;}
+                # Clear permissions on u=, go=, and =.
+                @perms {@who} = (0) x @who;
                 next;
-            }
+                }
             if ($operator eq '=') {
-                $perms{$who} = 0;
-            }
+                @perms {@who} = (0) x @who;
+                }
 
             # If we arrive here, $perms is a string.
             # We can iterate over the characters.
@@ -259,7 +268,7 @@ sub mod {
                     next unless -d $file || grep {$orig {$_} & 1} @ugo;
                     # Now, do as if it's an x.
                     $_ = 'x';
-                }
+                    }
 
                 if (/[st]/) {
                     # BSD man page says operations on 's' and 't' are to
@@ -273,7 +282,7 @@ sub mod {
                     # We don't, as that doesn't make any sense, and doesn't
                     # confirm to the documentation.
                     next if $who =~ /^o+$/;
-                }
+                    }
 
                 # Determine the $bit for the mask.
                 my $bit = /[ugo]/ ? $orig {$_} & ~8 : $bits {$_};
@@ -291,7 +300,7 @@ sub mod {
                 if (/s/) {
                     if ($operator eq '=') {$equal_s = 1;}
                     else                  {@set     = grep {!/o/} @set or next;}
-                }
+                    }
                 # If the permission is 't', only  operate on the other group;
                 # regardless what the 'who' settings are.
                 # Note that for a directory with permissions 1777, and a
@@ -306,13 +315,13 @@ sub mod {
                     do {$perms {$s} &= ~$bit; next} if $operator eq '-';
                     die "Weird operator `$operator' found\n";
                                                             # Should not happen.
-                }
+                    }
 
                 # Special case '=s'.
                 $perms {o} &= ~$bit if $equal_s;
+                }
             }
         }
-    }
 
     # Now, translate @perms to an *octal* number.
 
@@ -323,10 +332,13 @@ sub mod {
     for my $c (reverse @ugo) {
         if ($perms {$c} & 8) {$first |= $bit; $perms {$c} &= ~8;}
         $bit <<= 1;
-    }
+        }
 
     join "" => $first, @perms {@ugo};
-}
+    }
+} # end of SymbolicMode.pm
+
+
 
 __END__
 

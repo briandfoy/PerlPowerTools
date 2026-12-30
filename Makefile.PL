@@ -133,6 +133,7 @@ my %WriteMakefile = (
 		'Encode'            => '0',
 		'Fcntl'             => '0',
 		'File::Basename'    => '0',
+		'File::Copy'        => '0',
 		'File::Spec'        => '0',
 		'Getopt::Long'      => '0',
 		'Getopt::Std'       => '0',
