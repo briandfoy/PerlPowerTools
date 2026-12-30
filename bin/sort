@@ -377,6 +377,7 @@ sub _parse_keydef {
 sub _make_sort_sub {
     my $topts = shift;
     my @mapsub;
+    my $cmp = 'cmp';
 
     # if no keydefs set
     if ($topts->{K}) {
@@ -390,14 +391,10 @@ sub _make_sort_sub {
             $topts->{K} = 0;
             $topts->{k} = ['K'];    # special K ;-)
         }
-    }
-
-    # if no keydefs set
-    if ($topts->{K}) {
         _debug("No keydef set\n") if $topts->{D};
 
         # defaults for main sort sub components
-        my($cmp, $aa, $bb, $fa, $fb) = qw(cmp $a $b $fh{$a} $fh{$b});
+        my($aa, $bb, $fa, $fb) = qw($a $b $fh{$a} $fh{$b});
 
         # reverse sense
         ($bb, $aa, $fb, $fa) = ($aa, $bb, $fa, $fb) if $topts->{r};
@@ -432,7 +429,7 @@ sub _make_sort_sub {
             my($opts, @fil) = ($topts);
 
             # defaults for main sort sub components
-            my($cmp, $aa, $bb) = qw(cmp $a $b);
+            my($aa, $bb) = qw($a $b);
 
             # skip stuff if special K
             $opts = $k eq 'K' ? $topts : _parse_keydef($k, $topts);
@@ -539,7 +536,7 @@ sub _make_sort_sub {
         if (! $topts->{u} ) {
             # do straight compare if all else is equal
             push @sortsub, sprintf "%s->[1] %s %s->[1]",
-                $topts->{r} ? qw($b cmp $a) : qw($a cmp $b);
+                $topts->{r} ? ('$b', $cmp, '$a') : ('$a', $cmp, '$b');
         }
 
         my %maps = (map1 => '$_', map2 => '$fh{$_}');
