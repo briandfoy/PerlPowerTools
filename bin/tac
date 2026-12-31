@@ -46,7 +46,9 @@ my $fh = IO::Tac->new(%opts);
 unless ($fh) {
     exit EX_FAILURE;
 }
-print while <$fh>;
+while (defined(my $line = $fh->next_line)) {
+    print $line;
+}
 exit EX_FAILURE if $fh->get_error;
 exit EX_SUCCESS;
 
@@ -70,20 +72,12 @@ package
 
 use strict;
 use Carp;
-use Symbol;
 use Fcntl;
 
 use constant BUFFER_SIZE => 8192;
 
 sub new {
     my $class = shift;
-    my $fh    = gensym;
-    tie *$fh, $class, $fh, @_;
-}
-
-sub TIEHANDLE {
-    my $class = shift;
-    my $self  = shift;
     my (%opts, @files);
 
     if (@_ > 1) {       # Construct with name/value pairs.
@@ -94,7 +88,7 @@ sub TIEHANDLE {
         @files = @_;
     }
 
-    *$self = {
+    my $self = {
         %opts,
         'lines'   => [],  # Lines in memory.
         'scrap'   => '',  # Incomplete line.
@@ -104,60 +98,60 @@ sub TIEHANDLE {
 
     # Set mode for opening file.
     my $mode  = O_RDONLY;
-       $mode |= O_BINARY if *$self->{binary};
+       $mode |= O_BINARY if $self->{binary};
 
     # Open files for reading.
     if (scalar(@files) == 0 && scalar(@ARGV) == 0) {
-        *$self->{'files'} = [['-', *STDIN]];
+        $self->{'files'} = [['-', *STDIN]];
     } else {
         if (scalar(@files) == 0) {
             @files = @ARGV;
         }
-        *$self->{'files'} = [];
+        $self->{'files'} = [];
         foreach my $file (@files) {
             if (-d $file) {
-                *$self->{'error'} = 1;
+                $self->{'error'} = 1;
                 warn "$Program: '$file' is a directory\n";
                 next;
             }
             my $fh;
             unless (sysopen $fh, $file, $mode) {
-                *$self->{'error'} = 1;
+                $self->{'error'} = 1;
                 warn "$Program: failed to open '$file': $!\n";
                 next;
             }
             unless (sysseek $fh, 0, 2) {
-                *$self->{'error'} = 1;
+                $self->{'error'} = 1;
                 warn "$Program: seek failed for '$file': $!\n";
                 next;
             }
-            push @{ *$self->{'files'} }, [$file, $fh];
+            push @{ $self->{'files'} }, [$file, $fh];
         }
     }
-    return if (scalar @{ *$self->{'files'} } == 0);
+    return if (scalar @{ $self->{'files'} } == 0);
 
     # Keep track of current file.
-    $ARGV = *$self->{files}[0][0];
+    $ARGV = $self->{files}[0][0];
 
     # Process record separator.
     my ($RS) = map {
         ! defined $_                      ? '\n'     : # Default to newline.
           ref $_                          ? $_       : # Regular expression.
-        ! length && ++*$self->{paragraph} ? '\n\n+'  : # Paragraph mode.
+        ! length && ++$self->{paragraph} ? '\n\n+'  : # Paragraph mode.
           quotemeta                                    # Literal string.
     } defined $opts{separator} ? $opts{separator} : $/;
 
     if (ref $RS eq 'SCALAR') {  # Record mode.
-        *$self->{record} = 1;
-        *$self->{binary} = 1;
-        *$self->{size}   = $$RS;
-        *$self->{RE} = {
+        $self->{record} = 1;
+        $self->{binary} = 1;
+        $self->{size}   = $$RS;
+        $self->{RE} = {
             broken  => qr/\Z-\A/,   # Never match.
             RS      => qr/^/,       # Always match.
         };
     } else {                    # Line mode.
-        *$self->{size} = BUFFER_SIZE;
-        *$self->{RE} = {
+        $self->{size} = BUFFER_SIZE;
+        $self->{RE} = {
             broken  => qr/\A$RS/,   # RS broken at chunk boundary.
             RS      => qr/$RS/,     # Match RS.
             capture => qr/($RS)/,   # Capture RS.
@@ -167,43 +161,43 @@ sub TIEHANDLE {
     bless $self, $class;
 }
 
-sub READLINE {
+sub next_line {
     my $self = shift;
 
-    @{*$self->{lines}} or *$self->{lines} = $self->get_lines or return;
-    pop @{*$self->{lines}};
+    @{$self->{lines}} or $self->{lines} = $self->get_lines or return;
+    pop @{$self->{lines}};
 }
 
 sub get_error {
     my $self = shift;
-    return *$self->{'error'};
+    return $self->{'error'};
 }
 
 sub get_lines {
     my $self = shift;
 
     # Start on next file.
-    if (*$self->{EOF}) {
-        shift @{*$self->{files}};
-        unless (@{*$self->{files}}) {
+    if ($self->{EOF}) {
+        shift @{$self->{files}};
+        unless (@{$self->{files}}) {
             return;
         }
-        $ARGV = *$self->{files}[0][0];
-        *$self->{EOF} = 0;
+        $ARGV = $self->{files}[0][0];
+        $self->{EOF} = 0;
     }
 
     local $_ = '';
-    my %re   = %{*$self->{RE}};
-    my $size = *$self->{size};
-    my $fh   = *$self->{files}[0][1];
+    my %re   = %{$self->{RE}};
+    my $size = $self->{size};
+    my $fh   = $self->{files}[0][1];
     my @lines;
 
-    if (*$self->{files}[0][0] eq '-') {
+    if ($self->{files}[0][0] eq '-') {
         # Next chunk of data comes from STDIN.
         local $/;
         $_ = <$fh>;
-        *$self->{EOF}++;
-        if (*$self->{record}) {
+        $self->{EOF}++;
+        if ($self->{record}) {
             unshift @lines, substr $_, -$size, $size, '' while length;
             return \@lines;
         }
@@ -211,46 +205,46 @@ sub get_lines {
         # Get next chunk of data.  Make sure that it contains at least
         # one record separator (hence, at least one line) and that no
         # record separator has been broken across two chunks.
-        my $file = *$self->{files}[0];
+        my $file = $self->{files}[0];
         CHUNK: {
             my $tell = sysseek $fh, 0, 1;
             unless ($tell > $size) {
                 sysseek $fh, 0, 0       or confess "Bad seek on [$file]: $!";
                 my $n = sysread $fh, $_, $tell;
                 confess("Bad read on [$file]: $!") unless defined $n;
-                *$self->{EOF}++, last CHUNK;
+                $self->{EOF}++, last CHUNK;
             }
             sysseek $fh, -$size, 1      or confess "Bad seek on [$file]: $!";
             sysread $fh, $_, $size      or confess "Bad read on [$file]: $!";
             /$re{broken}/   and $size += 10,                redo CHUNK;
-            not /$re{RS}/   and $size += *$self->{size},    redo CHUNK;
+            not /$re{RS}/   and $size += $self->{size},    redo CHUNK;
         }
-        unless (*$self->{EOF}) {
+        unless ($self->{EOF}) {
             sysseek $fh, -$size, 1      or confess "Bad seek on [$file]: $!";
         }
-        return [$_] if *$self->{record};
+        return [$_] if $self->{record};
     }
 
     # Append incomplete line from last chunk.
-    $_ .= *$self->{scrap};
+    $_ .= $self->{scrap};
 
     # Parse chunk for records (a..c) and separators (1..3).  The last
     # record of a chunk may be missing its separator.
     #   Full chunk:     a1b2c3
     #   Half chunk:     a1b2c
 
-    if (*$self->{before}) {
-        if (*$self->{paragraph}) {
+    if ($self->{before}) {
+        if ($self->{paragraph}) {
             @lines = split /$re{RS}/, $_, -1;
                 # Full:  a b c ''
                 # Half:  a b c
-            if (*$self->{EOF}) {
-                *$self->{scrap} = '';
+            if ($self->{EOF}) {
+                $self->{scrap} = '';
                 my $first = shift @lines;
                 @lines = map "\n\n$_", @lines;
                 unshift @lines, $first;
             } else {
-                *$self->{scrap} = shift @lines;
+                $self->{scrap} = shift @lines;
                 @lines = map "\n\n$_", @lines;
             }
                 # Full:  [a] \n\nb \n\nc \n\n
@@ -259,24 +253,24 @@ sub get_lines {
             my @array = split /$re{capture}/, $_, -1;
                 # Full:  a 1 b 2 c 3 ''
                 # Half:  a 1 b 2 c
-            if (*$self->{EOF}) {
-                *$self->{scrap} = '';
+            if ($self->{EOF}) {
+                $self->{scrap} = '';
                 my $first = shift @array;
                 push @lines, join '', splice @array, 0, 2 while @array;
                 unshift @lines, $first;
             } else {
-                *$self->{scrap} = shift @array;
+                $self->{scrap} = shift @array;
                 push @lines, join '', splice @array, 0, 2 while @array;
             }
                 # Full:  [a] 1b 2c 3
                 # Half:  [a] 1b 2c
         }
     } else {
-        if (*$self->{paragraph}) {
+        if ($self->{paragraph}) {
             @lines = split /$re{RS}/, $_, -1;
                 # Full:  a b c ''
                 # Half:  a b c
-            *$self->{scrap} = *$self->{EOF} ? '' : shift @lines;
+            $self->{scrap} = $self->{EOF} ? '' : shift @lines;
             my $last = pop @lines;
             @lines = map "$_\n\n", @lines;
             push @lines, $last if length $last;
@@ -284,7 +278,7 @@ sub get_lines {
                 # Half:  [a] b\n\n c
         } else {
             @lines = /$re{line}/g;
-            *$self->{scrap} = *$self->{EOF} ? '' : shift @lines;
+            $self->{scrap} = $self->{EOF} ? '' : shift @lines;
                 # Full:  [a1] b2 c3
                 # Half:  [a1] b2 c
         }
@@ -292,13 +286,9 @@ sub get_lines {
     \@lines;
 }
 
-sub DESTROY {
-    shift->CLOSE;
-}
-
 sub eof {
     my $self = shift;
-    *$self->{EOF} && ! @{*$self->{lines}};
+    $self->{EOF} && ! @{$self->{lines}};
 }
 
 1;
