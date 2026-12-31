@@ -23,7 +23,7 @@ use constant EX_FAILURE => 1;
 my $Program = basename($0);
 my ($VERSION) = '1.3';
 
-my $warnings = 0;
+my $rc = EX_SUCCESS;
 
 sub usage {
     warn "$Program (Perl bin utils) $VERSION\n";
@@ -79,7 +79,7 @@ else {
         modify_file($file);
     }
 }
-exit ($warnings ? EX_FAILURE : EX_SUCCESS);
+exit $rc;
 
 # File::Find is weird. If called with a directory, it will call
 # the sub with "." as file name, while having chdir()ed to the
@@ -101,16 +101,9 @@ sub modify_file {
         File::Find::find (\&modify_file, readlink $file);
         return;
     }
-    my @st = stat $file;
-    unless (@st) {
-        warn "$Program: failed to stat '$file': $!\n";
-        $warnings++;
-        return;
-    };
-    my $uid = $st[4];
-    unless (chown $uid, $gid, $file) {
+    unless (chown -1, $gid, $file) {
         warn "$Program: '$file': $!\n";
-	$warnings++;
+        $rc = EX_FAILURE;
     }
 }
 
