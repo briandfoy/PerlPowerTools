@@ -339,7 +339,7 @@ Show the version and exit
 
 =item * %:z - Time zone offset in [+-]HH:MM.
 
-=item * %Z  - Time zone abbrevation, such as UTC or EST.
+=item * %Z  - Time zone abbreviation, such as UTC or EST.
 
 Note: Windows does not use the POSIX time stuff, so we try to fake it.
 If you don't get what you expect for the time zone abbreviation
