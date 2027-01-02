@@ -83,9 +83,31 @@ sub run {
 				my $answer = prompt( "overwrite $catdst? (y/n [n])", 'n' );
 				next unless $answer =~ m/\A\s*y/i;
 				}
+			my @source_stat;
+			if ($opts->{p}) {
+				@source_stat = stat $source;
+				unless (@source_stat) {
+					print { error_fh() } "$0: $source: $!\n";
+					$err = 1;
+					next;
+					}
+				}
 			if (File::Copy::copy($source, $catdst) == 0) {
 				print { error_fh() } "$0: $source -> $catdst: copy failed: $!\n";
 				$err = 1;
+				next;
+				}
+			if ($opts->{p}) {
+				my $mode = $source_stat[2] & 07777;
+				unless (chmod $mode, $catdst) {
+					print { error_fh() } "$0: $catdst: could not preserve permissions: $!\n";
+					$err = 1;
+					next;
+					}
+				unless (utime @source_stat[8, 9], $catdst) {
+					print { error_fh() } "$0: $catdst: could not preserve timestamps: $!\n";
+					$err = 1;
+					}
 				}
 			}
 		return $err ? EX_FAILURE : EX_SUCCESS;
