@@ -22,6 +22,16 @@ use Getopt::Std qw(getopts);
 use constant EX_SUCCESS => 0;
 use constant EX_FAILURE => 1;
 
+my %map1 = (
+	'0' => "\n",
+	'1' => "\f",
+);
+my %map2 = (
+	'1' => "\f",
+	'+' => "\r",
+	'0' => "\n\n",
+	'-' => "\n\n\n",
+);
 my $Program = basename($0);
 
 getopts('') or do {
@@ -51,23 +61,27 @@ exit $rc;
 
 sub run_file {
 	my $fh = shift;
-
-	my %prefix = (
-		'1' => "\f",
-		'+' => "\r",
-		'0' => "\n\n",
-		'-' => "\n\n\n",
-	);
 	while (<$fh>) {
 		chomp;
-		if (!length($_)) {
-			print "\n";
-			next;
+		# special case for the first line
+		if (length > 0 && s/\A(.)//) {
+			print $map1{$1} if exists $map1{$1};
 		}
-		my $c = substr $_, 0, 1;
-		$_ = substr $_, 1;
-		my $p = exists $prefix{$c} ? $prefix{$c} : "\n";
-		print $p, $_;
+		print if length > 0;
+
+		while (<$fh>) {
+			chomp;
+			if (length == 0) {
+				print "\n";
+				next;
+			}
+			if (s/\A(.)//) {
+				my $p = exists $map2{$1} ? $map2{$1} : "\n";
+				print $p;
+			}
+			print if length > 0;
+		}
+		print "\n";
 	}
 }
 
