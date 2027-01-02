@@ -103,19 +103,8 @@ else {
     $radix = 'o';
 }
 
-if (defined $opt_j) {
-    if ($opt_j =~ m/\D/) {
-	warn "$Program: bad argument to -j: '$opt_j'\n";
-	exit EX_FAILURE;
-    }
-}
-if (defined $opt_N) {
-    if ($opt_N =~ m/\D/) {
-	warn "$Program: bad argument to -N: '$opt_N'\n";
-	exit EX_FAILURE;
-    }
-    $lim = $opt_N;
-}
+$opt_j = parse_num($opt_j) if defined $opt_j;
+$lim   = parse_num($opt_N) if defined $opt_N;
 
 my $fmt;
 if ($opt_a) {
@@ -451,6 +440,16 @@ sub diffdata {
     return ($currdata eq $lastline) ? 0 : 1;
 }
 
+sub parse_num {
+    my $n = shift;
+    $n =~ s/\A\s*\+?//;
+    return hex($n) if ($n =~ m/\A0[Xx][0-9A-Fa-f]+\z/);
+    return oct($n) if ($n =~ m/\A0o?[0-7]+\z/);
+    return int($n) if ($n =~ m/\A[0-9]+\z/);
+    warn "$Program: invalid number '$n'\n";
+    exit EX_FAILURE;
+}
+
 sub help {
     print "usage: od [-aBbcDdeFfHhilOosXxv] [-A radix] [-j skip_bytes] ",
         "[-N limit_bytes] [-t type] [file]...\n";
@@ -538,6 +537,8 @@ Show two-byte signed decimal integers.
 =item -j Skip
 
 Ignore the first Skip bytes of input.
+The argument may be given in octal or hexadecimal if a prefix of
+"0" or "0x" is used respectively.
 
 =item -l
 
@@ -546,6 +547,8 @@ Show four-byte signed decimal integers.
 =item -N Bytes
 
 Set the number of maximum input bytes read.
+The argument may be given in octal or hexadecimal if a prefix of
+"0" or "0x" is used respectively.
 
 =item -O
 
